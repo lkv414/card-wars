@@ -3,11 +3,8 @@ import * as THREE from 'three';
 import { NO_RAYCAST, picnicPropOffsetsFor, playmatSizeFor } from './layout';
 import { useGame } from '../../store';
 
-type PropType = 'soda' | 'chips' | 'mug' | 'snail';
-
 let cachedWoodTexture: THREE.CanvasTexture | null = null;
 let cachedFeltTexture: THREE.CanvasTexture | null = null;
-const propCache = new Map<PropType, THREE.CanvasTexture>();
 
 function getFeltMatTexture(): THREE.CanvasTexture {
   if (cachedFeltTexture) return cachedFeltTexture;
@@ -118,121 +115,8 @@ function getWoodTableTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function createPropTexture(type: PropType): THREE.CanvasTexture {
-  const cached = propCache.get(type);
-  if (cached) return cached;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-
-  if (type === 'soda') {
-    // Total Soda can
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.roundRect(32, 20, 64, 88, 12);
-    ctx.fill();
-    ctx.strokeStyle = '#3b2921';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // White diagonal banner
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(32, 52, 64, 24);
-    ctx.fillStyle = '#1e3a8a';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('TOTAL', 64, 69);
-  } else if (type === 'chips') {
-    // Crunch Chips bag
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.moveTo(28, 24);
-    ctx.lineTo(100, 24);
-    ctx.lineTo(92, 104);
-    ctx.lineTo(36, 104);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#3b2921';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    ctx.fillStyle = '#b45309';
-    ctx.font = 'bold 14px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('CRUNCH', 64, 68);
-  } else if (type === 'mug') {
-    // Cool Guy mug
-    ctx.fillStyle = '#f3f4f6';
-    ctx.beginPath();
-    ctx.roundRect(36, 32, 56, 72, 8);
-    ctx.fill();
-    ctx.strokeStyle = '#3b2921';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // Mug handle
-    ctx.beginPath();
-    ctx.arc(92, 68, 14, -Math.PI / 2, Math.PI / 2);
-    ctx.strokeStyle = '#e5e7eb';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    ctx.strokeStyle = '#3b2921';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Sunglasses doodle
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(48, 56, 14, 10);
-    ctx.fillRect(66, 56, 14, 10);
-    ctx.fillRect(60, 58, 8, 3);
-  } else if (type === 'snail') {
-    // The iconic Adventure Time waving snail
-    ctx.fillStyle = '#84cc16';
-    // Snail body
-    ctx.beginPath();
-    ctx.ellipse(64, 84, 28, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Snail shell
-    ctx.fillStyle = '#d97706';
-    ctx.beginPath();
-    ctx.arc(54, 68, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // Snail head and waving hand
-    ctx.fillStyle = '#84cc16';
-    ctx.beginPath();
-    ctx.arc(88, 72, 11, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cute eyes
-    ctx.fillStyle = '#111827';
-    ctx.beginPath();
-    ctx.arc(92, 70, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Waving paw
-    ctx.fillStyle = '#84cc16';
-    ctx.beginPath();
-    ctx.arc(98, 62, 5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  propCache.set(type, texture);
-  return texture;
-}
-
 /**
- * Wooden Tabletop and Picnic Prop Billboards around the battlefield.
- * (docs/AUDIT-KIBERBUS-UIUX.md §1, §3.2, §8 Этап 4).
+ * Grounded 3D Wooden Tabletop, Felt Playmat & Low-Poly Picnic Props around the battlefield.
  */
 export function TableMesh() {
   const matSize = useGame((s) => playmatSizeFor(s.view));
@@ -240,10 +124,6 @@ export function TableMesh() {
 
   const woodTexture = useMemo(() => getWoodTableTexture(), []);
   const feltTexture = useMemo(() => getFeltMatTexture(), []);
-  const sodaTexture = useMemo(() => createPropTexture('soda'), []);
-  const chipsTexture = useMemo(() => createPropTexture('chips'), []);
-  const mugTexture = useMemo(() => createPropTexture('mug'), []);
-  const snailTexture = useMemo(() => createPropTexture('snail'), []);
 
   return (
     <group position={[0, -2, 0]} raycast={NO_RAYCAST}>
@@ -259,38 +139,73 @@ export function TableMesh() {
         <meshLambertMaterial map={feltTexture} transparent depthWrite={false} />
       </mesh>
 
-      {/* Picnic Props positioned at table corners/perimeters outside card lanes */}
+      {/* Grounded Low-Poly 3D Picnic Props at table corners */}
       {/* Total Soda Can - Top Left */}
-      <group position={[-propX, 32, -propZ]}>
-        <mesh rotation={[-Math.PI / 4, 0, 0]}>
-          <planeGeometry args={[70, 70]} />
-          <meshBasicMaterial map={sodaTexture} transparent side={THREE.DoubleSide} />
+      <group position={[-propX, -4, -propZ]} rotation={[0, 0.4, 0]}>
+        <mesh position={[0, 20, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[14, 14, 40, 16]} />
+          <meshLambertMaterial color="#dc2626" />
+        </mesh>
+        <mesh position={[0, 22, 0]}>
+          <cylinderGeometry args={[14.3, 14.3, 12, 16]} />
+          <meshLambertMaterial color="#f8fafc" />
+        </mesh>
+        <mesh position={[0, 40.5, 0]}>
+          <cylinderGeometry args={[13, 14, 2, 16]} />
+          <meshLambertMaterial color="#cbd5e1" />
         </mesh>
       </group>
 
       {/* Crunch Chips Bag - Bottom Left */}
-      <group position={[-propX, 32, propZ]}>
-        <mesh rotation={[-Math.PI / 4, 0, 0]}>
-          <planeGeometry args={[75, 75]} />
-          <meshBasicMaterial map={chipsTexture} transparent side={THREE.DoubleSide} />
+      <group position={[-propX, -4, propZ]} rotation={[0, 0.35, 0]}>
+        <mesh position={[0, 14, 0]} rotation={[0.15, 0, -0.1]} castShadow receiveShadow>
+          <boxGeometry args={[38, 26, 16]} />
+          <meshLambertMaterial color="#f59e0b" />
+        </mesh>
+        <mesh position={[0, 15, 0]} rotation={[0.15, 0, -0.1]}>
+          <boxGeometry args={[39, 10, 16.5]} />
+          <meshLambertMaterial color="#fef3c7" />
         </mesh>
       </group>
 
       {/* Cool Guy Mug - Top Right */}
-      <group position={[propX, 32, -propZ]}>
-        <mesh rotation={[-Math.PI / 4, 0, 0]}>
-          <planeGeometry args={[72, 72]} />
-          <meshBasicMaterial map={mugTexture} transparent side={THREE.DoubleSide} />
+      <group position={[propX, -4, -propZ]} rotation={[0, -0.5, 0]}>
+        <mesh position={[0, 16, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[15, 13, 32, 16]} />
+          <meshLambertMaterial color="#f3f4f6" />
+        </mesh>
+        <mesh position={[0, 31, 0]}>
+          <cylinderGeometry args={[12.5, 12.5, 2, 16]} />
+          <meshLambertMaterial color="#451a03" />
+        </mesh>
+        <mesh position={[15, 16, 0]} rotation={[0, 0, -Math.PI / 2]}>
+          <torusGeometry args={[8, 2.5, 8, 16, Math.PI]} />
+          <meshLambertMaterial color="#e5e7eb" />
         </mesh>
       </group>
 
       {/* Waving Snail Easter Egg - Bottom Right Corner */}
-      <group position={[propX, 28, propZ]}>
-        <mesh rotation={[-Math.PI / 4, 0, 0]}>
-          <planeGeometry args={[65, 65]} />
-          <meshBasicMaterial map={snailTexture} transparent side={THREE.DoubleSide} />
+      <group position={[propX, -4, propZ]} rotation={[0, -0.6, 0]}>
+        <mesh position={[0, 7, 0]} scale={[1.5, 0.7, 0.8]} castShadow>
+          <sphereGeometry args={[12, 12, 10]} />
+          <meshLambertMaterial color="#84cc16" />
+        </mesh>
+        <mesh position={[-4, 16, 0]} castShadow>
+          <sphereGeometry args={[12, 14, 12]} />
+          <meshLambertMaterial color="#d97706" />
+        </mesh>
+        <mesh position={[14, 14, 0]} castShadow>
+          <sphereGeometry args={[6.5, 12, 10]} />
+          <meshLambertMaterial color="#84cc16" />
         </mesh>
       </group>
     </group>
   );
+}
+
+export function disposeTableTextures(): void {
+  cachedWoodTexture?.dispose();
+  cachedWoodTexture = null;
+  cachedFeltTexture?.dispose();
+  cachedFeltTexture = null;
 }

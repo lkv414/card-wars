@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { cards as catalog } from '@card-wars/content';
+import { catalog } from '@card-wars/content';
 import type { LandType } from '@card-wars/content';
 import type { LandView } from '@card-wars/protocol';
 import { CARD_H, CARD_W, HALF_H, HALF_W, LAND_H, LAND_W, NO_RAYCAST, slotLocalZ } from './layout';
@@ -37,7 +37,7 @@ export function Land({
   const draggedSlot = useMemo<'creature' | 'building' | null>(() => {
     if (!dragging || draggingFrom !== 'hand') return null;
     const handCard = view.myHand.find((c) => c.instanceId === dragging);
-    const meta = handCard ? catalog.find((c) => c.id === handCard.cardId) : undefined;
+    const meta = handCard ? catalog.getCard(handCard.cardId) : undefined;
     if (meta?.type === 'creature') return 'creature';
     if (meta?.type === 'building') return 'building';
     return null;
@@ -77,7 +77,7 @@ export function Land({
       const me = view.players[view.me];
       const targetLand = me?.lands[zone];
       const playedCard = view.myHand.find((c) => c.instanceId === selectedId);
-      const cardMeta = playedCard ? catalog.find((c) => c.id === playedCard.cardId) : undefined;
+      const cardMeta = playedCard ? catalog.getCard(playedCard.cardId) : undefined;
       const isSlotCard = cardMeta?.type === 'creature' || cardMeta?.type === 'building';
       const otherHandCards = view.myHand.filter((c) => c.instanceId !== selectedId);
 
@@ -129,6 +129,12 @@ export function Land({
       {/* slot guides: карточное место в каждой половине (существо ближе к фронту) */}
       <SlotGuide z={slotLocalZ('creature')} />
       <SlotGuide z={slotLocalZ('building')} />
+      {(land.iceTokens > 0 || land.frozen) && (
+        <mesh position={[-LAND_W / 2 + 16, 4, -LAND_H / 2 + 16]} raycast={NO_RAYCAST}>
+          <cylinderGeometry args={[11, 13, 6, 12]} />
+          <meshLambertMaterial color={land.frozen ? '#38bdf8' : '#93c5fd'} />
+        </mesh>
+      )}
     </group>
   );
 }

@@ -1,9 +1,9 @@
-import { heroes } from '@card-wars/content';
+import { catalog } from '@card-wars/content';
 
 export function heroNameOf(heroId: string): string {
-  return heroes.find((h) => h.id === heroId)?.name ?? heroId;
+  return catalog.getHero(heroId)?.name ?? heroId;
 }
 
 export function heroImageOf(heroId: string): string | undefined {
-  return heroes.find((h) => h.id === heroId)?.image;
+  return catalog.getHero(heroId)?.image;
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cards as catalog, heroes } from '@card-wars/content';
+import { catalog as contentCatalog, cards as catalog } from '@card-wars/content';
 import type { CardData, LandType } from '@card-wars/content';
 import { resolveLandImageUrl } from '../../decks/landImages';
 
@@ -207,7 +207,7 @@ export function cardTexture(cardId: string): THREE.CanvasTexture {
 export function heroTexture(heroId: string): THREE.CanvasTexture {
   const cached = heroCache.get(heroId);
   if (cached) return cached;
-  const hero = heroes.find((h) => h.id === heroId);
+  const hero = contentCatalog.getHero(heroId);
   const W = 256;
   const H = 320;
   const canvas = document.createElement('canvas');

@@ -341,6 +341,55 @@ export function eventsToAnims(
         soundEngine.playHeal();
         break;
       }
+      case 'hero_ability_used': {
+        const at = heroAt(view, event.player);
+        pushAnim({ kind: 'burst', text: 'ГЕРОЙ!', color: '#facc15', from: [at[0], 60, at[2]], to: [at[0], 90, at[2]], duration: 600 });
+        soundEngine.playFloop();
+        break;
+      }
+      case 'card_moved': {
+        const to = worldOfSlot(view, event.player!, zone, event.slot ?? 'creature') ?? [0, 8, 0];
+        pushAnim({ kind: 'flash', color: '#38bdf8', from: to, to, duration: 420 });
+        soundEngine.playCardPlay();
+        break;
+      }
+      case 'bonus_changed': {
+        const at = positionOfInstance(view, instanceId);
+        const d = event.delta ?? event.amount ?? 0;
+        if (at && d !== 0) {
+          pushAnim({
+            kind: 'number',
+            text: d > 0 ? `+${d}` : `${d}`,
+            color: d > 0 ? '#a3e635' : '#fb923c',
+            from: [at[0], at[1] + 55, at[2]],
+            to: [at[0], at[1] + 115, at[2]],
+            duration: 800,
+          });
+        }
+        break;
+      }
+      case 'shield_changed': {
+        const at = positionOfInstance(view, instanceId);
+        if (at) {
+          pushAnim({ kind: 'flash', color: '#7dd3fc', from: at, to: at, duration: 450 });
+        }
+        break;
+      }
+      case 'dice_rolled': {
+        const at = heroAt(view, event.player);
+        const val = event.amount ?? event.delta;
+        if (val !== undefined) {
+          pushAnim({
+            kind: 'burst',
+            text: `🎲 ${val}`,
+            color: '#fef08a',
+            from: [at[0], 70, at[2]],
+            to: [at[0], 110, at[2]],
+            duration: 750,
+          });
+        }
+        break;
+      }
       default:
         break;
     }

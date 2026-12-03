@@ -47,7 +47,13 @@ function cardPassesAskFilter(
   return true;
 }
 
-function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): TargetChoice | null {
+function pickTargetForAsk(
+  view: PlayerView,
+  deps: BotDeps,
+  ask: TargetAsk,
+  sourceZone: number | null = null,
+  beneficial = false,
+): TargetChoice | null {
   const me = view.players[view.me]!;
   const opponents = opponentsOfView(view);
 
@@ -55,13 +61,51 @@ function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): Targ
     const targetPid = opponents[0] ?? view.order.find((p) => p !== view.me) ?? view.me;
     return { kind: 'player', playerId: targetPid };
   }
-  if (
-    ask.kind === 'any_creature' ||
-    ask.kind === 'opponent_creature' ||
-    ask.kind === 'lane_creature' ||
-    ask.kind === 'lane_opponent_creature'
-  ) {
+  if (ask.kind === 'lane_creature' || ask.kind === 'lane_opponent_creature') {
+    if (sourceZone === null) return null;
     for (const pid of opponents) {
+      const c = view.players[pid]!.zones[sourceZone]?.creature;
+      if (c && cardPassesAskFilter(view, deps, pid, sourceZone, c, ask.filter)) {
+        return { kind: 'creature', instanceId: c.instanceId };
+      }
+    }
+    if (ask.kind === 'lane_creature') {
+      const c = me.zones[sourceZone]?.creature;
+      if (c && cardPassesAskFilter(view, deps, view.me, sourceZone, c, ask.filter)) {
+        return { kind: 'creature', instanceId: c.instanceId };
+      }
+    }
+    return null;
+  }
+  if (ask.kind === 'adjacent_creature' || ask.kind === 'adjacent_any_creature') {
+    if (sourceZone === null) return null;
+    const adj = [sourceZone - 1, sourceZone + 1].filter((z) => z >= 0 && z < me.zones.length);
+    for (const z of adj) {
+      const c = me.zones[z]!.creature;
+      if (c && cardPassesAskFilter(view, deps, view.me, z, c, ask.filter)) {
+        return { kind: 'creature', instanceId: c.instanceId };
+      }
+    }
+    if (ask.kind === 'adjacent_any_creature') {
+      for (const pid of opponents) {
+        for (const z of adj) {
+          const c = view.players[pid]!.zones[z]?.creature;
+          if (c && cardPassesAskFilter(view, deps, pid, z, c, ask.filter)) {
+            return { kind: 'creature', instanceId: c.instanceId };
+          }
+        }
+      }
+    }
+    return null;
+  }
+  if (ask.kind === 'any_creature' || ask.kind === 'opponent_creature') {
+    const scanPlayers =
+      ask.kind === 'opponent_creature'
+        ? opponents
+        : beneficial
+          ? [view.me, ...opponents]
+          : [...opponents, view.me];
+    for (const pid of scanPlayers) {
       const zones = view.players[pid]!.zones;
       for (let z = 0; z < zones.length; z++) {
         const c = zones[z]!.creature;
@@ -70,17 +114,9 @@ function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): Targ
         }
       }
     }
-    if (ask.kind !== 'opponent_creature' && ask.kind !== 'lane_opponent_creature') {
-      for (let z = 0; z < me.zones.length; z++) {
-        const c = me.zones[z]!.creature;
-        if (c && cardPassesAskFilter(view, deps, view.me, z, c, ask.filter)) {
-          return { kind: 'creature', instanceId: c.instanceId };
-        }
-      }
-    }
     return null;
   }
-  if (ask.kind === 'own_creature' || ask.kind === 'adjacent_creature') {
+  if (ask.kind === 'own_creature') {
     for (let z = 0; z < me.zones.length; z++) {
       const c = me.zones[z]!.creature;
       if (c && cardPassesAskFilter(view, deps, view.me, z, c, ask.filter)) {
@@ -93,7 +129,7 @@ function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): Targ
     for (let z = 0; z < me.zones.length; z++) {
       const b = me.zones[z]!.building;
       if (b && cardPassesAskFilter(view, deps, view.me, z, b, ask.filter)) {
-        return { kind: 'card', instanceId: b.instanceId };
+        return { kind: 'creature', instanceId: b.instanceId };
       }
     }
     return null;
@@ -104,8 +140,30 @@ function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): Targ
       for (let z = 0; z < zones.length; z++) {
         const b = zones[z]!.building;
         if (b && cardPassesAskFilter(view, deps, pid, z, b, ask.filter)) {
-          return { kind: 'card', instanceId: b.instanceId };
+          return { kind: 'creature', instanceId: b.instanceId };
         }
+      }
+    }
+    if (ask.kind === 'any_building') {
+      for (let z = 0; z < me.zones.length; z++) {
+        const b = me.zones[z]!.building;
+        if (b && cardPassesAskFilter(view, deps, view.me, z, b, ask.filter)) {
+          return { kind: 'creature', instanceId: b.instanceId };
+        }
+      }
+    }
+    return null;
+  }
+  if (ask.kind === 'lane_building') {
+    if (sourceZone === null) return null;
+    const ownB = me.zones[sourceZone]?.building;
+    if (ownB && cardPassesAskFilter(view, deps, view.me, sourceZone, ownB, ask.filter)) {
+      return { kind: 'creature', instanceId: ownB.instanceId };
+    }
+    for (const pid of opponents) {
+      const b = view.players[pid]!.zones[sourceZone]?.building;
+      if (b && cardPassesAskFilter(view, deps, pid, sourceZone, b, ask.filter)) {
+        return { kind: 'creature', instanceId: b.instanceId };
       }
     }
     return null;
@@ -123,6 +181,7 @@ function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): Targ
       const meta = cardOf(deps, c.cardId);
       if (ask.filter?.cardType && meta?.type !== ask.filter.cardType) continue;
       if (ask.filter?.maxCost !== undefined && (meta?.cost ?? 99) > ask.filter.maxCost) continue;
+      if (ask.filter?.cardIds && !ask.filter.cardIds.includes(c.cardId)) continue;
       return { kind: 'card', instanceId: c.instanceId };
     }
     return null;
@@ -136,29 +195,62 @@ function pickTargetForAsk(view: PlayerView, deps: BotDeps, ask: TargetAsk): Targ
   if (ask.kind === 'amount') {
     return { kind: 'amount', value: ask.min ?? 1 };
   }
-  if (
-    ask.kind === 'revealed_card' ||
-    ask.kind === 'visible_card' ||
-    ask.kind === 'own_discard_card' ||
-    ask.kind === 'any_discard_card'
-  ) {
+  if (ask.kind === 'peek_card') {
+    const peek = view.myPeek[0];
+    return peek ? { kind: 'card', instanceId: peek.instanceId } : null;
+  }
+  if (ask.kind === 'revealed_card') {
     const revealed = view.revealed[view.me];
-    if (revealed && revealed.length > 0) {
-      return { kind: 'card', instanceId: revealed[0]!.instanceId };
+    return revealed && revealed.length > 0 ? { kind: 'card', instanceId: revealed[0]!.instanceId } : null;
+  }
+  if (ask.kind === 'own_discard_card' || ask.kind === 'any_discard_card' || ask.kind === 'visible_card') {
+    const pool =
+      ask.kind === 'own_discard_card'
+        ? me.discard
+        : [...me.discard, ...opponents.flatMap((pid) => view.players[pid]!.discard)];
+    for (const d of pool) {
+      const meta = cardOf(deps, d.cardId);
+      if (ask.filter?.cardType && meta?.type !== ask.filter.cardType) continue;
+      if (ask.filter?.maxCost !== undefined && (meta?.cost ?? 99) > ask.filter.maxCost) continue;
+      if (ask.filter?.cardIds && !ask.filter.cardIds.includes(d.cardId)) continue;
+      return { kind: 'card', instanceId: d.instanceId };
     }
-    if (me.discard.length > 0) {
-      return { kind: 'card', instanceId: me.discard[0]!.instanceId };
+    if (ask.kind === 'visible_card') {
+      for (const pid of view.order) {
+        const zones = view.players[pid]!.zones;
+        for (const z of zones) {
+          if (z.creature) return { kind: 'card', instanceId: z.creature.instanceId };
+          if (z.building) return { kind: 'card', instanceId: z.building.instanceId };
+        }
+      }
     }
     return null;
   }
   return null;
 }
 
-function buildTargetsList(view: PlayerView, deps: BotDeps, asks: TargetAsk[] | undefined): TargetChoice[] | null {
+function isBeneficialAbility(effect: unknown): boolean {
+  if (!effect || typeof effect !== 'object') return false;
+  const first = Array.isArray(effect) ? effect[0] : effect;
+  const op = (first as { op?: string; amount?: unknown } | undefined)?.op;
+  if (op === 'heal' || op === 'gain_shield' || op === 'unflip' || op === 'ready_creature') return true;
+  if (op === 'stat_buff' && typeof (first as { amount?: unknown }).amount === 'number') {
+    return ((first as { amount: number }).amount) > 0;
+  }
+  return false;
+}
+
+function buildTargetsList(
+  view: PlayerView,
+  deps: BotDeps,
+  asks: TargetAsk[] | undefined,
+  sourceZone: number | null = null,
+  beneficial = false,
+): TargetChoice[] | null {
   if (!asks || asks.length === 0) return [];
   const out: TargetChoice[] = [];
   for (const ask of asks) {
-    const choice = pickTargetForAsk(view, deps, ask);
+    const choice = pickTargetForAsk(view, deps, ask, sourceZone, beneficial);
     if (!choice) return null;
     out.push(choice);
   }
@@ -180,7 +272,16 @@ function resolvePendingForBot(view: PlayerView, deps: BotDeps): Command {
     ? cardOf(deps, pending.cardId)?.abilities?.[pending.abilityIndex ?? 0]
     : deps.catalog.getHero(me.heroId)?.ability;
   const ask = ability?.targets?.[pending.askIndex ?? 0];
-  const picked = ask ? pickTargetForAsk(view, deps, ask) : null;
+  let sourceZone: number | null = null;
+  if (pending.instanceId) {
+    const idx = me.zones.findIndex(
+      (z) => z.creature?.instanceId === pending.instanceId || z.building?.instanceId === pending.instanceId,
+    );
+    if (idx >= 0) sourceZone = idx;
+  }
+  const picked = ask
+    ? pickTargetForAsk(view, deps, ask, sourceZone, isBeneficialAbility(ability?.effect))
+    : null;
 
   return {
     type: 'resolve_choice',
@@ -189,10 +290,19 @@ function resolvePendingForBot(view: PlayerView, deps: BotDeps): Command {
   };
 }
 
+function isFirstRoundFloopForbidden(view: PlayerView): boolean {
+  if (view.round !== 1) return false;
+  if (view.mode === 'teams') {
+    if (view.teamVariant === 'wall') return true;
+    return view.order.indexOf(view.activePlayer) < 3;
+  }
+  return view.activePlayer === view.order[0];
+}
+
 function findFloop(view: PlayerView, deps: BotDeps): Command | null {
   const me = view.players[view.me]!;
-  if (view.round === 1 && (view.mode === 'teams' || view.activePlayer === view.order[0])) {
-    return null; // floop forbidden on round 1 active turn
+  if (isFirstRoundFloopForbidden(view)) {
+    return null;
   }
   for (let i = 0; i < me.zones.length; i++) {
     const creature = me.zones[i]!.creature;
@@ -201,8 +311,11 @@ function findFloop(view: PlayerView, deps: BotDeps): Command | null {
     const active = meta?.abilities?.find((a) => a.kind === 'active');
     if (!active) continue;
     const cost = active.cost ?? 0;
-    if (cost <= me.actions && !active.additionalCost) {
-      const targets = buildTargetsList(view, deps, active.targets);
+    if (cost <= me.actions && !active.additionalCost && !active.conditions?.length) {
+      if (Array.isArray(active.effect)) {
+        return { type: 'floop', player: view.me, instanceId: creature.instanceId };
+      }
+      const targets = buildTargetsList(view, deps, active.targets, i, isBeneficialAbility(active.effect));
       if (targets === null) continue;
       return targets.length > 0
         ? { type: 'floop', player: view.me, instanceId: creature.instanceId, targets }
@@ -253,8 +366,10 @@ function findPlay(view: PlayerView, deps: BotDeps): Command | null {
 
     if (meta.type === 'spell') {
       const castAbility = meta.abilities?.find((a) => a.trigger === 'on_cast');
-      if (castAbility?.additionalCost) continue;
-      const targets = buildTargetsList(view, deps, castAbility?.targets);
+      if (castAbility?.additionalCost || castAbility?.conditions?.length) continue;
+      const targets = Array.isArray(castAbility?.effect)
+        ? []
+        : buildTargetsList(view, deps, castAbility?.targets, null, isBeneficialAbility(castAbility?.effect));
       if (targets === null) continue;
       const score = 20 + meta.cost * 10;
       if (!best || score > best.score) {
@@ -310,7 +425,8 @@ export function decideBotCommand(view: PlayerView, deps: BotDeps): Command | nul
   // Match-start word choice for hero ability
   const heroSetup = deps.catalog.getHero(me.heroId)?.wordSetup;
   if (view.status === 'running' && heroSetup && !view.myWord) {
-    const word = 'карта'.slice(0, Math.max(heroSetup.min, 5));
+    const len = Math.max(heroSetup.min, Math.min(heroSetup.max, 5));
+    const word = 'картакартакарта'.slice(0, len);
     return { type: 'choose_word', player: view.me, word };
   }
 

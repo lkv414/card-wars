@@ -1164,7 +1164,8 @@
             "max": 15
           }
         ],
-        "text": "Сыграй только, если под твоим контролем не более 1 существа и у тебя не более 15 жизней."
+        "text": "Сыграй только, если под твоим контролем не более 1 существа и у тебя не более 15 жизней.",
+        "mechanic": "play_restriction"
       },
       {
         "kind": "passive",
@@ -1368,7 +1369,8 @@
             "max": 15
           }
         ],
-        "text": "Можешь сыграть эту карту, только если под твоим контролем не больше одного существа и у тебя не больше 15 жизней."
+        "text": "Можешь сыграть эту карту, только если под твоим контролем не больше одного существа и у тебя не больше 15 жизней.",
+        "mechanic": "play_restriction"
       },
       {
         "kind": "passive",
@@ -5780,9 +5782,13 @@
         "kind": "passive",
         "effect": {
           "op": "damage_redirect",
+          "from": {
+            "kind": "this_lane_creature"
+          },
           "target": {
             "kind": "this_creature"
-          }
+          },
+          "excludeSelf": true
         },
         "text": "Крушитель корок может находиться на одной земле с другим существом. Когда другое существо на этой земле получает урон, вместо этого нанеси урон крушителю корок."
       }
@@ -6096,11 +6102,7 @@
     "abilities": [
       {
         "kind": "active",
-        "text": "ФЛЮП >>> Огненное торнадо получает +3 к атаке пока применено.",
-        "cost": 0
-      },
-      {
-        "kind": "passive",
+        "cost": 0,
         "effect": {
           "op": "stat_buff",
           "target": {
@@ -6108,14 +6110,9 @@
           },
           "stat": "attack",
           "amount": 3,
-          "duration": "aura"
+          "duration": "end_of_turn"
         },
-        "conditions": [
-          {
-            "kind": "while_self_flipped"
-          }
-        ],
-        "text": "Огненное торнадо получает +3 к атаке пока применено."
+        "text": "ФЛЮП >>> +3 к атаке пока Флюпнуто."
       }
     ]
   },
@@ -6371,7 +6368,7 @@
           "op": "play_from_discard",
           "match": {
             "cardIds": [
-              "jake_2v2_card_30"
+              "feeder-e9df6fc"
             ]
           },
           "destination": {
@@ -6395,7 +6392,7 @@
           },
           "filter": {
             "cardIds": [
-              "jake_2v2_card_30"
+              "feeder-e9df6fc"
             ]
           }
         },
@@ -8101,7 +8098,8 @@
             "kind": "if_payload_player_self"
           }
         ],
-        "text": "Когда первый раз за ход, уничтожается существо под твоим контролем, подожгите соперника дважды. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)"
+        "text": "Когда первый раз за ход, уничтожается существо под твоим контролем, подожгите соперника дважды. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)",
+        "mechanic": "demonolopendara_burn"
       }
     ]
   },
@@ -8948,7 +8946,8 @@
       {
         "kind": "passive",
         "trigger": "on_leave_play",
-        "text": "Когда горящее существо под контролем соперника в этой зоне покидает игру, подожги владельца того существа, если призрачная печная находится под землей призраков, то подожги соперника еще раз. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)"
+        "text": "Когда горящее существо под контролем соперника в этой зоне покидает игру, подожги владельца того существа, если призрачная печная находится под землей призраков, то подожги соперника еще раз. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)",
+        "mechanic": "prizrachnaya_pechnaya_burn"
       }
     ]
   },
@@ -10340,7 +10339,8 @@
       {
         "kind": "passive",
         "trigger": "on_death",
-        "text": "Первый раз за ход когда ты или твой напарник уничтожает существо на земле с жетоном мороза ты и твой напарник получает 1 действие в следующий ход."
+        "text": "Первый раз за ход когда ты или твой напарник уничтожает существо на земле с жетоном мороза ты и твой напарник получает 1 действие в следующий ход.",
+        "mechanic": "friendly_shot_actions"
       }
     ]
   },
@@ -10607,7 +10607,8 @@
             "kind": "while_zone_ice_token"
           }
         ],
-        "text": "Мёрзлый умертвитель может войти в игру на землю, где лежит жетон мороза."
+        "text": "Мёрзлый умертвитель может войти в игру на землю, где лежит жетон мороза.",
+        "mechanic": "frozen_dead_ite_ice_land"
       }
     ]
   },
@@ -12021,7 +12022,8 @@
             "kind": "landscape"
           }
         ],
-        "text": "Первый раз когда ты теряешь жизни в свой ход, ты можешь заморозить 1 незамороженную землю."
+        "text": "Первый раз когда ты теряешь жизни в свой ход, ты можешь заморозить 1 незамороженную землю.",
+        "trigger": "on_damage_dealt"
       }
     ]
   },
@@ -12324,15 +12326,16 @@
         "kind": "active",
         "cost": 0,
         "oncePerTurn": true,
+        "additionalCost": {
+          "discardFromHand": 1
+        },
         "targets": [
-          {
-            "kind": "own_hand_card"
-          },
           {
             "kind": "own_creature"
           }
         ],
-        "text": "Сбрось карту >>> Положи на выбранное дружественное существо столько ⚔, сколько стоила сброшенная карта. (Лимит: Один раз за ход.)"
+        "mechanic": "blacksmith_discard_buff",
+        "text": "Сбрось карту >>> Положи на выбранное дружественное существо столько ⚔, сколько стоила сброшенная карта.\n(Лимит: Один раз за ход.)"
       }
     ]
   },
@@ -12480,7 +12483,8 @@
             "kind": "any_creature"
           }
         ],
-        "text": "Подожги выбранное существо и положи эту карту под него. В начале твоего хода ты можешь положить эту карту под соседнее существо и поджечь его. Если существо, находящееся над картой, выходит из игры, сбрось эту карту."
+        "text": "Подожги выбранное существо и положи эту карту под него. В начале твоего хода ты можешь положить эту карту под соседнее существо и поджечь его. Если существо, находящееся над картой, выходит из игры, сбрось эту карту.",
+        "mechanic": "feeling_flame_burn"
       }
     ]
   },
@@ -12875,7 +12879,8 @@
       {
         "kind": "passive",
         "mechanic": "flaming_huts_burn_damage",
-        "text": "Когда ты поджигаешь существо под контролем соперника, нанеси ему 1 дополнительный урон."
+        "text": "Когда ты поджигаешь существо под контролем соперника, нанеси ему 1 дополнительный урон.",
+        "trigger": "on_burn"
       }
     ]
   },
@@ -13334,7 +13339,9 @@
     "abilities": [
       {
         "kind": "passive",
-        "text": "Если ты разыграл 2 или более не лавовых карт в этот ход, положи ⤉ на лавовых муравьёв."
+        "text": "Если ты разыграл 2 или более не лавовых карт в этот ход, положи ⤉ на лавовых муравьёв.",
+        "trigger": "on_card_played",
+        "mechanic": "lava_ants_buff"
       }
     ]
   },
@@ -13567,7 +13574,8 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "text": "Когда огнешторм фениксов входит в игру, если у тебя на руке не больше 1 карты, подожги каждое существо под контролем соперника."
+        "text": "Когда огнешторм фениксов входит в игру, если у тебя на руке не больше 1 карты, подожги каждое существо под контролем соперника.",
+        "mechanic": "phoenix_fire_storm_burn"
       }
     ]
   },
@@ -13592,7 +13600,8 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "text": "Положи 2 существ из твоего сброса. В конце твоего хода уничтожь этих существ."
+        "text": "Положи 2 существ из твоего сброса. В конце твоего хода уничтожь этих существ.",
+        "mechanic": "phoenix_form_resurrect"
       }
     ]
   },
@@ -15461,11 +15470,9 @@
     "image": "/content/cards/nice/homeschooling-2ad57d7.webp",
     "abilities": [
       {
-        "kind": "active",
-        "mechanic": "alley_move",
-        "params": {
-          "alleyCardId": "tree_trunks_card_26"
-        },
+        "kind": "passive",
+        "trigger": "start_of_turn",
+        "mechanic": "homeschooling_draw",
         "text": "В начале твоего хода, если ты контролируешь существо в этой зоне, на котором лежит 3 или более жетонов урона, возьми 1 карту."
       }
     ]
@@ -16734,26 +16741,8 @@
     "abilities": [
       {
         "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": {
-            "kind": "per_target",
-            "target": {
-              "kind": "each_creature_yours"
-            },
-            "amount": 1,
-            "filter": {
-              "cardIds": [
-                "tree_trunks_card_18"
-              ]
-            }
-          },
-          "duration": "aura"
-        },
+        "trigger": "on_heal",
+        "mechanic": "plump_penguin_on_heal",
         "text": "Когда ты снимаешь урон с пухлого пингвина, положи +1 к атаке на каждое существо под твоим контролем."
       }
     ]
@@ -18045,7 +18034,8 @@
             "landType": "swamp"
           }
         ],
-        "text": "Играй только если под твоим контролем есть существо болотных земель."
+        "text": "Играй только если под твоим контролем есть существо болотных земель.",
+        "mechanic": "play_restriction"
       },
       {
         "kind": "passive",
@@ -26425,7 +26415,8 @@
             "min": 10
           }
         ],
-        "text": "Можешь сыграть эту карту, только если у тебя в сбросе 10 или более карт."
+        "text": "Можешь сыграть эту карту, только если у тебя в сбросе 10 или более карт.",
+        "mechanic": "play_restriction"
       }
     ]
   },
@@ -26633,7 +26624,8 @@
       {
         "kind": "passive",
         "mechanic": "croc_o_stretch_discard_bonus",
-        "text": "Когда ты сбрасываешь эту карту в этот ход, получи 1 действие. Если ты сбрасываешь эту карту в ход соперника, возьми 1 карту."
+        "text": "Когда ты сбрасываешь эту карту в этот ход, получи 1 действие. Если ты сбрасываешь эту карту в ход соперника, возьми 1 карту.",
+        "trigger": "on_card_discarded"
       }
     ]
   },
@@ -29380,7 +29372,8 @@
       {
         "kind": "passive",
         "mechanic": "swamp_stalker_on_discard_play",
-        "text": "Когда ты сбрасываешь тинато крадущегося, ты можешь разыграть его бесплатно."
+        "text": "Когда ты сбрасываешь тинато крадущегося, ты можешь разыграть его бесплатно.",
+        "trigger": "on_card_discarded"
       }
     ]
   },
@@ -30119,7 +30112,17 @@
     "id": "adult-finn-cf6393b",
     "kind": "hero",
     "image": "/content/heroes/adult-finn-cf6393b.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "adult_finn_unleash",
+      "targets": [
+        {
+          "kind": "any_creature"
+        }
+      ],
+      "text": "В начале твоего хода положи 1 ⚔ на Взрослого Финна.\nОдин раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."
+    }
   },
   {
     "name": "Малыши Финн и Джейк",
@@ -30133,7 +30136,17 @@
     "id": "baby-finn-and-jake-0f76fdc",
     "kind": "hero",
     "image": "/content/heroes/baby-finn-and-jake-0f76fdc.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "start_of_battle_phase",
+      "mechanic": "baby_finn_and_jake_buff",
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ],
+      "text": "В твоей колоде не может быть существ с атакой больше 3. В начале фазы атаки, выбери существо под твоим контролем. Оно получает +3 к атаке в этом ходу."
+    }
   },
   {
     "name": "Банановый Стражник",
@@ -30147,7 +30160,11 @@
     "id": "banana-guard-ee62bbd",
     "kind": "hero",
     "image": "/content/heroes/banana-guard-ee62bbd.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "banana_guard_aura",
+      "text": "Каждое существо под твоим контролем получает +2 к атаке, если в игре есть другое существо с таким же названием."
+    }
   },
   {
     "name": "Бананочел",
@@ -30161,7 +30178,22 @@
     "id": "banana-man-e9a9f8a",
     "kind": "hero",
     "image": "/content/heroes/banana-man-e9a9f8a.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "banana_man_bottom_peek",
+      "targets": [
+        {
+          "kind": "choose_option",
+          "options": [
+            "deck_top",
+            "discard"
+          ],
+          "label": "Нижняя карта колоды"
+        }
+      ],
+      "text": "Один раз за ход, ты можешь посмотреть нижнюю карту своей колоды и сбросить её, либо положить на наверх колоды."
+    }
   },
   {
     "name": "Бетти",
@@ -30175,7 +30207,12 @@
     "id": "betty-ed69eaa",
     "kind": "hero",
     "image": "/content/heroes/betty-ed69eaa.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 1,
+      "mechanic": "betty_notes_play",
+      "text": "Минимальный размер твоей колоды +5. Начни игру, удалив из колоды 5 разных заклинаний за 1 действие. Отложи их в сторону. Это твои Исследовательские Заметки.\nПотрать 1 действие >>> Раскрой случайную карту из Исследовательских Заметок и разыграй её бесплатно.\n(Лимит: Один раз за ход.)"
+    }
   },
   {
     "name": "Билли",
@@ -30244,7 +30281,12 @@
     "id": "c-m-r-26df470",
     "kind": "hero",
     "image": "/content/heroes/c-m-r-26df470.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "cmr_mill_pie_creature",
+      "text": "Один раз за ход ты можешь сбросить верхнюю карту своей колоды. Если это существо или на её изображении есть пирог, положи её на руку."
+    }
   },
   {
     "name": "Пирожок",
@@ -30329,7 +30371,17 @@
     "id": "cinnamon-bun-250b000",
     "kind": "hero",
     "image": "/content/heroes/cinnamon-bun-250b000.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "cinnamon_bun_swap_heal",
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ],
+      "text": "Нанеси 2 урона одному из твоих\nсуществ >>> Восстанови 2 жизни.\n(Лимит: Один раз за ход.)"
+    }
   },
   {
     "name": "Кларенс",
@@ -30343,7 +30395,12 @@
     "id": "clarence-14c66e2",
     "kind": "hero",
     "image": "/content/heroes/clarence-14c66e2.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_card_played",
+      "mechanic": "clarence_ghost_draw",
+      "text": "Когда ты первый раз за ход разыгрываешь карту с призраком, возьми 1 карту."
+    }
   },
   {
     "name": "Космическая сова",
@@ -30431,7 +30488,20 @@
     "id": "darren-the-ancient-sleeper-a528fe7",
     "kind": "hero",
     "image": "/content/heroes/darren-the-ancient-sleeper-a528fe7.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "additionalCost": {
+        "discardFromHand": 2
+      },
+      "mechanic": "darren_flip_land",
+      "targets": [
+        {
+          "kind": "landscape"
+        }
+      ],
+      "text": "Сбрось 2 карты или 1 карту с тыквой >>> Переверни выбранную землю лицевой стороной вниз, до начала твоего следующего хода.\n(Не больше 1 раза за ход.)"
+    }
   },
   {
     "name": "Смерть",
@@ -30445,7 +30515,20 @@
     "id": "death-8c73b80",
     "kind": "hero",
     "image": "/content/heroes/death-8c73b80.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "death_flip_land_burn",
+      "targets": [
+        {
+          "kind": "own_landscape"
+        },
+        {
+          "kind": "opponent_player"
+        }
+      ],
+      "text": "Переверни лицевой стороной вниз любую землю под твоим контролем >>> Нанеси 4 урона сопернику.\n(Лимит: Один раз за ход.)"
+    }
   },
   {
     "name": "Олень",
@@ -30459,7 +30542,20 @@
     "id": "deer-465d3a9",
     "kind": "hero",
     "image": "/content/heroes/deer-465d3a9.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "additionalCost": {
+        "discardFromHand": 3
+      },
+      "mechanic": "deer_banish_higher_def",
+      "targets": [
+        {
+          "kind": "opponent_creature"
+        }
+      ],
+      "text": "Сбрось 3 карты >>> Удали выбранное существо под контролем соперника из игры, если ты контролируешь существо в этой зоне с большей защитой. (Лимит: Один раз за ход.)"
+    }
   },
   {
     "name": "Дон Джон",
@@ -30473,7 +30569,12 @@
     "id": "don-john-f73dd9e",
     "kind": "hero",
     "image": "/content/heroes/don-john-f73dd9e.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "don_john_grant_burn_floop",
+      "text": "Каждое существо под твоим контролем получает способность «ФЛЮП и убери ⚔ с этого существа >>> Подожги существо соперника в этой зоне.»"
+    }
   },
   {
     "name": "Фёрн",
@@ -30487,7 +30588,12 @@
     "id": "fern-664da55",
     "kind": "hero",
     "image": "/content/heroes/fern-664da55.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_enters_play",
+      "mechanic": "fern_replace_discount",
+      "text": "Один раз за ход, когда ты заменяешь существо, следующее существо стоимостью 1, которое ты разыграешь в этот ход, становится бесплатным."
+    }
   },
   {
     "name": "Финн",
@@ -30582,7 +30688,12 @@
     "id": "flame-king-37d414d",
     "kind": "hero",
     "image": "/content/heroes/flame-king-37d414d.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "flame_king_burn_to_timeout",
+      "text": "Когда существо соперника должно получить урон от любого количества жетонов ожога в начале хода, ты можешь предотвратить этот урон. Вместо этого его владелец должен положить такое же количество карт с нижней части своей колоды в тайм-аут."
+    }
   },
   {
     "name": "Принцесса Пламя",
@@ -30596,7 +30707,12 @@
     "id": "flame-princess-66c3a6e",
     "kind": "hero",
     "image": "/content/heroes/flame-princess-66c3a6e.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "flame_princess_mass_burn",
+      "text": "Подожги всех существ\nпод контролем соперника.\n(Лимит: Один раз за игру.)"
+    }
   },
   {
     "name": "Принцесса Пламя",
@@ -30610,7 +30726,12 @@
     "id": "flame-princess-d4b20ad",
     "kind": "hero",
     "image": "/content/heroes/flame-princess-d4b20ad.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "flame_princess_mass_burn",
+      "text": "Подожги всех существ соперника.\n(Используй только 1 раз за игру.)"
+    }
   },
   {
     "name": "Футбол",
@@ -30624,7 +30745,12 @@
     "id": "football-53a517f",
     "kind": "hero",
     "image": "/content/heroes/football-53a517f.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_draw",
+      "mechanic": "football_draw_heal",
+      "text": "За каждую карту, которую ты берёшь из колоды в свой ход после первой, ты можешь снять 1 урон у выбранного существа."
+    }
   },
   {
     "name": "Принцесса Призрак",
@@ -30638,7 +30764,12 @@
     "id": "ghost-princess-3dee243",
     "kind": "hero",
     "image": "/content/heroes/ghost-princess-3dee243.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "ghost_princess_resurrect_shuffle",
+      "text": "Выбери любое количество игроков, они берут 3 случайные карты из своего сброса себе на руку, раскрывая существ. За каждое существо они восстанавливают 2 жизни.\nВ конце они замешивают свой сброс в колоду.\n(Лимит: Один раз за игру.)"
+    }
   },
   {
     "name": "Гольб",
@@ -30652,7 +30783,12 @@
     "id": "golb-09f4a95",
     "kind": "hero",
     "image": "/content/heroes/golb-09f4a95.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_coin_flip",
+      "mechanic": "golb_burn_immunity_and_coin",
+      "text": "Жетоны ожога не наносят урон твоим существам в начале хода. Один раз за ход, когда ты впервые подкидываешь монету, ты можешь поджечь одно из своих существ или заморозить одну свою землю."
+    }
   },
   {
     "name": "Гусь Выберусь",
@@ -30666,7 +30802,16 @@
     "id": "goose-goose-f16cabe",
     "kind": "hero",
     "image": "/content/heroes/goose-goose-f16cabe.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "goose_goose_letter_discount",
+      "text": "В начале игры, выбери букву. Первая карта, которую ты разыгрываешь в каждом ходу, название которой начинается на эту букву, стоит на 1 действие меньше."
+    },
+    "wordSetup": {
+      "min": 1,
+      "max": 1,
+      "label": "Выберите 1 букву для способности Гуся"
+    }
   },
   {
     "name": "Гран При",
@@ -30704,7 +30849,11 @@
     "id": "grob-gob-glob-grod-eb91a31",
     "kind": "hero",
     "image": "/content/heroes/grob-gob-glob-grod-eb91a31.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "grob_gob_glob_grod_aura",
+      "text": "Пока ты контролируешь 4 существа с общей стоимостью 8 или больше, твои существа получают +3 к атаке в твой ход."
+    }
   },
   {
     "name": "Гантер",
@@ -30747,7 +30896,12 @@
     "id": "hot-dog-princess-0cb2016",
     "kind": "hero",
     "image": "/content/heroes/hot-dog-princess-0cb2016.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "start_of_turn",
+      "mechanic": "hot_dog_princess_turn_buff",
+      "text": "В начале твоего хода положи ⚔ на каждое дружественное существо с 5 и более урона."
+    }
   },
   {
     "name": "Хансон Абадир",
@@ -30761,7 +30915,12 @@
     "id": "hunson-abadeer-014211b",
     "kind": "hero",
     "image": "/content/heroes/hunson-abadeer-014211b.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_heal",
+      "mechanic": "hunson_life_change_freeze",
+      "text": "Один раз за ход, при первом изменении общего количества твоих жизней, ты можешь заморозить 1 незамороженную землю."
+    }
   },
   {
     "name": "Хансон Абадир",
@@ -30775,7 +30934,20 @@
     "id": "hunson-abadeer-3613a3a",
     "kind": "hero",
     "image": "/content/heroes/hunson-abadeer-3613a3a.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "hunson_sacrifice_burn",
+      "targets": [
+        {
+          "kind": "own_creature"
+        },
+        {
+          "kind": "opponent_player"
+        }
+      ],
+      "text": "Один раз за ход, можешь уничтожить существо под твоим контролем, чтобы поджечь соперника."
+    }
   },
   {
     "name": "Охотница колдунья",
@@ -30858,7 +31030,11 @@
     "id": "ice-queen-5817c68",
     "kind": "hero",
     "image": "/content/heroes/ice-queen-5817c68.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "ice_queen_aura",
+      "text": "В течение всех ходов соперника существа под твоим контролем с полным здоровьем получают +1 к атаке."
+    }
   },
   {
     "name": "Джейк 2x2",
@@ -30939,7 +31115,12 @@
     "id": "james-baxter-81427ad",
     "kind": "hero",
     "image": "/content/heroes/james-baxter-81427ad.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "james_baxter_mutual_draw",
+      "text": "Один раз за ход, ты можешь взять 1 карту.\nЕсли ты это делаешь, твой соперник\nможет взять 1 карту."
+    }
   },
   {
     "name": "Король Марса",
@@ -30953,7 +31134,11 @@
     "id": "king-of-mars-8a61716",
     "kind": "hero",
     "image": "/content/heroes/king-of-mars-8a61716.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "king_of_mars_coin_save",
+      "text": "Когда твоё количество жизней достигло 0, подкинь монету. Если тебе выпал орёл, убери все жетоны (кроме урона) из игры и установи свои жизни на 1. Если тебе выпала решка, установи свои жизни на 7.\n(Лимит: Один раз за игру.)"
+    }
   },
   {
     "name": "Король Ууу",
@@ -30967,7 +31152,11 @@
     "id": "king-of-ooo-3a25142",
     "kind": "hero",
     "image": "/content/heroes/king-of-ooo-3a25142.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "king_of_ooo_non_hand_discount",
+      "text": "Первая карта, которую ты разыгрываешь\nкаждый ход не из руки, стоит\nна 1 действие меньше."
+    }
   },
   {
     "name": "Леди Ливнерог",
@@ -31085,7 +31274,20 @@
     "id": "magic-man-162058f",
     "kind": "hero",
     "image": "/content/heroes/magic-man-162058f.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "magic_man_spell_draw",
+      "targets": [
+        {
+          "kind": "own_hand_card",
+          "filter": {
+            "cardType": "spell"
+          }
+        }
+      ],
+      "text": "Сбрось заклинание >>> Возьми 1 карту.\n(Лимит: Один раз за ход.)"
+    }
   },
   {
     "name": "Волшебный Чел",
@@ -31173,7 +31375,12 @@
     "id": "marshall-lee-5d6315a",
     "kind": "hero",
     "image": "/content/heroes/marshall-lee-5d6315a.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_death",
+      "mechanic": "marshall_lee_death_ping",
+      "text": "Каждый раз, когда в твой ход уничтожается существо под твоим контролем, ты можешь нанести 1 урон выбранной цели."
+    }
   },
   {
     "name": "Ми-Мяу",
@@ -31187,7 +31394,12 @@
     "id": "me-mow-eb18f89",
     "kind": "hero",
     "image": "/content/heroes/me-mow-eb18f89.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_damage_dealt",
+      "mechanic": "me_mow_mill_timeout",
+      "text": "Во время каждого твоего хода, если в первый раз наносишь 1 урон существу соперника, удали из игры нижнюю карту колоды выбранного соперника.\n(Лимит: 1 раз за существо в ход.)"
+    }
   },
   {
     "name": "Моника",
@@ -31234,7 +31446,12 @@
     "id": "mr-fox-edaba31",
     "kind": "hero",
     "image": "/content/heroes/mr-fox-edaba31.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "mr_fox_reveal_zero",
+      "text": "Один раз за ход, ты можешь раскрыть 1 карту твоей колоды. Если она стоит 0, ты можешь взять её на руку."
+    }
   },
   {
     "name": "Принцесса Мускул",
@@ -31248,7 +31465,17 @@
     "id": "muscle-princess-d459ca6",
     "kind": "hero",
     "image": "/content/heroes/muscle-princess-d459ca6.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 1,
+      "mechanic": "muscle_princess_buff_or_move",
+      "targets": [
+        {
+          "kind": "any_creature"
+        }
+      ],
+      "text": "Потрать 1 действие >>> Положи ⚔ на дружественное существо и/или перемести существо под контролем соперника на пустую землю под контролем соперника.\n(Лимит: один раз за ход.)"
+    }
   },
   {
     "name": "Оргалог",
@@ -31262,7 +31489,17 @@
     "id": "orgalorg-6285ceb",
     "kind": "hero",
     "image": "/content/heroes/orgalorg-6285ceb.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 2,
+      "mechanic": "orgalorg_sacrifice_dig",
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ],
+      "text": "Потрать 2 действия и уничтожь существо под твоим контролем >>> Положи карты с верха своей колоды в сброс, пока не найдёшь существо с более высокой атакой. Положи его на свободную землю под твоим контролем."
+    }
   },
   {
     "name": "Бог Тусовок",
@@ -31276,7 +31513,12 @@
     "id": "party-god-5e5c610",
     "kind": "hero",
     "image": "/content/heroes/party-god-5e5c610.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_line_change",
+      "mechanic": "party_god_move_buff",
+      "text": "Каждый раз, когда одно из твоих существ\nменяет зону, оно получает +1 к атаке\nв этот ход."
+    }
   },
   {
     "name": "Терпеливая Святая Пим",
@@ -31290,7 +31532,11 @@
     "id": "patient-saint-pimm-7063679",
     "kind": "hero",
     "image": "/content/heroes/patient-saint-pimm-7063679.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "patient_saint_pimm_ice_win",
+      "text": "Каждый раз, когда в свой ход ты должен заморозить землю, вместо этого ты можешь положить жетон мороза на Терпеливую Святую Пим. В начале своего хода, если на Терпеливой Святой Пим жетонов мороза больше, чем жизней у соперника, ты выиграл."
+    }
   },
   {
     "name": "Мятный Батлер",
@@ -31304,7 +31550,12 @@
     "id": "peppermint-butler-457a20c",
     "kind": "hero",
     "image": "/content/heroes/peppermint-butler-457a20c.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_leave_play",
+      "mechanic": "peppermint_butler_leave_ping",
+      "text": "Один раз за ход, если одно из твоих существ выходит из игры, нанеси 2 урона существу под контролем соперника."
+    }
   },
   {
     "name": "Мятный Батлер",
@@ -31318,7 +31569,17 @@
     "id": "peppermint-butler-48aae03",
     "kind": "hero",
     "image": "/content/heroes/peppermint-butler-48aae03.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "peppermint_butler_low_hand_ping",
+      "targets": [
+        {
+          "kind": "any_creature"
+        }
+      ],
+      "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу."
+    }
   },
   {
     "name": "Принц Гамбол",
@@ -31332,7 +31593,12 @@
     "id": "prince-gumball-055ff66",
     "kind": "hero",
     "image": "/content/heroes/prince-gumball-055ff66.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_timeout",
+      "mechanic": "prince_gumball_timeout_draw",
+      "text": "Один раз за ход, когда ты впервые\nотправляешь карту в тайм-аут,\nвозьми 1 карту."
+    }
   },
   {
     "name": "Принцесса Бубльгум",
@@ -31389,7 +31655,12 @@
     "id": "prismo-b8ba817",
     "kind": "hero",
     "image": "/content/heroes/prismo-b8ba817.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_card_played",
+      "mechanic": "prismo_land_variety_buff",
+      "text": "Один раз за ход, если ты разыграл 2 карты с разным типом земель, ты можешь положить ⚔ на своё существо."
+    }
   },
   {
     "name": "Призмо",
@@ -31477,7 +31748,11 @@
     "id": "ricardio-ab40f25",
     "kind": "hero",
     "image": "/content/heroes/ricardio-ab40f25.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "mechanic": "ricardio_lethal_save",
+      "text": "Когда тебе наносят смертельный урон,\nты получаешь 10 здоровья.\nИспользуй только 1 раз за игру."
+    }
   },
   {
     "name": "Саймон Петриков",
@@ -31491,7 +31766,12 @@
     "id": "simon-petrikov-0ecd71f",
     "kind": "hero",
     "image": "/content/heroes/simon-petrikov-0ecd71f.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_freeze",
+      "mechanic": "simon_petrikov_ice_draw",
+      "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту."
+    }
   },
   {
     "name": "Улитка",
@@ -31505,7 +31785,12 @@
     "id": "snail-981bab1",
     "kind": "hero",
     "image": "/content/heroes/snail-981bab1.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "start_of_turn",
+      "mechanic": "snail_low_life_draw",
+      "text": "Когда у тебя 15 жизней или меньше,\nвозьми 1 карту в начале своего хода.\nКогда у тебя 5 жизней или меньше,\nвозьми 2 карты в начале своего хода."
+    }
   },
   {
     "name": "Старчи",
@@ -31519,7 +31804,20 @@
     "id": "starchy-5cd9533",
     "kind": "hero",
     "image": "/content/heroes/starchy-5cd9533.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "starchy_banish_draw",
+      "targets": [
+        {
+          "kind": "any_discard_card",
+          "filter": {
+            "cardType": "creature"
+          }
+        }
+      ],
+      "text": "Один раз за ход, ты можешь удалить из игры\nвыбранное существо из стопки сброса\nи возьми 1 карту."
+    }
   },
   {
     "name": "Сильная Сьюзан",
@@ -31557,7 +31855,12 @@
     "id": "the-lich-36c9704",
     "kind": "hero",
     "image": "/content/heroes/the-lich-36c9704.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "the_lich_hand_advantage",
+      "text": "Один раз за ход, если у тебя больше карт на руке, чем у соперника, нанеси ему 1 урон и ты восстанавливаешь 1 жизнь."
+    }
   },
   {
     "name": "Лич",
@@ -31571,7 +31874,17 @@
     "id": "the-lich-599b4e0",
     "kind": "hero",
     "image": "/content/heroes/the-lich-599b4e0.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "the_lich_sacrifice_action",
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ],
+      "text": "Уничтожь одно из твоих\nсуществ >>> Получи 1 действие.\n(Лимит: Один раз за ход.)"
+    }
   },
   {
     "name": "Деревяшка",
@@ -31610,7 +31923,17 @@
     "id": "turtle-princess-aa86c24",
     "kind": "hero",
     "image": "/content/heroes/turtle-princess-aa86c24.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "turtle_princess_prevent_damage",
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ],
+      "text": "Ты можешь удалить любое количество ⚔ с дружественных существ, чтобы предотвратить нанесение им такого же количества урона."
+    }
   },
   {
     "name": "Король Вампиров",
@@ -31624,7 +31947,17 @@
     "id": "vampire-king-2e35599",
     "kind": "hero",
     "image": "/content/heroes/vampire-king-2e35599.webp",
-    "ability": null
+    "ability": {
+      "kind": "passive",
+      "trigger": "on_heal",
+      "mechanic": "vampire_king_heal_redirect",
+      "targets": [
+        {
+          "kind": "any_creature"
+        }
+      ],
+      "text": "Когда ты должен был восстановить здоровье существа, ты можешь вместо этого нанести такое же количество урона любому другому существу."
+    }
   },
   {
     "name": "Король Вампиров",
@@ -31638,7 +31971,20 @@
     "id": "vampire-king-91ada06",
     "kind": "hero",
     "image": "/content/heroes/vampire-king-91ada06.webp",
-    "ability": null
+    "ability": {
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "vampire_king_self_damage_ping",
+      "targets": [
+        {
+          "kind": "own_creature"
+        },
+        {
+          "kind": "opponent_creature"
+        }
+      ],
+      "text": "Нанеси 2 урона существу под твоим\nконтролем >>> нанеси 2 урона существу\nпод контролем соперника.\n(Не больше 3 раз за ход.)"
+    }
   },
   {
     "name": "Синие равнины",

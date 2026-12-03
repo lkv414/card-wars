@@ -151,4 +151,34 @@ describe('journalLines', () => {
     expect(allEventsJson).not.toContain(`"${p2HandCard}"`);
     expect(allEventsJson).not.toContain(`"${p2DeckCard}"`);
   });
+
+  it('cards_revealed и hand_revealed передают cardId без утечки instanceId скрытых карт', () => {
+    const { state } = createMatch(deps, {
+      players: [
+        { id: 'p1', nickname: 'Абра', heroId: 'abracadaniel-8760145', deck: [...deckPresets[0]!.deck], lands: [...deckPresets[0]!.lands] },
+        { id: 'p2', nickname: 'Билли', heroId: deckPresets[1]!.heroId, deck: [...deckPresets[1]!.deck], lands: [...deckPresets[1]!.lands] },
+      ],
+      seed: 42,
+    });
+    const k1 = applyCommand(state, { type: 'keep_hand', player: 'p1' }, deps);
+    if (!k1.ok) throw new Error(k1.rejected.message);
+    const k2 = applyCommand(k1.state, { type: 'keep_hand', player: 'p2' }, deps);
+    if (!k2.ok) throw new Error(k2.rejected.message);
+    const s = k2.state;
+    const res = applyCommand(
+      s,
+      { type: 'hero_ability', player: 'p1' },
+      deps,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const revealedEvents = res.events.filter((e) => e.type === 'cards_revealed');
+    for (const ev of revealedEvents) {
+      if (ev.type !== 'cards_revealed') continue;
+      for (const cid of ev.cardIds) {
+        expect(s.players.p1!.deck).not.toContain(cid);
+        expect(catalog.getCard(cid)).toBeDefined();
+      }
+    }
+  });
 });

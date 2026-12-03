@@ -76,7 +76,46 @@ interface ForecastItem {
   isFace: boolean;
 }
 
-function createForecastBadgeTexture(text: string, lethal: boolean): THREE.CanvasTexture {
+function drawHeartGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + r * 0.72);
+  ctx.bezierCurveTo(cx - r * 1.15, cy + r * 0.05, cx - r * 0.95, cy - r * 0.85, cx, cy - r * 0.28);
+  ctx.bezierCurveTo(cx + r * 0.95, cy - r * 0.85, cx + r * 1.15, cy + r * 0.05, cx, cy + r * 0.72);
+  ctx.closePath();
+  ctx.fillStyle = '#fca5a5';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSkullGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy - r * 0.12, r * 0.62, Math.PI * 0.8, Math.PI * 2.2);
+  ctx.lineTo(cx + r * 0.36, cy + r * 0.58);
+  ctx.lineTo(cx - r * 0.36, cy + r * 0.58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.22, cy - r * 0.08, r * 0.14, 0, Math.PI * 2);
+  ctx.arc(cx + r * 0.22, cy - r * 0.08, r * 0.14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function createForecastBadgeTexture(
+  text: string,
+  lethal: boolean,
+  isFace = false,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 96;
@@ -91,14 +130,26 @@ function createForecastBadgeTexture(text: string, lethal: boolean): THREE.Canvas
   ctx.strokeStyle = lethal ? '#fca5a5' : '#fb923c';
   ctx.stroke();
 
-  ctx.font = 'bold 44px sans-serif';
+  let centerX = 128;
+  if (isFace && lethal) {
+    drawHeartGlyph(ctx, 50, 48, 16);
+    drawSkullGlyph(ctx, 206, 48, 15);
+  } else if (isFace) {
+    drawHeartGlyph(ctx, 64, 48, 16);
+    centerX = 146;
+  } else if (lethal) {
+    drawSkullGlyph(ctx, 192, 48, 15);
+    centerX = 104;
+  }
+
+  ctx.font = 'bold 42px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 8;
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
-  ctx.strokeText(text, 128, 50, 230);
+  ctx.strokeText(text, centerX, 50, 140);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(text, 128, 50, 230);
+  ctx.fillText(text, centerX, 50, 140);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -107,19 +158,12 @@ function createForecastBadgeTexture(text: string, lethal: boolean): THREE.Canvas
 
 function ForecastIndicator({ item }: { item: ForecastItem }) {
   const badgeTexture = useMemo(() => {
-    const label = item.isFace
-      ? item.targetDies
-        ? `❤ -${item.damage} 💀`
-        : `❤ -${item.damage}`
-      : item.targetDies
-        ? `-${item.damage} 💀`
-        : `-${item.damage}`;
-    return createForecastBadgeTexture(label, item.targetDies);
+    return createForecastBadgeTexture(`-${item.damage}`, item.targetDies, item.isFace);
   }, [item.isFace, item.targetDies, item.damage]);
 
   const attackerBadgeTexture = useMemo(() => {
     if (!item.attackerDies) return null;
-    return createForecastBadgeTexture(`-${item.retaliationDamage} 💀`, true);
+    return createForecastBadgeTexture(`-${item.retaliationDamage}`, true, false);
   }, [item.attackerDies, item.retaliationDamage]);
 
   useEffect(() => {
@@ -182,7 +226,9 @@ export function CombatForecastLayer({ view }: { view: PlayerView }) {
     const lastAlive = alive[alive.length - 1];
     const canAttack =
       view.mode === 'teams'
-        ? view.round !== 1
+        ? view.teamVariant === 'neighbors'
+          ? view.round > 1 || view.order.indexOf(activePid) === 3
+          : view.round !== 1
         : !(view.round === 1 && view.activePlayer !== lastAlive);
     if (!canAttack) return [];
 

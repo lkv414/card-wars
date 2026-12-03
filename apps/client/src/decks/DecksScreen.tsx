@@ -3,6 +3,7 @@ import { CONFIG } from '@card-wars/protocol';
 import {
   decodeDeckCode,
   encodeDeckCode,
+  generateRandomDeck,
   getSelectedDeckId,
   heroName,
   loadDecks,
@@ -12,9 +13,12 @@ import {
   validateSavedDeck,
   type SavedDeck,
 } from '../decks';
+import { heroes } from '@card-wars/content';
+import { PLAYABLE_LAND_TYPES } from './landImages';
 import { DeckEditor, clearEditorDraft, loadEditorDraft } from './DeckEditor';
 import { DeckPreview } from './DeckPreview';
 import { soundEngine } from '../sound/SoundEngine';
+import { IconArrowLeft, IconCheck, IconClose } from '../components/Icons';
 
 function isPointerOutside(e: ReactPointerEvent<HTMLDialogElement>): boolean {
   const rect = e.currentTarget.getBoundingClientRect();
@@ -109,6 +113,74 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
     setError(null);
     setEditing(newDeck());
   };
+
+  const createRandomDeck = () => {
+    soundEngine.playCardDraw();
+    const hero = heroes[Math.floor(Math.random() * heroes.length)];
+    const lt = PLAYABLE_LAND_TYPES[Math.floor(Math.random() * PLAYABLE_LAND_TYPES.length)]!;
+    const lands = [lt, lt, lt, lt];
+    const deck: SavedDeck = {
+      ...newDeck(),
+      name: `Случайная (${hero?.name ?? 'Герой'})`,
+      heroId: hero?.id ?? '',
+      lands,
+      cards: generateRandomDeck(hero?.id ?? '', lands),
+    };
+    persist([...decks, deck]);
+    setSelectedId(deck.id);
+    setSelectedDeckId(deck.id);
+    showSuccess(`Создана колода «${deck.name}»`);
+  };
+
+  const duplicateDeck = (deck: SavedDeck) => {
+    soundEngine.playButtonClick();
+    const copy: SavedDeck = {
+      ...deck,
+      id: `deck-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+      name: `${deck.name} (копия)`,
+      lands: [...deck.lands],
+      ...(deck.landIds ? { landIds: [...deck.landIds] } : {}),
+      cards: [...deck.cards],
+    };
+    persist([...decks, copy]);
+    showSuccess(`Создана копия «${copy.name}»`);
+  };
+
+  const copyShareLink = async (deck: SavedDeck) => {
+    const errors = validateSavedDeck(deck);
+    if (errors.length > 0) {
+      showError(`Ссылка недоступна: ${errors[0]}`);
+      return;
+    }
+    const url = `${location.origin}/decks?deck=${encodeURIComponent(encodeDeckCode(deck))}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      soundEngine.playCardSelect();
+      showSuccess('Ссылка на колоду скопирована');
+    } catch {
+      showError('Не удалось скопировать ссылку');
+    }
+  };
+
+  useEffect(() => {
+    const rawParam = new URLSearchParams(location.search).get('deck');
+    if (!rawParam) return;
+    history.replaceState(null, '', '/decks');
+    const res = decodeDeckCode(rawParam);
+    if (!res.ok) {
+      showError(res.error);
+      return;
+    }
+    setDecks((prev) => {
+      const next = [...prev, res.deck];
+      saveDecks(next);
+      return next;
+    });
+    setSelectedId(res.deck.id);
+    setSelectedDeckId(res.deck.id);
+    soundEngine.playDeckSave();
+    showSuccess(`Колода «${res.deck.name}» импортирована по ссылке`);
+  }, []);
 
   const confirmDelete = () => {
     if (!deletingDeck) return;
@@ -213,12 +285,15 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
     <main className="decks-page ui-v2">
       <header className="decks-header">
         <button type="button" className="cw-btn-3d btn-dark btn-sm" onClick={onBack}>
-          ← В меню
+          <IconArrowLeft size={15} /> В меню
         </button>
         <div className="decks-title">
           <h1 className="cw-ink-title">Мои колоды</h1>
         </div>
         <div className="decks-header-actions">
+          <button type="button" className="cw-btn-3d btn-purple btn-sm" onClick={createRandomDeck}>
+            + Случайная колода
+          </button>
           <button type="button" className="cw-btn-3d btn-green btn-sm" onClick={createDeck}>
             + Создать колоду
           </button>
@@ -288,13 +363,19 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
                     onClick={() => makeActive(deck)}
                     disabled={active || !isComplete}
                   >
-                    {active ? '✓ Выбрана' : !isComplete ? `${deck.cards.length}/${CONFIG.deckSize}` : 'Выбрать'}
+                    {active ? <><IconCheck size={14} /> Выбрана</> : !isComplete ? `${deck.cards.length}/${CONFIG.deckSize}` : 'Выбрать'}
                   </button>
                   <button type="button" className="cw-btn-3d btn-blue btn-sm" onClick={() => setEditing(deck)}>
                     Открыть
                   </button>
+                  <button type="button" className="cw-btn-3d btn-paper btn-sm" onClick={() => duplicateDeck(deck)}>
+                    Копия
+                  </button>
                   <button type="button" className="cw-btn-3d btn-purple btn-sm" onClick={() => void copyCode(deck)}>
                     Код
+                  </button>
+                  <button type="button" className="cw-btn-3d btn-orange btn-sm" onClick={() => void copyShareLink(deck)}>
+                    Ссылка
                   </button>
                   <button type="button" className="cw-btn-3d btn-red btn-sm" onClick={() => setDeletingDeck(deck)}>
                     Удалить
@@ -336,7 +417,7 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
                 onClick={() => setDeletingDeck(null)}
                 aria-label="Закрыть"
               >
-                ✕
+                <IconClose size={14} />
               </button>
             </div>
             <div className="cw-dialog__body">

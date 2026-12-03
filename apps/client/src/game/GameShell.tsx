@@ -3,10 +3,10 @@ import { GameConnection } from '../connection';
 import { useGame } from '../store';
 import { Hud } from './hud/Hud';
 import { HudSidebar } from './hud/HudSidebar';
-import { DomGame } from './debug/DomGame';
 import { Lobby } from './lobby/Lobby';
 
 const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })));
+const DomGame = lazy(() => import('./debug/DomGame').then((m) => ({ default: m.DomGame })));
 
 /** Game screen: lobby -> 3D scene + HUD; ?debug=1 — DOM debug view. */
 export function GameShell({ code, nickname }: { code: string; nickname: string }) {
@@ -45,7 +45,11 @@ export function GameShell({ code, nickname }: { code: string; nickname: string }
   }
 
   if (location.search.includes('debug=1')) {
-    return <DomGame code={code} />;
+    return (
+      <Suspense fallback={null}>
+        <DomGame code={code} />
+      </Suspense>
+    );
   }
 
   return (

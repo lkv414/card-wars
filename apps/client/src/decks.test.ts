@@ -158,7 +158,7 @@ describe('v2 RLE encode / decode round-trip', () => {
       new TextDecoder().decode(Uint8Array.from(atob(padded), (c) => c.charCodeAt(0)))
     ) as { v: number; n: string; h: string; l: string[]; c: Array<[string, number]>; li?: unknown };
 
-    expect(decodedJson.v).toBe(2);
+    expect(decodedJson.v).toBe(3);
     expect(decodedJson.n).toBe('Колода Бимо Чемпион');
     expect(decodedJson.h).toBe(deckToEncode.heroId);
     expect(decodedJson.l).toEqual(deckToEncode.lands);

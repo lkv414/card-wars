@@ -27,10 +27,20 @@ describe('canonical catalog', () => {
     }
   });
 
-  it('every hero has display text', () => {
+  it('every hero has display text and structured ability', () => {
     for (const hero of heroes) {
       expect(hero.name.length, hero.id).toBeGreaterThan(0);
       expect(hero.text.length, hero.id).toBeGreaterThan(0);
+      expect(hero.ability, hero.id).toBeDefined();
+      expect(Boolean(hero.ability?.effect || hero.ability?.mechanic), hero.id).toBe(true);
+    }
+  });
+
+  it('every card ability has structured effect or mechanic', () => {
+    for (const card of cards) {
+      for (const ab of card.abilities ?? []) {
+        expect(Boolean(ab.effect || ab.mechanic), card.id).toBe(true);
+      }
     }
   });
 

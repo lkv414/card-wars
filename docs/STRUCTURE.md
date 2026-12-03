@@ -45,12 +45,14 @@ protocol (zod, CONFIG)  ←  server, client, application
 
 | Путь | Назначение |
 |------|-----------|
-| `App.tsx`, `store.ts`, `ws.ts` | Маршрутизация экранов, состояние (Zustand), WebSocket |
-| `decks/` | Список колод, редактор, коды колод, выбор героя и арта земель |
+| `App.tsx`, `store.ts`, `connection.ts`, `decks.ts`, `roomCode.ts` | Маршрутизация экранов, состояние (Zustand), WebSocket, хранение и коды колод |
+| `components/` | Общие UI-примитивы (`Icons.tsx`, модальная обёртка) |
+| `decks/` | Список колод, редактор (`DeckEditor`), предпросмотр, выбор героя и арта земель |
+| `game/` | `GameShell.tsx`, `targeting.ts`, `debug/` (`DomGame`, `MockScene`) |
 | `game/lobby/` | Лобби и места игроков |
-| `game/hud/` | HUD, правая боковая панель, `CardZoomModal` (ПКМ) |
-| `game/scene/` | 3D: `Scene`, `TableMesh`, `PlayerBoard`, `CardMesh`, `Hand`, `AnimLayer`, `layout` |
-| `sound/`, `pwa/` | Звук и сервис-воркер |
+| `game/hud/` | HUD, правая боковая панель (`HudSidebar`), `DiegeticHud`, `CardZoomModal`, `useLongPress` |
+| `game/scene/` | 3D: `Scene`, `TableMesh`, `BackdropManager`, `PlayerBoard`, `CardMesh`, `Hand`, `Land`, `DamagePile`, `CombatForecast`, `StatusRibbon`, `AnimLayer`, `cameraSnap`, `cameraTrauma`, `sharedResources`, `textures`, `layout` |
+| `sound/`, `pwa/` | Звук (`SoundEngine`) и сервис-воркер |
 
 ## Что внутри `apps/server/src`
 

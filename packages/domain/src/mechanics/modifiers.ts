@@ -44,6 +44,126 @@ export function auraContributions(
   const out: AuraContribution[] = [];
   forSource(draft, ctx, (source, ability) => {
     if (ability.kind !== 'passive' || ability.trigger !== undefined) return;
+    if (ability.mechanic) {
+      const targetInst = draft.instances[forInstanceId];
+      if (!targetInst || targetInst.location !== 'field') return;
+      const srcInst = source.instanceId ? draft.instances[source.instanceId] : null;
+      const p = draft.players[source.player]!;
+      switch (ability.mechanic) {
+        case 'beetroot_attack_and_draw':
+          if (source.instanceId === forInstanceId) {
+            out.push({ stat: 'attack', amount: p.hand.length });
+          }
+          break;
+        case 'cyclops_eye_count_def':
+          if (source.instanceId === forInstanceId) {
+            let eyes = 0;
+            for (const z of p.zones) {
+              if (z.creature && z.creature !== forInstanceId) {
+                const c = ctx.catalog.getCard(draft.instances[z.creature]!.cardId);
+                if (c && /глаз/i.test(`${c.name} ${c.description ?? ''}`)) eyes++;
+              }
+            }
+            if (eyes > 0) out.push({ stat: 'defense', amount: eyes });
+          }
+          break;
+        case 'geyser_cannon_double_attack':
+          if (p.hand.length <= 1 && targetInst.controller === source.player && srcInst && targetInst.zone === srcInst.zone) {
+            out.push({ stat: 'attack', amount: 0, multiplier: 2 });
+          }
+          break;
+        case 'platypus_attack_aura':
+          if (source.instanceId === forInstanceId) {
+            const zeros = p.discard.filter((id) => (ctx.catalog.getCard(draft.instances[id]!.cardId)?.cost ?? 1) === 0).length;
+            if (zeros > 0) out.push({ stat: 'attack', amount: zeros });
+          }
+          break;
+        case 'raging_phoenix_burn_attack':
+          if (source.instanceId === forInstanceId) {
+            let burns = 0;
+            for (const pid of draft.order) {
+              for (const z of draft.players[pid]!.zones) {
+                if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
+              }
+            }
+            if (burns > 0) out.push({ stat: 'attack', amount: burns });
+          }
+          break;
+        case 'refreshing_apartments_buff':
+          if (targetInst.controller === source.player && srcInst && targetInst.zone === srcInst.zone) {
+            const nonSand = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'sand').length;
+            if (nonSand > 0) out.push({ stat: 'attack', amount: nonSand });
+          }
+          break;
+        case 'sandworm_warrior_non_sand_buff':
+          if (source.instanceId === forInstanceId) {
+            const nonSand = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'sand').length;
+            if (nonSand > 0) out.push({ stat: 'attack', amount: nonSand });
+          }
+          break;
+        case 'smoldering_tyrant_double_attack':
+          if (source.instanceId === forInstanceId && p.hand.length <= 1) {
+            out.push({ stat: 'attack', amount: 0, multiplier: 2 });
+          }
+          break;
+        case 'spicy_palace_lane_buff':
+          if (targetInst.controller === source.player && srcInst && targetInst.zone === srcInst.zone) {
+            const nonLava = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'lava').length;
+            if (nonLava >= 2) out.push({ stat: 'attack', amount: 2 });
+          }
+          break;
+        case 'pumpkin_mouth_def_aura':
+          if (source.instanceId === forInstanceId) {
+            const pumpkins = p.discard.filter((id) => /тыкв/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? '')).length;
+            const bonus = Math.floor(pumpkins / 2) * 2;
+            if (bonus > 0) out.push({ stat: 'defense', amount: bonus });
+          }
+          break;
+        case 'pumpkin_leaf_guardian':
+          if (targetInst.controller === source.player) {
+            const c = ctx.catalog.getCard(targetInst.cardId);
+            if (c && /тыкв/i.test(c.name)) out.push({ stat: 'attack', amount: 2 });
+          }
+          break;
+        case 'corn_siegezebra_double_damage':
+          if (source.instanceId === forInstanceId) {
+            const nonCorn = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'corn').length;
+            if (nonCorn >= 2) out.push({ stat: 'attack', amount: 0, multiplier: 2 });
+          }
+          break;
+        case 'banana_guard_aura':
+          if (targetInst.controller === source.player) {
+            const targetName = ctx.catalog.getCard(targetInst.cardId)?.name;
+            let same = 0;
+            if (targetName) {
+              for (const pid of draft.order) {
+                for (const z of draft.players[pid]!.zones) {
+                  if (z.creature && z.creature !== forInstanceId && ctx.catalog.getCard(draft.instances[z.creature]!.cardId)?.name === targetName) {
+                    same++;
+                  }
+                }
+              }
+            }
+            if (same > 0) out.push({ stat: 'attack', amount: 2 });
+          }
+          break;
+        case 'grob_gob_glob_grod_aura':
+          if (targetInst.controller === source.player && draft.activePlayers.includes(source.player)) {
+            const ownCreatures = p.zones.flatMap((z) => (z.creature ? [z.creature] : []));
+            if (ownCreatures.length >= 4) {
+              const totalCost = ownCreatures.reduce((s, id) => s + (ctx.catalog.getCard(draft.instances[id]!.cardId)?.cost ?? 0), 0);
+              if (totalCost >= 8) out.push({ stat: 'attack', amount: 3 });
+            }
+          }
+          break;
+        case 'ice_queen_aura':
+          if (targetInst.controller === source.player && !draft.activePlayers.includes(source.player) && targetInst.damage === 0) {
+            out.push({ stat: 'attack', amount: 1 });
+          }
+          break;
+      }
+      return;
+    }
     const effect = ability.effect;
     if (!effect || Array.isArray(effect) || effect.op !== 'stat_buff' || effect.duration !== 'aura') return;
     if (!conditionsHold(draft, ctx, source, ability.conditions, undefined)) return;
@@ -815,11 +935,81 @@ export function playedCardCostModifier(
   const source: EffectSource = { player: playerId, instanceId: handInstanceId };
   for (const ability of card.abilities ?? []) {
     if (ability.kind !== 'passive' || ability.trigger !== undefined) continue;
+    if (ability.mechanic) {
+      const p = draft.players[playerId]!;
+      switch (ability.mechanic) {
+        case 'ethan_flyboy_cost': {
+          const cost1Count = draft.turnPlayedCardIds.filter((cid) => {
+            const c = ctx.catalog.getCard(cid);
+            return c?.type === 'creature' && c.cost === 1;
+          }).length;
+          if (cost1Count >= 2) total -= card.cost;
+          break;
+        }
+        case 'fancy_armadillo_cost': {
+          const hasCost2 = draft.turnPlayedCardIds.some((cid) => {
+            const c = ctx.catalog.getCard(cid);
+            return c?.type === 'creature' && c.cost >= 2;
+          });
+          if (hasCost2) total -= card.cost;
+          break;
+        }
+        case 'flamingo_chief_burn': {
+          let burns = 0;
+          for (const pid of draft.order) {
+            for (const z of draft.players[pid]!.zones) {
+              if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
+            }
+          }
+          total -= burns;
+          break;
+        }
+        case 'sludge_of_liberty_discount':
+          if (p.hand.filter((id) => id !== handInstanceId).length === 0) total -= 2;
+          break;
+        case 'spiked_colossus_sacrifice': {
+          const maxIce = Math.max(
+            0,
+            ...draft.order.map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length),
+          );
+          total -= maxIce;
+          break;
+        }
+        case 'volcano_head_burn': {
+          const maxOppBurn = Math.max(
+            0,
+            ...draft.order.filter((pid) => pid !== playerId).map((pid) => draft.players[pid]!.burnTokens ?? 0),
+          );
+          total -= maxOppBurn;
+          break;
+        }
+        case 'pumpkin_leaf_guardian': {
+          const pumpkins = p.discard.filter((id) => /тыкв/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? '')).length;
+          if (pumpkins >= 10 || p.discard.length >= 10) total -= 2;
+          break;
+        }
+      }
+      continue;
+    }
     const single = Array.isArray(ability.effect) ? ability.effect[0] : ability.effect;
     const effect: EffectSpec | undefined = single;
     if (!effect || effect.op !== 'cost_mod' || !conditionsHold(draft, ctx, source, ability.conditions, undefined)) continue;
     total += resolveStatAmount(draft, ctx, source, effect.amount);
   }
+  forSource(draft, ctx, (inPlaySource, ability) => {
+    if (inPlaySource.player !== playerId || ability.kind !== 'passive' || ability.trigger !== undefined) return;
+    if (ability.mechanic === 'quiet_scholar_second_spell_discount' && card.type === 'spell') {
+      const spellsPlayed = draft.turnCounters[`spell_cast:${playerId}`] ?? 0;
+      if (spellsPlayed === 1) total -= 1;
+    } else if (ability.mechanic === 'polished_armadillo_grokhot_discount' && card.type === 'creature' && card.rumble) {
+      total -= 1;
+    } else if (ability.mechanic === 'goose_goose_letter_discount') {
+      const chosen = draft.chosenWord?.[playerId]?.trim().toLowerCase();
+      if (chosen && card.name.toLowerCase().startsWith(chosen[0]!) && draft.turnPlayedCardIds.length === 0) {
+        total -= 1;
+      }
+    }
+  });
   // Расходуемые скидки следующего розыгрыша (Призрак Джинни, Непустой гроб).
   for (const discount of draft.discounts) {
     if (discount.player !== playerId || discount.cardType !== card.type) continue;
@@ -1148,6 +1338,7 @@ export function damageRedirectTarget(
 ): string | null {
   for (const { source: modSource, effect } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'damage_redirect') continue;
+    if (!effect.from) continue;
     if (effect.excludeSelf && modSource.instanceId === victimId) continue;
     if (coversInstance(draft, ctx, modSource, effect.from, victimId)) return modSource.instanceId;
   }

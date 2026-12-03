@@ -79,7 +79,28 @@ class SoundEngine {
       };
       window.addEventListener('pointerdown', unlock, { once: true });
       window.addEventListener('keydown', unlock, { once: true });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.ctx && this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+      });
     }
+  }
+
+  private cachedNoiseBuffer: AudioBuffer | null = null;
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.cachedNoiseBuffer && this.cachedNoiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.cachedNoiseBuffer;
+    }
+    const len = ctx.sampleRate;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.cachedNoiseBuffer = buf;
+    return buf;
   }
 
   private ensureContext(): AudioContext | null {
@@ -105,7 +126,7 @@ class SoundEngine {
       this.initialized = true;
     }
 
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
       this.ctx.resume().catch(() => {
         // will resume on next user gesture
       });
@@ -188,7 +209,7 @@ class SoundEngine {
 
   private scheduleMusicBeat(): void {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.muted || !this.settings.musicEnabled) return;
+    if (!ctx || ctx.state !== 'running' || this.settings.muted || !this.settings.musicEnabled) return;
 
     if (!this.musicGain) {
       this.musicGain = ctx.createGain();

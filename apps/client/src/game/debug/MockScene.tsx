@@ -20,6 +20,7 @@ function cardView(instanceId: string, cardId: string, damage = 0, flipped = fals
     shield: 0,
     bonusAttack: 0,
     bonusDefense: 0,
+    burnTokens: 0,
     flipped,
     effAttack: meta?.attack ?? 0,
     effDefense: meta?.defense ?? 0,
@@ -50,6 +51,7 @@ function buildView(): PlayerView {
     lives: 23,
     maxLives: 25,
     actions: 2,
+    burnTokens: 0,
     connected: true,
     lands: landTypes.map((type, i) => ({ type, frozen: i === 2 && id === 'p1', flipped: false, iceTokens: 0 })),
     zones: [

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { IconClose } from '../components/Icons';
 
 interface IosInstallModalProps {
   isOpen: boolean;
@@ -55,7 +56,7 @@ export function IosInstallModal({ isOpen, onClose }: IosInstallModalProps) {
             onClick={onClose}
             aria-label="Закрыть окно"
           >
-            ✕
+            <IconClose size={15} />
           </button>
         </div>
 

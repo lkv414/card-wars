@@ -78,13 +78,12 @@ export function handlePlayCard(
     if (a.landType !== undefined && a.landType !== card.landType) return false;
     if (a.maxCost !== undefined && card.cost > a.maxCost) return false;
     if (a.name === undefined) return true;
-    const armedName = ctx.catalog.getCard(a.name)?.name;
     return draft.order.some((pid) =>
-      [0, 1, 2, 3].some((z) => {
-        const bid = draft.players[pid]!.zones[z]!.building;
-        const cid = draft.players[pid]!.zones[z]!.creature;
+      draft.players[pid]!.zones.some((z) => {
+        const bid = z.building;
+        const cid = z.creature;
         return [bid, cid].some(
-          (id) => id && ctx.catalog.getCard(draft.instances[id]!.cardId)?.name === armedName,
+          (id) => id && ctx.catalog.getCard(draft.instances[id]!.cardId)?.name === a.name,
         );
       }),
     );
@@ -107,6 +106,14 @@ export function handlePlayCard(
       'land_requirement_not_met',
       `no land of type ${card.landType} under control`,
     );
+  }
+
+  for (const ab of card.abilities ?? []) {
+    if (ab.kind === 'passive' && !ab.trigger && ab.mechanic === 'play_restriction' && ab.conditions) {
+      if (!conditionsHold(draft, ctx, { player: playerId, instanceId }, ab.conditions, undefined)) {
+        throw new DomainError('wrong_phase', 'play conditions not met');
+      }
+    }
   }
 
   if (card.type === 'companion') {
@@ -233,7 +240,10 @@ export function handlePlayCard(
   const slot = card.type === 'creature' ? 'creature' : 'building';
 
   // Frozen land: discard a card from hand to remove the freeze first (docs/RULES.md «Земли»).
-  if (p.lands[zone]!.frozen && !frozenPlayPermitted(draft, ctx, playerId, zone)) {
+  const selfIcePermitted =
+    card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land') &&
+    (p.lands[zone]!.iceTokens ?? 0) > 0;
+  if (p.lands[zone]!.frozen && !selfIcePermitted && !frozenPlayPermitted(draft, ctx, playerId, zone)) {
     if (!unfreezeWith) {
       throw new DomainError('land_frozen', `zone ${zone} is frozen; unfreezeWith required`);
     }

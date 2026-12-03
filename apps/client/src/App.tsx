@@ -1,15 +1,16 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
-import { GameShell } from './game/GameShell';
 import { PRIMARY_LAND_IMAGES } from './decks/landImages';
 import { makeRoomCode } from './roomCode';
 import { setQuality, useGame } from './store';
 import { PwaInstallButton, PwaInstallPrompt } from './pwa';
 import { soundEngine } from './sound/SoundEngine';
+import { IconBook, IconBot, IconClose, IconMusic, IconSettings, IconSword, IconVolumeOff, IconVolumeOn } from './components/Icons';
 import './styles.css';
 
 import { APP_VERSION } from './version';
 
+const GameShell = lazy(() => import('./game/GameShell').then((m) => ({ default: m.GameShell })));
 const DecksScreen = lazy(() => import('./decks/DecksScreen').then((m) => ({ default: m.DecksScreen })));
 const MockScene = lazy(() => import('./game/debug/MockScene').then((m) => ({ default: m.MockScene })));
 
@@ -22,7 +23,9 @@ type Screen = 'menu' | 'decks';
 function routeFromLocation(): { screen: Screen; code: string | null } {
   const match = /^\/play\/(\d+)$/.exec(location.pathname);
   if (match?.[1]) return { screen: 'menu', code: match[1] };
-  if (location.pathname === '/decks') return { screen: 'decks', code: null };
+  if (location.pathname === '/decks' || new URLSearchParams(location.search).has('deck')) {
+    return { screen: 'decks', code: null };
+  }
   return { screen: 'menu', code: null };
 }
 
@@ -66,7 +69,9 @@ export function App() {
 
   if (activeCode) {
     return nickname.trim() ? (
-      <GameShell key={activeCode} code={activeCode} nickname={nickname.trim()} />
+      <Suspense fallback={null}>
+        <GameShell key={activeCode} code={activeCode} nickname={nickname.trim()} />
+      </Suspense>
     ) : (
       <NicknameScreen
         code={activeCode}
@@ -103,9 +108,10 @@ export function App() {
     );
   }
 
-  const enter = (code: string, create = false) => {
+  const enter = (code: string, create = false, quickbot = false) => {
     if (nickname.trim()) localStorage.setItem('cw-nickname', nickname.trim());
-    history.pushState(null, '', `/play/${code}${create ? '?create=1' : ''}`);
+    const qs = [create ? 'create=1' : '', quickbot ? 'quickbot=1' : ''].filter(Boolean).join('&');
+    history.pushState(null, '', `/play/${code}${qs ? `?${qs}` : ''}`);
     setActiveCode(code);
   };
 
@@ -139,7 +145,7 @@ function MainMenu({
   onNickname: (value: string) => void;
   codeInput: string;
   onCodeInput: (value: string) => void;
-  onEnter: (code: string, create?: boolean) => void;
+  onEnter: (code: string, create?: boolean, quickbot?: boolean) => void;
   onDecks: () => void;
 }) {
   const quality = useGame((s) => s.ui.quality);
@@ -147,6 +153,7 @@ function MainMenu({
   const [muted, setMuted] = useState(() => soundEngine.getSettings().muted);
   const [volume, setVolume] = useState(() => Math.round(soundEngine.getSettings().volume * 100));
   const [music, setMusic] = useState(() => soundEngine.isMusicEnabled());
+  const [shake, setShake] = useState(() => soundEngine.isShakeEnabled());
   const settingsDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -164,9 +171,8 @@ function MainMenu({
       <div className="main-menu-content">
         <div className="main-menu-panel cw-felt-box">
           <div className="menu-header-sign">
-            <span className="eyebrow menu-eyebrow">Земли Ууу · Карточные Войны</span>
             <h1 className="menu-title-logo">CARD WARS</h1>
-            <p className="main-menu-subtitle">«Я флопаю свинку!» — сразитесь за звание крутого парня</p>
+            <p className="main-menu-subtitle">«Я флопаю свинку!», сразитесь за звание крутого парня</p>
           </div>
 
           <div className="main-menu-form cw-paper-box">
@@ -189,7 +195,19 @@ function MainMenu({
                 onEnter(makeRoomCode(), true);
               }}
             >
-              ⚔️ Создать битву
+              <IconSword size={18} /> Создать битву
+            </button>
+
+            <button
+              type="button"
+              className="cw-btn-3d btn-purple btn-lg btn-block"
+              disabled={!nickname.trim()}
+              onClick={() => {
+                soundEngine.playGong();
+                onEnter(makeRoomCode(), true, true);
+              }}
+            >
+              <IconBot size={18} /> Быстрый спарринг с ботом
             </button>
 
             <div className="join-block">
@@ -230,6 +248,7 @@ function MainMenu({
             <button
               type="button"
               className="cw-btn-3d btn-blue btn-lg btn-block"
+              style={{ whiteSpace: 'nowrap' }}
               onClick={() => {
                 soundEngine.playCardDraw();
                 onDecks();
@@ -237,7 +256,7 @@ function MainMenu({
               onMouseEnter={preloadDecksScreen}
               onTouchStart={preloadDecksScreen}
             >
-              📖 Гримуар колод (Каталог)
+              <IconBook size={18} /> Гримуар колод (Каталог)
             </button>
           </div>
 
@@ -251,7 +270,7 @@ function MainMenu({
                   setSettingsOpen(true);
                 }}
               >
-                ⚙️ Настройки
+                <IconSettings size={15} /> Настройки
               </button>
               <PwaInstallButton />
             </div>
@@ -274,7 +293,7 @@ function MainMenu({
       >
         <div className="cw-settings-head">
           <h2 id="cw-settings-title" className="cw-ink-title">
-            ⚙️ Настройки
+            <IconSettings size={18} /> Настройки
           </h2>
           <button
             type="button"
@@ -285,7 +304,7 @@ function MainMenu({
               setSettingsOpen(false);
             }}
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
 
@@ -305,7 +324,7 @@ function MainMenu({
                 if (!next) soundEngine.playButtonClick();
               }}
             >
-              {muted ? 'Выкл 🔇' : 'Вкл 🔊'}
+              {muted ? <><IconVolumeOff size={15} /> Выкл</> : <><IconVolumeOn size={15} /> Вкл</>}
             </button>
           </div>
 
@@ -339,7 +358,7 @@ function MainMenu({
                 if (next) soundEngine.playButtonClick();
               }}
             >
-              {music ? 'Вкл 🎵' : 'Выкл 🔇'}
+              {music ? <><IconMusic size={15} /> Вкл</> : <><IconVolumeOff size={15} /> Выкл</>}
             </button>
           </div>
 
@@ -357,6 +376,25 @@ function MainMenu({
               }}
             >
               {quality === 'high' ? 'Высокое' : 'Низкое'}
+            </button>
+          </div>
+
+          <div className="cw-setting-row">
+            <div className="cw-setting-info">
+              <strong>Тряска камеры</strong>
+              <span>Отдача при сильных ударах и броске помидора</span>
+            </div>
+            <button
+              type="button"
+              className={`cw-btn-3d ${shake ? 'btn-green' : 'btn-dark'} btn-sm`}
+              onClick={() => {
+                const next = !shake;
+                soundEngine.setShakeEnabled(next);
+                setShake(next);
+                soundEngine.playButtonClick();
+              }}
+            >
+              {shake ? 'Вкл' : 'Выкл'}
             </button>
           </div>
         </div>
@@ -385,9 +423,8 @@ function NicknameScreen({ code, onDone }: { code: string; onDone: (nick: string)
       <div className="main-menu-content">
         <div className="main-menu-panel cw-felt-box">
           <div className="menu-header-sign">
-            <span className="eyebrow menu-eyebrow">Комната {code}</span>
             <h1 className="menu-title-logo">Card Wars</h1>
-            <p className="main-menu-subtitle">Представьтесь, чтобы занять место за столом</p>
+            <p className="main-menu-subtitle">Комната {code}: представьтесь, чтобы занять место за столом</p>
           </div>
           <div className="main-menu-form cw-paper-box">
             <label className="field">
@@ -415,7 +452,7 @@ function NicknameScreen({ code, onDone }: { code: string; onDone: (nick: string)
                 onDone(nick.trim());
               }}
             >
-              ⚔️ Занять место
+              <IconSword size={18} /> Занять место
             </button>
           </div>
         </div>

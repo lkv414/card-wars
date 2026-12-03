@@ -136,16 +136,21 @@ export function validTargets(
     case 'own_creature':
       return fieldCreatures(view, view.me).filter((c) => passes(c));
     case 'opponent_creature':
-      return view.order.filter((pid) => isOpponent(view, pid)).flatMap((pid) => fieldCreatures(view, pid));
+      return view.order
+        .filter((pid) => isOpponent(view, pid))
+        .flatMap((pid) => fieldCreatures(view, pid))
+        .filter((c) => passes(c));
     case 'any_creature':
-      return allCreatures;
+      return allCreatures.filter((c) => passes(c));
     case 'lane_creature': {
       const lane = laneIndex(view, sourceInstanceId, collected);
       if (lane === null) return [];
-      return view.order.flatMap((pid) => {
-        const zone = view.players[pid]!.zones[lane];
-        return zone?.creature ? [{ kind: 'creature' as const, instanceId: zone.creature.instanceId }] : [];
-      });
+      return view.order
+        .flatMap((pid) => {
+          const zone = view.players[pid]!.zones[lane];
+          return zone?.creature ? [{ kind: 'creature' as const, instanceId: zone.creature.instanceId }] : [];
+        })
+        .filter((c) => passes(c));
     }
     case 'lane_opponent_creature': {
       const lane = laneIndex(view, sourceInstanceId, collected);
@@ -155,22 +160,30 @@ export function validTargets(
         .flatMap((pid) => {
           const zone = view.players[pid]!.zones[lane];
           return zone?.creature ? [{ kind: 'creature' as const, instanceId: zone.creature.instanceId }] : [];
-        });
+        })
+        .filter((c) => passes(c));
     }
     case 'opponent_player':
       return view.order.filter((pid) => isOpponent(view, pid)).map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'any_player':
       return view.order.map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'landscape':
-      return allLands(view);
+      return allLands(view).filter((l) => {
+        if (!ask.filter?.landType || l.kind !== 'landscape') return true;
+        return view.players[l.player]?.lands[l.zone]?.type === ask.filter.landType;
+      });
     case 'own_landscape':
-      return myLands(view);
+      return myLands(view).filter((l) => {
+        if (!ask.filter?.landType || l.kind !== 'landscape') return true;
+        return view.players[l.player]?.lands[l.zone]?.type === ask.filter.landType;
+      });
     case 'adjacent_creature': {
       const lane = laneIndex(view, sourceInstanceId, collected);
       if (lane === null) return [];
       return [lane - 1, lane + 1]
         .filter((z) => z >= 0 && z < me.zones.length)
-        .flatMap((z) => (me.zones[z]!.creature ? [{ kind: 'creature' as const, instanceId: me.zones[z]!.creature!.instanceId }] : []));
+        .flatMap((z) => (me.zones[z]!.creature ? [{ kind: 'creature' as const, instanceId: me.zones[z]!.creature!.instanceId }] : []))
+        .filter((c) => passes(c));
     }
     case 'adjacent_any_creature': {
       const lane = laneIndex(view, sourceInstanceId, collected);
@@ -184,20 +197,43 @@ export function validTargets(
           if (creature) out.push({ kind: 'creature', instanceId: creature.instanceId });
         }
       }
-      return out;
+      return out.filter((c) => passes(c));
     }
     case 'own_building':
-      return me.zones.flatMap((z) => (z.building ? [{ kind: 'creature' as const, instanceId: z.building.instanceId }] : []));
+      return me.zones
+        .flatMap((z) => (z.building ? [{ kind: 'creature' as const, instanceId: z.building.instanceId }] : []))
+        .filter((c) => passes(c));
+    case 'opponent_building':
+      return view.order
+        .filter((pid) => isOpponent(view, pid))
+        .flatMap((pid) =>
+          view.players[pid]!.zones.flatMap((z) =>
+            z.building ? [{ kind: 'creature' as const, instanceId: z.building.instanceId }] : [],
+          ),
+        )
+        .filter((c) => passes(c));
+    case 'any_building':
+      return view.order
+        .flatMap((pid) =>
+          view.players[pid]!.zones.flatMap((z) =>
+            z.building ? [{ kind: 'creature' as const, instanceId: z.building.instanceId }] : [],
+          ),
+        )
+        .filter((c) => passes(c));
     case 'lane_building': {
       const lane = laneIndex(view, sourceInstanceId, collected);
       if (lane === null) return [];
-      return view.order.flatMap((pid) => {
-        const zone = view.players[pid]!.zones[lane];
-        return zone?.building ? [{ kind: 'creature' as const, instanceId: zone.building.instanceId }] : [];
-      });
+      return view.order
+        .flatMap((pid) => {
+          const zone = view.players[pid]!.zones[lane];
+          return zone?.building ? [{ kind: 'creature' as const, instanceId: zone.building.instanceId }] : [];
+        })
+        .filter((c) => passes(c));
     }
     case 'own_hand_card':
-      return view.myHand.map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
+      return view.myHand
+        .filter((c) => !ask.filter || discardCardPasses(c.cardId, ask.filter))
+        .map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
     case 'own_discard_card':
       // Сброс публичен (docs/RULES.md), но выбирать можно только свой.
       return (view.players[view.me]?.discard ?? [])
@@ -243,6 +279,8 @@ export function validTargets(
     case 'damage_distribution':
       // Values are entered as a whole array by the HUD, not picked on the board.
       return [];
+    case 'peek_card':
+      return (view.myPeek ?? []).map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
     case 'revealed_card':
       return (view.revealed?.[view.me] ?? []).map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
     default:
@@ -292,31 +330,69 @@ export function buildCommand(base: Command, collected: TargetChoice[]): Command 
 }
 
 
-/** Начать active-таргетинг для флюпа/героя; null — цели не нужны. */
+interface AdditionalCostSpec {
+  discardFromHand?: number;
+  destroyOwnCreature?: number;
+  destroyOwnBuilding?: number;
+  floopOwnCreature?: number;
+  discardFromHandName?: string;
+}
+
+function buildAdditionalCostAsks(cost: AdditionalCostSpec | undefined): TargetAsk[] {
+  if (!cost) return [];
+  const asks: TargetAsk[] = [];
+  for (let i = 0; i < (cost.discardFromHand ?? 0); i++) {
+    asks.push({ kind: 'own_hand_card', label: 'Сбросьте карту с руки' });
+  }
+  if (cost.discardFromHandName) {
+    asks.push({ kind: 'own_hand_card', label: `Сбросьте карту со словом «${cost.discardFromHandName}»` });
+  }
+  for (let i = 0; i < (cost.destroyOwnCreature ?? 0); i++) {
+    asks.push({ kind: 'own_creature', label: 'Уничтожьте своё существо (цена)' });
+  }
+  for (let i = 0; i < (cost.destroyOwnBuilding ?? 0); i++) {
+    asks.push({ kind: 'own_building', label: 'Уничтожьте своё строение (цена)' });
+  }
+  for (let i = 0; i < (cost.floopOwnCreature ?? 0); i++) {
+    asks.push({ kind: 'own_creature', filter: { ready: true }, label: 'Флюпните своё существо (цена)' });
+  }
+  return asks;
+}
+
+/** Начать active-таргетинг для розыгрыша/флюпа/героя; null — цели не нужны. */
 export function startForActive(
   view: PlayerView,
-  kind: 'floop' | 'hero_ability',
+  kind: 'play_card' | 'floop' | 'hero_ability',
   instanceId: string | null,
   cardId: string,
+  zone?: number,
 ): TargetingState | null {
-  const ability = kind === 'hero_ability'
-    ? activeAbilityOfHero(cardId)
-    : activeAbilityOf(cardId);
-  if (!ability) return null;
+  const fullAbility =
+    kind === 'hero_ability'
+      ? catalog.getHero(cardId)?.ability
+      : kind === 'floop'
+        ? catalog.getCard(cardId)?.abilities?.find((a) => a.kind === 'active')
+        : catalog.getCard(cardId)?.abilities?.find((a) => a.trigger === 'on_cast' || a.trigger === 'on_enters_play');
+  if (!fullAbility) return null;
   const sourceName = kind === 'hero_ability'
     ? catalog.getHero(cardId)?.name
     : catalog.getCard(cardId)?.name;
-  const asks = ability.targets ?? [];
+  const costAsks = buildAdditionalCostAsks(fullAbility.additionalCost as AdditionalCostSpec | undefined);
+  const declaredAsks = Array.isArray(fullAbility.effect) ? [] : (fullAbility.targets ?? []);
+  const asks = [...costAsks, ...declaredAsks];
+  if (asks.length === 0) return null;
   return {
     mode: 'active',
     base: kind === 'floop'
       ? { type: 'floop', player: view.me, instanceId: instanceId ?? '' }
-      : { type: 'hero_ability', player: view.me },
-    sourceInstanceId: kind === 'floop' ? instanceId : null,
+      : kind === 'play_card'
+        ? { type: 'play_card', player: view.me, instanceId: instanceId ?? '', ...(zone !== undefined ? { zone } : {}) }
+        : { type: 'hero_ability', player: view.me },
+    sourceInstanceId: kind === 'hero_ability' ? null : instanceId,
     asks,
     askIndex: 0,
     collected: [],
-    label: sourceName ? `«${sourceName}»: ${ability.text}` : ability.text,
+    label: sourceName ? `«${sourceName}»: ${fullAbility.text}` : fullAbility.text,
   };
 }
 

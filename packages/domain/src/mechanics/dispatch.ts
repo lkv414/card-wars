@@ -482,6 +482,7 @@ export function resolvePending(
     draft.pending = null;
     ctx.frame.queue = pending.queue;
     drainTriggers(draft, ctx);
+    if (!draft.pending) afterEffects(draft, ctx);
     return;
   }
 

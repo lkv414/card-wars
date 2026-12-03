@@ -97,7 +97,10 @@ function handleSurrender(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId)
 
 /** Reconnect wait expired: the disconnected side loses immediately (docs/NETWORK.md). */
 function handleDisconnectLoss(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
-  requireRunning(draft);
+  if (draft.status === 'finished') throw new DomainError('match_finished', 'match is finished');
+  if (draft.status !== 'running' && draft.status !== 'mulligan') {
+    throw new DomainError('match_not_running', 'match is not running');
+  }
   const p = player(draft, playerId);
   if (p.eliminated) return;
   emit(ctx, { type: 'player_disconnected', player: playerId });

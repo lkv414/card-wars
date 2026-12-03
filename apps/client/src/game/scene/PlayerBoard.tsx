@@ -205,7 +205,7 @@ function DiscardPile({ view, pid }: { view: PlayerView; pid: string }) {
           position={[0, 1, 0]}
           onClick={(e) => {
             e.stopPropagation();
-            setUi({ zoomedCard: { cardId: top.cardId, instanceId: top.instanceId } });
+            setUi({ discardModalPlayer: pid });
           }}
           onContextMenu={(e) => {
             e.stopPropagation();
@@ -249,8 +249,10 @@ function HeroStand({
   view: PlayerView;
   pid: string;
 }) {
+  const p = view.players[pid]!;
   const [x, , z] = heroLocalFor(view);
   const color = ready ? '#4c8ee8' : active ? '#48bb78' : '#3a4250';
+  const burnPart = p.burnTokens > 0 ? ` · 🔥${p.burnTokens}` : '';
   const suffix = `${ready ? ' · готов' : active ? ' · ход' : ''}${teamLabel ? ` · ${teamLabel}` : ''}`;
   const portrait = useMemo(() => heroTexture(heroId), [heroId]);
 
@@ -286,10 +288,22 @@ function HeroStand({
     }
   };
 
+  const openHeroInspect = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    setUi({ zoomedCard: { cardId: heroId, isHero: true } });
+  };
+
   return (
     <group position={[x, 0, z]}>
       {/* Подставка */}
-      <mesh position={[0, 14, 0]} raycast={isTarget ? undefined : NO_RAYCAST} onClick={isTarget ? handleClick : undefined}>
+      <mesh
+        position={[0, 14, 0]}
+        onClick={isTarget || isTomatoTarget ? handleClick : openHeroInspect}
+        onContextMenu={(e) => {
+          e.nativeEvent.preventDefault();
+          openHeroInspect(e);
+        }}
+      >
         <boxGeometry args={[110, 28, 10]} />
         <meshLambertMaterial color={isTarget ? '#dc2626' : color} />
       </mesh>
@@ -301,11 +315,18 @@ function HeroStand({
         </mesh>
       )}
       {/* портрет героя — скан из content/heroes/images (docs/UI-3D.md «Состав сцена») */}
-      <mesh position={[0, 56, 6]} raycast={isTarget ? undefined : NO_RAYCAST} onClick={isTarget ? handleClick : undefined}>
+      <mesh
+        position={[0, 56, 6]}
+        onClick={isTarget || isTomatoTarget ? handleClick : openHeroInspect}
+        onContextMenu={(e) => {
+          e.nativeEvent.preventDefault();
+          openHeroInspect(e);
+        }}
+      >
         <planeGeometry args={[64, 80]} />
         <meshLambertMaterial map={portrait} />
       </mesh>
-      <FloatingLabel text={`${heroNameOf(heroId)} · ${nickname}${suffix}`} position={[0, 34, 0]} />
+      <FloatingLabel text={`${heroNameOf(heroId)} · ${nickname} · ♥${p.lives}${burnPart}${suffix}`} position={[0, 34, 0]} />
     </group>
   );
 }

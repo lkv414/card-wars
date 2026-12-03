@@ -145,9 +145,19 @@ export function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+const _posePosition = new THREE.Vector3();
+const _poseLookAt = new THREE.Vector3();
+const _poseUp = new THREE.Vector3();
+const _poseResult = {
+  position: _posePosition,
+  lookAt: _poseLookAt,
+  up: _poseUp,
+  fov: 43,
+};
+
 /**
  * Interpolates camera position, lookAt, and up vector between perspective and top-down states.
- * Monotonic quaternions, zero gimbal lock, zero table clipping.
+ * Monotonic quaternions, zero gimbal lock, zero table clipping, zero per-frame allocations.
  */
 export function interpolateCameraPose(
   view: PlayerView,
@@ -177,22 +187,21 @@ export function interpolateCameraPose(
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
 
-  const position = new THREE.Vector3(
+  _posePosition.set(
     horizR * sin + combatCenterOffset * u * sin,
     h,
     horizR * cos + combatCenterOffset * u * cos,
   );
-  const lookAt = new THREE.Vector3(lookDist * sin, 0, lookDist * cos);
+  _poseLookAt.set(lookDist * sin, 0, lookDist * cos);
 
   // Up vector blends smoothly between (0, 1, 0) and (-sin, 0, -cos)
   const rad = u * (Math.PI / 2);
-  const up = new THREE.Vector3(
-    -sin * Math.sin(rad),
-    Math.cos(rad),
-    -cos * Math.sin(rad),
-  ).normalize();
+  _poseUp
+    .set(-sin * Math.sin(rad), Math.cos(rad), -cos * Math.sin(rad))
+    .normalize();
+  _poseResult.fov = orbit.fov;
 
-  return { position, lookAt, up, fov: orbit.fov };
+  return _poseResult;
 }
 
 export type SwipeDirection = 'down' | 'up' | 'left' | 'right';

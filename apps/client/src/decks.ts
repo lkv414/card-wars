@@ -1,5 +1,5 @@
 import { CONFIG, type LobbyDeck } from '@card-wars/protocol';
-import { LAND_TYPES, PLAYABLE_LAND_TYPES, cards, getLand, heroes, type LandType } from '@card-wars/content';
+import { LAND_TYPES, PLAYABLE_LAND_TYPES, cards, catalog, getLand, heroes, type LandType } from '@card-wars/content';
 
 // Player decks live in localStorage (docs/TECH.md «Клиент»); a deck code is
 // `{v, h, l, c, li?}` → base64url + crc32 for moving a deck between devices.
@@ -66,19 +66,9 @@ export function loadDecks(): SavedDeck[] {
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        const decks = parsed
+        return parsed
           .map(normalizeDeck)
-          .filter((d): d is SavedDeck => d !== null)
-          // Filter out default BMO and Billy preset decks
-          .filter(
-            (d) =>
-              d.id !== 'preset-bmo' &&
-              d.id !== 'preset-billy' &&
-              !d.name.toLowerCase().includes('бимо') &&
-              !d.name.toLowerCase().includes('билли'),
-          );
-        saveDecks(decks);
-        return decks;
+          .filter((d): d is SavedDeck => d !== null);
       }
     }
   } catch {
@@ -215,14 +205,36 @@ function base64UrlDecode(text: string): string {
   return new TextDecoder().decode(bytes);
 }
 
+const cardBySuffix = new Map<string, string>();
+const suffixCollisions = new Set<string>();
+for (const c of cards) {
+  const dash = c.id.lastIndexOf('-');
+  const suffix = dash >= 0 ? c.id.slice(dash + 1) : '';
+  if (suffix.length === 7) {
+    if (cardBySuffix.has(suffix)) suffixCollisions.add(suffix);
+    else cardBySuffix.set(suffix, c.id);
+  }
+}
+
 export function encodeDeckCode(deck: SavedDeck): string {
   const counts = new Map<string, number>();
   for (const cardId of deck.cards) {
     counts.set(cardId, (counts.get(cardId) ?? 0) + 1);
   }
-  const rleCards: [string, number][] = Array.from(counts.entries());
+  let canV3 = true;
+  const compact: Array<[string, number]> = [];
+  for (const [cardId, count] of counts.entries()) {
+    const dash = cardId.lastIndexOf('-');
+    const suffix = dash >= 0 ? cardId.slice(dash + 1) : '';
+    if (suffix.length !== 7 || suffixCollisions.has(suffix) || cardBySuffix.get(suffix) !== cardId) {
+      canV3 = false;
+      break;
+    }
+    compact.push([suffix, count]);
+  }
+  const rleCards: [string, number][] = canV3 ? compact : Array.from(counts.entries());
   const payloadObj: Record<string, unknown> = {
-    v: 2,
+    v: canV3 ? 3 : 2,
     n: deck.name,
     h: deck.heroId,
     l: deck.lands,
@@ -281,7 +293,7 @@ export function decodeDeckCode(code: string): DeckCodeResult {
   let cards: string[];
   let name = 'Импортированная колода';
 
-  if (data.v === 2) {
+  if (data.v === 2 || data.v === 3) {
     if (typeof data.n === 'string' && data.n.trim()) {
       name = data.n.trim();
     }
@@ -297,8 +309,9 @@ export function decodeDeckCode(code: string): DeckCodeResult {
       ) {
         return { ok: false, error: 'В коде колоды неверные карты' };
       }
+      const resolvedId = data.v === 3 ? (cardBySuffix.get(item[0]) ?? item[0]) : item[0];
       for (let i = 0; i < item[1]; i++) {
-        cards.push(item[0]);
+        cards.push(resolvedId);
       }
     }
   } else if (data.v === 1) {
@@ -334,12 +347,24 @@ export function decodeDeckCode(code: string): DeckCodeResult {
  * and a healthy mana curve (0, 1, 2, 3+ AP).
  */
 export function generateRandomDeck(
-  _heroId: string,
+  heroId: string,
   lands: LandType[],
   existingCards: string[] = []
 ): string[] {
   const needed = Math.max(0, CONFIG.deckSize - existingCards.length);
   if (needed === 0) return [...existingCards];
+
+  const heroMeta = catalog.getHero(heroId);
+  const heroLandHint = (() => {
+    const ab = heroMeta?.ability;
+    if (!ab) return null;
+    const raw = JSON.stringify(ab);
+    for (const lt of lands) {
+      if (raw.includes(`"${lt}"`)) return lt;
+    }
+    if (raw.includes('"rainbow"')) return 'rainbow';
+    return null;
+  })();
 
   // Eligible cards: matching any of the deck's lands or rainbow, excluding companions
   const eligible = cards.filter((c) => {
@@ -348,9 +373,13 @@ export function generateRandomDeck(
     return lands.includes(c.landType) || c.landType === 'rainbow';
   });
 
-  const pool = eligible.length > 0
+  const basePool = eligible.length > 0
     ? eligible
     : cards.filter((c) => c.type !== 'companion' && (c.type === 'creature' || c.type === 'spell' || c.type === 'building'));
+  // Weight hero-synergistic land cards gently by duplicating them in selection pool
+  const pool = heroLandHint
+    ? [...basePool, ...basePool.filter((c) => c.landType === heroLandHint)]
+    : basePool;
 
   const counts = new Map<string, number>();
   for (const id of existingCards) {

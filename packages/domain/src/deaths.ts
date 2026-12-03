@@ -108,45 +108,58 @@ function dropAttached(draft: Draft<MatchState>, hostId: string): void {
   delete draft.instances[hostId]?.attached;
 }
 
-/** Standard post-effect batch: deaths, elimination/win check, trigger drain. */
+/** Standard post-effect batch: deaths, elimination/win check, trigger drain (fixpoint). */
 export function afterEffects(draft: Draft<MatchState>, ctx: Ctx): void {
-  processDeaths(draft, ctx);
-  if (draft.status === 'finished') return;
+  for (let pass = 0; pass < 8; pass++) {
+    processDeaths(draft, ctx);
+    if (draft.status === 'finished') return;
 
-  if (draft.teams) {
-    for (const team of Object.values(draft.teams)) {
-      if (!team.eliminated && team.lives <= 0) eliminateTeam(draft, ctx, team.id);
+    if (draft.teams) {
+      for (const team of Object.values(draft.teams)) {
+        if (!team.eliminated && team.lives <= 0) eliminateTeam(draft, ctx, team.id);
+      }
+      const aliveTeams = Object.values(draft.teams).filter((team) => !team.eliminated);
+      if (aliveTeams.length <= 1) {
+        finishMatch(
+          draft,
+          ctx,
+          aliveTeams.flatMap((team) => [...team.playerIds]),
+          'elimination',
+        );
+        drainTriggers(draft, ctx);
+        return;
+      }
+    } else {
+      const justEliminated: PlayerId[] = [];
+      for (const pid of draft.order) {
+        const p = draft.players[pid]!;
+        if (!p.eliminated && p.lives <= 0) {
+          eliminatePlayer(draft, ctx, pid);
+          justEliminated.push(pid);
+        }
+      }
+      if (justEliminated.length > 0) {
+        const alive = draft.order.filter((pid) => !draft.players[pid]!.eliminated);
+        if (alive.length <= 1) {
+          finishMatch(draft, ctx, alive, 'elimination');
+        }
+      }
     }
-    const aliveTeams = Object.values(draft.teams).filter((team) => !team.eliminated);
-    if (aliveTeams.length <= 1) {
-      finishMatch(
-        draft,
-        ctx,
-        aliveTeams.flatMap((team) => [...team.playerIds]),
-        'elimination',
-      );
-      drainTriggers(draft, ctx);
-      return;
-    }
-    drainTriggers(draft, ctx);
-    return;
-  }
 
-  const justEliminated: PlayerId[] = [];
-  for (const pid of draft.order) {
-    const p = draft.players[pid]!;
-    if (!p.eliminated && p.lives <= 0) {
-      eliminatePlayer(draft, ctx, pid);
-      justEliminated.push(pid);
-    }
-  }
-  if (justEliminated.length === 0) {
     drainTriggers(draft, ctx);
-    return;
+    if (draft.pending || (draft as MatchState).status === 'finished') return;
+
+    const hasNewDead = draft.order.some((pid) => {
+      const p = draft.players[pid]!;
+      if (!p.eliminated && p.lives <= 0) return true;
+      return p.zones.some((z) => {
+        if (!z.creature) return false;
+        const inst = draft.instances[z.creature];
+        if (!inst) return false;
+        const baseDef = ctx.catalog.getCard(inst.cardId)?.defense ?? 0;
+        return inst.damage >= Math.max(0, baseDef + inst.bonusDefense);
+      });
+    });
+    if (!hasNewDead && ctx.frame.queue.length === 0) return;
   }
-  const alive = draft.order.filter((pid) => !draft.players[pid]!.eliminated);
-  if (alive.length <= 1) {
-    finishMatch(draft, ctx, alive, 'elimination');
-  }
-  drainTriggers(draft, ctx);
 }

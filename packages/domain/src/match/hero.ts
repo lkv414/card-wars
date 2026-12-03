@@ -65,6 +65,10 @@ export function handleHeroAbility(
   if (!interactiveArray && declaredAsks.length > 0) {
     validateChoices(draft, ctx, { player: playerId, instanceId: null }, declaredAsks, allTargets.slice(costCount));
   }
+  // Условие до оплаты (docs/MECHANICS-V2.md §6).
+  if (ability.conditions && ability.conditions.length > 0 && !conditionsHold(draft, ctx, { player: playerId, instanceId: null }, ability.conditions, undefined)) {
+    throw new DomainError('condition_not_met', 'ability conditions are not met');
+  }
 
   p.actions -= cost;
   for (const pickId of handPicks) {
@@ -82,10 +86,6 @@ export function handleHeroAbility(
   }
   for (const pickId of sacrificePicks(allTargets, discardCount, ability.additionalCost, draft, ctx, playerId)) {
     killInstance(draft, ctx, pickId);
-  }
-  // Условие до оплаты (docs/MECHANICS-V2.md §6).
-  if (ability.conditions && ability.conditions.length > 0 && !conditionsHold(draft, ctx, { player: playerId, instanceId: null }, ability.conditions, undefined)) {
-    throw new DomainError('condition_not_met', 'ability conditions are not met');
   }
 
   runAbilityDirect(draft, ctx, { player: playerId, instanceId: null }, ability, interactiveArray ? [] : allTargets.slice(costCount), {

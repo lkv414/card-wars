@@ -38,7 +38,7 @@ Card Wars v3 — рабочая онлайн-реализация настоль
 [Сводка](./audits/README.md) · [Дизайн](./audits/01-design.md) · [Архитектура](./audits/02-architecture.md) · [Работоспособность](./audits/03-operability.md) · [Производительность](./audits/04-performance.md) · [3D-сцена](./audits/05-3d-scene.md)
 
 ### История и планирование
-[MVP.md](./MVP.md) (что вошло в первую версию) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) · [SWERKA-OCR-STATUS.md](./SWERKA-OCR-STATUS.md) · [CONTINUE_PROMPT.md](./CONTINUE_PROMPT.md) · [AUDIT-EGM-UIUX.md](./AUDIT-EGM-UIUX.md) · [UI-OVERHAUL-LOBBY-EDITOR.md](./UI-OVERHAUL-LOBBY-EDITOR.md) · [figma-ui-prompt.md](./figma-ui-prompt.md) · [journal/](./journal) · [reports/](./reports)
+[TZ-V3-POLISH.md](./TZ-V3-POLISH.md) (ТЗ стабилизации и полной доработки) · [MVP.md](./MVP.md) (что вошло в первую версию) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) · [SWERKA-OCR-STATUS.md](./SWERKA-OCR-STATUS.md) · [CONTINUE_PROMPT.md](./CONTINUE_PROMPT.md) · [AUDIT-EGM-UIUX.md](./AUDIT-EGM-UIUX.md) · [UI-OVERHAUL-LOBBY-EDITOR.md](./UI-OVERHAUL-LOBBY-EDITOR.md) · [figma-ui-prompt.md](./figma-ui-prompt.md) · [journal/](./journal) · [reports/](./reports)
 
 ## Принципы работы с документацией
 

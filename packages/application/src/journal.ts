@@ -91,7 +91,7 @@ function formatEvent(deps: DomainDeps, state: MatchState, event: GameEvent): str
     case 'card_removed':
       return `${nick(state, event.player)} убирает ${cardName(deps, event.cardId)} из игры`;
     case 'card_returned':
-      return `${nick(state, event.player)} возвращает ${cardName(deps, event.cardId)} из сброса в руку`;
+      return `${nick(state, event.player)} возвращает ${cardName(deps, event.cardId)} в руку`;
     case 'land_changed': {
       const what = event.change === 'frozen' ? 'заморожена' : event.change === 'unfrozen' ? 'разморожена' : event.change === 'flipped' ? 'перевёрнута' : event.change === 'type_changed' ? 'меняет тип' : 'перевёрнута обратно';
       return `земля ${event.zone + 1} игрока ${nick(state, event.player)} ${what}`;
@@ -103,7 +103,9 @@ function formatEvent(deps: DomainDeps, state: MatchState, event: GameEvent): str
     case 'card_moved':
       return `${cardName(deps, state.instances[event.instanceId]?.cardId ?? '')} перемещается: зона ${event.fromZone + 1} → ${event.toZone + 1}`;
     case 'hand_revealed':
-      return `${nick(state, event.player)} показывает руку: ${event.cardIds.map((id) => cardName(deps, id)).join(', ')}`;
+      return `${nick(state, event.player)} показывает руку: ${event.cardIds
+        .map((id) => cardName(deps, state.instances[id]?.cardId ?? id))
+        .join(', ')}`;
     case 'dice_rolled':
       return `Кубик d6: ${event.value} — урон не прошёл`;
     case 'cards_revealed':
@@ -118,6 +120,14 @@ function formatEvent(deps: DomainDeps, state: MatchState, event: GameEvent): str
       return null; // сам факт ответа шумен; следствие видно по событиям эффекта
     case 'hero_ability_used':
       return `${nick(state, event.player)} активирует способность героя`;
+    case 'burn_changed':
+      return event.player
+        ? `${nick(state, event.player)}: жетонов ожога ${event.burnTokens}`
+        : `${cardName(deps, event.cardId ?? '')}: жетонов ожога ${event.burnTokens}`;
+    case 'coin_flipped':
+      return `${nick(state, event.player)} подбрасывает монету: ${event.result === 'heads' ? 'орёл' : 'решка'}`;
+    case 'actions_changed':
+      return `${nick(state, event.player)}: действий ${event.actions}`;
     case 'battle_ready':
       return `${nick(state, event.player)} готов к бою`;
     case 'timer_expired':

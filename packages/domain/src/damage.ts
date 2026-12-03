@@ -4,6 +4,7 @@ import type { Ctx } from './util';
 import { clearZoneSlot, emit, instance, player } from './util';
 import type { CardInstance, MatchState, PlayerId } from './types';
 import { teamOf } from './zones';
+import { rngNext } from './rng';
 import { damageCapFor, damageImmunity, damageRedirectTarget, spellDamageBonusFor } from './mechanics/modifiers';
 
 /** Lives live on the team in 2v2; both allies mirror the shared value (docs/RULES.md). */
@@ -66,6 +67,35 @@ export function dealToCreature(
   const inst = instance(draft, targetId);
   const immune = damageImmunity(draft, ctx, targetId, fromAttack);
   let effective = Math.max(0, amount - immune);
+  // Continuous passive damage modifiers
+  const targetCard = ctx.catalog.getCard(inst.cardId);
+  const targetMechs = new Set((targetCard?.abilities ?? []).map((a) => a.mechanic).filter(Boolean));
+  if (targetMechs.has('tectonic_tardigrade_immunity') && fromAttack) {
+    const nonLava = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'lava').length;
+    if (nonLava >= 2) effective = 0;
+  }
+  if (targetMechs.has('fire_flamingo_burn_immunity') && sourceInstanceId && (draft.instances[sourceInstanceId]?.burnTokens ?? 0) > 0) {
+    const usedKey = `flamingo_immune:${targetId}`;
+    const used = draft.turnCounters[usedKey] ?? 0;
+    if (used < 2) {
+      const block = Math.min(2 - used, effective);
+      draft.turnCounters[usedKey] = used + block;
+      effective -= block;
+    }
+  }
+  for (const pid of draft.order) {
+    const pl = draft.players[pid]!;
+    if (pl.hand.length <= 1) {
+      const hasColossus = pl.zones.some((z) => {
+        const cid = z.creature;
+        return cid && ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'erupting_colossus_double_damage');
+      });
+      if (hasColossus) effective *= 2;
+    }
+  }
+  if (targetMechs.has('ash_construct_damage_reduction') && draft.players[inst.controller]!.hand.length <= 1) {
+    effective = Math.ceil(effective / 2);
+  }
   // Incoming damage modifiers (tree_trunks_card_5, docs §H16): cap per creature hit,
   // bonus damage from spells.
   const bySpell = sourceInstanceId !== null &&
@@ -98,8 +128,38 @@ export function dealToPlayer(
   sourceInstanceId: string | null,
 ): void {
   if (amount <= 0) return;
-  player(draft, targetId);
-  const lives = currentLives(draft, targetId) - amount;
+  const targetP = player(draft, targetId);
+  // Батутный домик: intercept player damage onto own building.
+  for (const z of targetP.zones) {
+    if (z.building) {
+      const bCard = ctx.catalog.getCard(draft.instances[z.building]!.cardId);
+      if (bCard?.abilities?.some((a) => a.mechanic === 'bounce_house_intercept_player_damage')) {
+        dealToCreature(draft, ctx, z.building, amount, sourceInstanceId);
+        return;
+      }
+    }
+  }
+  let lives = currentLives(draft, targetId) - amount;
+  if (lives <= 0 && !targetP.heroOncePerGameUsed) {
+    const heroMech = ctx.catalog.getHero(targetP.heroId)?.ability?.mechanic;
+    if (heroMech === 'ricardio_lethal_save') {
+      targetP.heroOncePerGameUsed = true;
+      lives = 10;
+    } else if (heroMech === 'king_of_mars_coin_save') {
+      targetP.heroOncePerGameUsed = true;
+      const heads = rngNext(draft.rng) < 0.5;
+      emit(ctx, { type: 'coin_flipped', player: targetId, result: heads ? 'heads' : 'tails' });
+      if (heads) {
+        targetP.burnTokens = 0;
+        for (const z of targetP.zones) {
+          if (z.creature) draft.instances[z.creature]!.burnTokens = 0;
+        }
+        lives = 1;
+      } else {
+        lives = 7;
+      }
+    }
+  }
   setLives(draft, targetId, lives);
   emit(ctx, {
     type: 'damage_dealt',

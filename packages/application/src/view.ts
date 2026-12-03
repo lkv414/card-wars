@@ -25,6 +25,7 @@ function cardView(
     shield: inst.shield,
     bonusAttack: inst.bonusAttack,
     bonusDefense: inst.bonusDefense,
+    burnTokens: inst.burnTokens ?? 0,
     flipped: inst.flipped,
     effAttack: eff.attack,
     effDefense: eff.defense,
@@ -82,6 +83,7 @@ export function viewFor(
       lives: p.lives,
       maxLives: p.maxLives,
       actions: p.actions,
+      burnTokens: p.burnTokens ?? 0,
       connected: options.connected?.[pid] ?? true,
       lands: p.lands.map((land, i) => {
         const artId = land.originalType === undefined ? options.landIds?.[pid]?.[i] ?? undefined : undefined;

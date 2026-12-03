@@ -1,11 +1,11 @@
 ---
 name: threejs-controls
-description: Camera controls and table interaction for Card Wars v3 3D scene using React Three Fiber (@react-three/drei OrbitControls). Enforces right-click rotation, wheel zoom, table center anchoring, frameloop="demand" invalidation, and non-interference with card drag-and-drop.
+description: Camera controls and table interaction for Card Wars v3 3D scene using custom React Three Fiber CameraRig (without @react-three/drei). Enforces discrete camera layers, swipes/WASD, right-click card zoom, table center anchoring, frameloop="demand" invalidation, and non-interference with card drag-and-drop.
 ---
 
 # Three.js Controls — Card Wars v3
 
-Руководство по управлению камерой и манипуляциям в 3D-сцене карточного стола на **React Three Fiber** и **@react-three/drei** в соответствии со спецификацией [docs/UI-3D.md](../../docs/UI-3D.md) и скиллом [r3f-best-practices](../r3f-best-practices/SKILL.md).
+Руководство по управлению камерой и манипуляциям в 3D-сцене карточного стола на **React Three Fiber** (собственный `CameraRig`, без `@react-three/drei`) в соответствии со спецификацией [docs/UI-3D.md](../../docs/UI-3D.md) и скиллом [r3f-best-practices](../r3f-best-practices/SKILL.md).
 
 ---
 
@@ -13,40 +13,16 @@ description: Camera controls and table interaction for Card Wars v3 3D scene usi
 
 В Card Wars интерактивность на столе строго разделена между игровыми действиями и камерой:
 
-* **Левая кнопка мыши (ЛКМ):** зарезервирована **исключительно** под игровые действия:
+* **Левая кнопка мыши (ЛКМ) / тап:** зарезервирована **исключительно** под игровые действия:
   - Drag-and-drop карты из руки в зону стола.
-  - Клик по карте для флюпа.
-  - Выбор целей для заклинаний и способностей.
-* **Правая кнопка мыши (ПКМ):** свободное вращение камеры вокруг центрального якоря стола.
-* **Колёсико мыши:** плавное приближение и отдаление камеры (зум).
-* **Панорамирование (Pan):** **ОТКЛЮЧЕНО** (`enablePan={false}`), так как центр стола всегда зафиксирован в начале координат `(0, 0, 0)`.
+  - Зажатие (650 мс) по карте на поле для флюпа; короткий тап — осмотр карты (вне драга/таргетинга).
+  - Выбор целей для заклинаний, флюпов и способностей героя.
+* **Правая кнопка мыши (ПКМ) / долгое зажатие (когда драг недоступен):** открывает модальное окно осмотра карты/героя (`CardZoomModal`), камеру не вращает.
+* **Камера (`CameraRig` в `Scene.tsx`):** переключение дискретных слоёв (`player` ↔ `combat` ↔ `top`) свайпом вверх/вниз или `W/S`, переключение игроков свайпом влево/вправо или `A/D`, колесо мыши — зум, `Space` — домой, `F` — follow, `H` — скрыть/показать руку, `V` — watchMode. Якорь стола зафиксирован в `(0, 0, 0)`.
 
 ```tsx
-import { OrbitControls } from '@react-three/drei';
-import * as THREE from 'three';
-
-export function TableCameraControls() {
-  return (
-    <OrbitControls
-      makeDefault
-      enablePan={false}
-      enableZoom={true}
-      enableRotate={true}
-      mouseButtons={{
-        LEFT: null, // ЛКМ не крутит камеру!
-        MIDDLE: null,
-        RIGHT: THREE.MOUSE.ROTATE, // Вращение только по ПКМ
-      }}
-      // Ограничения углов, чтобы камера не уходила под стол:
-      minPolarAngle={Math.PI / 8}       // Вид сверху (~22.5°)
-      maxPolarAngle={Math.PI / 2.15}    // Чуть выше плоскости стола (~83°)
-      minDistance={150}                  // Максимальный зум
-      maxDistance={600}                  // Отдаление для обзора всего стола
-      dampingFactor={0.05}
-      enableDamping={true}
-    />
-  );
-}
+// @react-three/drei в проекте не установлен — используется собственный CameraRig
+// с cameraSnap.ts (interpolateCameraPose) и cameraTrauma.ts (с учётом prefers-reduced-motion).
 ```
 
 ---

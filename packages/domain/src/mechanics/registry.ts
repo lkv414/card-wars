@@ -58,8 +58,12 @@ import {
   shiftAttackerToAdjacentEmpty,
   partnerFreePlayCreature,
   partnerFreePlaySpell,
+  blacksmithDiscardBuff,
+  homeschoolingDraw,
+  plumpPenguinOnHeal,
 } from './handlers-audit';
 import { EXPANSION_MECHANICS } from './handlers-expansion';
+import { HERO_AND_PASSIVE_EXPANSION_MECHANICS } from './heroes-expansion';
 import type { EffectSource } from './source';
 export type { EffectSource };
 import type { PlayerId, TargetChoice, TriggerPayload } from './types';
@@ -191,7 +195,11 @@ export const MECHANICS: Record<string, MechanicHandler> = {
   shift_attacker_to_adjacent_empty: shiftAttackerToAdjacentEmpty,
   partner_free_play_creature: partnerFreePlayCreature,
   partner_free_play_spell: partnerFreePlaySpell,
+  blacksmith_discard_buff: blacksmithDiscardBuff,
+  homeschooling_draw: homeschoolingDraw,
+  plump_penguin_on_heal: plumpPenguinOnHeal,
   ...EXPANSION_MECHANICS,
+  ...HERO_AND_PASSIVE_EXPANSION_MECHANICS,
 };
 
 export function runMechanic(

@@ -1,9 +1,32 @@
 // Service Worker for Card Wars v3
 // Provides offline shell caching and static asset caching.
 
-const CACHE_VERSION = 'v3.1.149';
+const CACHE_VERSION = 'v3.1.151';
 const CACHE_NAME = `card-wars-${CACHE_VERSION}`;
 const CONTENT_CACHE_NAME = 'card-wars-content-v1';
+const MAX_CONTENT_CACHE_ENTRIES = 300;
+
+async function safeCachePut(cache, req, res) {
+  try {
+    const cc = res.headers.get('cache-control') || '';
+    if (cc.includes('no-store')) return;
+    await cache.put(req, res);
+  } catch {
+    // ignore quota errors
+  }
+}
+
+async function trimContentCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length > MAX_CONTENT_CACHE_ENTRIES) {
+      const excess = keys.length - MAX_CONTENT_CACHE_ENTRIES;
+      await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
+    }
+  } catch {
+    // ignore trim errors
+  }
+}
 
 const CORE_ASSETS = [
   '/',
@@ -79,7 +102,7 @@ self.addEventListener('fetch', (event) => {
         .then((networkRes) => {
           if (networkRes && networkRes.status === 200) {
             const copy = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+            caches.open(CACHE_NAME).then((cache) => safeCachePut(cache, req, copy));
           }
           return networkRes;
         })
@@ -105,7 +128,7 @@ self.addEventListener('fetch', (event) => {
               return new Response('Asset not found', { status: 404, statusText: 'Not Found' });
             }
             const copy = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+            caches.open(CACHE_NAME).then((cache) => safeCachePut(cache, req, copy));
           }
           return networkRes;
         });
@@ -114,7 +137,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Content art scans & portraits (/content/...) -> Cache First in permanent content cache
+  // 3. Content art scans & portraits (/content/...) -> Cache First in bounded content cache
   if (url.pathname.startsWith('/content/')) {
     event.respondWith(
       caches.open(CONTENT_CACHE_NAME).then(async (contentCache) => {
@@ -122,7 +145,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         return fetch(req).then((networkRes) => {
           if (networkRes && networkRes.status === 200) {
-            contentCache.put(req, networkRes.clone());
+            safeCachePut(contentCache, req, networkRes.clone()).then(() => trimContentCache(contentCache));
           }
           return networkRes;
         });
@@ -138,7 +161,7 @@ self.addEventListener('fetch', (event) => {
         .then((networkRes) => {
           if (networkRes && networkRes.status === 200) {
             const copy = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+            caches.open(CACHE_NAME).then((cache) => safeCachePut(cache, req, copy));
           }
           return networkRes;
         })

@@ -8,6 +8,7 @@ export default tseslint.config(
       '**/.wrangler/**',
       '**/coverage/**',
       '.archive/**',
+      '.agents/**',
     ],
   },
   ...tseslint.configs.recommended,

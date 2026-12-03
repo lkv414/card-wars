@@ -101,7 +101,24 @@ export const allSeeingEyeReveal: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
 ): void => {
-  discardTopDeck(draft, ctx, source.player, 5);
+  const p = player(draft, source.player);
+  const takenLandTypes = new Set<string>();
+  for (let i = 0; i < 5 && p.deck.length > 0; i++) {
+    const id = p.deck.shift()!;
+    const inst = instance(draft, id);
+    const card = ctx.catalog.getCard(inst.cardId);
+    if (card && !takenLandTypes.has(card.landType)) {
+      takenLandTypes.add(card.landType);
+      inst.location = 'hand';
+      p.hand.push(id);
+      emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
+    } else {
+      inst.location = 'discard';
+      p.discard.push(id);
+      emit(ctx, { type: 'card_discarded', player: source.player, instanceId: id, cardId: inst.cardId, from: 'deck' });
+      noteDiscard(draft, ctx, source.player, { instanceId: id, cardId: inst.cardId, from: 'deck' });
+    }
+  }
 };
 
 /** Удивительная непаук-тыква (udivitelnaya-nepauk-tykva-2748377): В начале твоего хода нанеси 1 урон выбранному сопернику за каждые 2 карты с тыквой в сбросе. */
@@ -146,8 +163,16 @@ export const ashCloudSplashDamage: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  if (pick && pick.kind === 'creature') {
+    const inst = draft.instances[pick.instanceId];
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+    if (inst && inst.zone !== null) {
+      const p = player(draft, inst.controller);
+      for (const dz of [-1, 1]) {
+        const adjId = p.zones[inst.zone + dz]?.creature;
+        if (adjId) dealToCreature(draft, ctx, adjId, 2, source.instanceId);
+      }
+    }
   } else {
     const opps = opponentsOf(draft, source.player);
     for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);

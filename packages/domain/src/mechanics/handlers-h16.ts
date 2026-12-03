@@ -4,7 +4,7 @@ import { DomainError } from '../errors';
 import { drawCards } from '../draw';
 import { emit, instance, player } from '../util';
 import { computeEff } from '../stats';
-import { opponentsOf, teammatesOf } from '../zones';
+import { opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import { pickRandom, shuffle } from '../rng';
 import type { Ctx } from '../util';
 import type { LandType, MatchState, PlayerId } from '../types';
@@ -294,7 +294,11 @@ export const discardCost0OrRevealHand: MechanicHandler = (draft, ctx, source) =>
       emit(ctx, { type: 'card_discarded', player: pid, instanceId: victim, cardId: inst.cardId, from: 'hand' });
       noteDiscard(draft, ctx, pid, { instanceId: victim, cardId: inst.cardId, from: 'hand' });
     } else if (p.hand.length > 0) {
-      emit(ctx, { type: 'hand_revealed', player: pid, cardIds: [...p.hand] });
+      emit(ctx, {
+        type: 'hand_revealed',
+        player: pid,
+        cardIds: p.hand.map((id) => draft.instances[id]?.cardId ?? id),
+      });
     }
   }
 };
@@ -312,7 +316,7 @@ export const compareRevealPlayers: MechanicHandler = (draft, ctx, _source, _para
     const inst = instance(draft, id);
     const cost = ctx.catalog.getCard(inst.cardId)?.cost ?? 0;
     revealed.push({ pid: pick.playerId, id, cost });
-    emit(ctx, { type: 'cards_revealed', player: pick.playerId, cardIds: [id] });
+    emit(ctx, { type: 'cards_revealed', player: pick.playerId, cardIds: [inst.cardId] });
   }
   if (revealed.length === 2 && revealed[0]!.cost !== revealed[1]!.cost) {
     for (const r of revealed) {
@@ -532,7 +536,11 @@ export const digPlayCompanion: MechanicHandler = (draft, ctx, source, params) =>
   const count = Number(params?.count ?? 3);
   const p = player(draft, source.player);
   const window = p.deck.slice(0, count);
-  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [...window] });
+  emit(ctx, {
+    type: 'cards_revealed',
+    player: source.player,
+    cardIds: window.map((id) => draft.instances[id]?.cardId ?? id),
+  });
   const compIdx = window.findIndex((id) => ctx.catalog.getCard(instance(draft, id).cardId)?.type === 'companion');
   for (const id of window) deckRemove(draft, source.player, id);
   for (const id of window) {
@@ -580,16 +588,16 @@ export const damageOncePerLand: MechanicHandler = (draft, ctx, source, params, c
 /** Ядро удара по линиям — и как mechanic, и как op (jake_2v2_card_5). */
 export function laneStrikeAllCore(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
   const me = player(draft, playerId);
-  const enemy = opponentsOf(draft, playerId)[0];
-  if (!enemy) return;
   for (let z = 0; z < me.zones.length; z++) {
     const id = me.zones[z]!.creature;
     if (!id) continue;
     const atk = computeEff(draft, ctx, id).attack;
     if (atk <= 0) continue;
-    const foe = draft.players[enemy]!.zones[z]!.creature;
+    const opp = opponentZoneFor(draft, playerId, z);
+    if (!opp) continue;
+    const foe = draft.players[opp.player]!.zones[opp.zone]?.creature;
     if (foe) dealToCreature(draft, ctx, foe, atk, id);
-    else dealToPlayer(draft, ctx, enemy, atk, id);
+    else dealToPlayer(draft, ctx, opp.player, atk, id);
   }
 }
 

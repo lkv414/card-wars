@@ -40,59 +40,23 @@ export default {
       const res = await env.ASSETS.fetch(request);
 
       // If an asset was requested but not found (env.ASSETS fell back to index.html),
-      // do NOT return text/html for script or style files, which violates browser strict MIME checks.
+      // do NOT return text/html or 200 JS (which would poison Service Worker asset caches).
       if (url.pathname.startsWith('/assets/')) {
         const contentType = res.headers.get('content-type') || '';
         if (contentType.includes('text/html')) {
-          if (url.pathname.endsWith('.js')) {
-            const recoveryJs = `
-console.warn('[CardWars] Outdated or missing JS chunk requested (' + location.pathname + '), resetting worker and refreshing...');
-if (typeof window !== 'undefined') {
-  if (navigator.serviceWorker) {
-    navigator.serviceWorker.getRegistrations().then(function(regs) {
-      for (var i = 0; i < regs.length; i++) {
-        regs[i].unregister();
-      }
-    });
-  }
-  if (window.caches) {
-    caches.keys().then(function(keys) {
-      return Promise.all(keys.map(function(k) { return caches.delete(k); }));
-    }).then(function() {
-      var u = new URL(window.location.href);
-      u.searchParams.set('_cw_bust', Date.now().toString());
-      window.location.replace(u.toString());
-    });
-  } else {
-    var u = new URL(window.location.href);
-    u.searchParams.set('_cw_bust', Date.now().toString());
-    window.location.replace(u.toString());
-  }
-}
-export default {};
-`;
-            return new Response(recoveryJs, {
-              status: 200,
-              headers: {
-                'content-type': 'application/javascript; charset=utf-8',
-                'cache-control': 'no-cache, no-store, must-revalidate',
-              },
-            });
-          }
-          if (url.pathname.endsWith('.css')) {
-            return new Response('/* Missing or outdated stylesheet */', {
-              status: 200,
-              headers: {
-                'content-type': 'text/css; charset=utf-8',
-                'cache-control': 'no-cache, no-store, must-revalidate',
-              },
-            });
-          }
+          return new Response('Asset not found', {
+            status: 404,
+            headers: {
+              'content-type': 'text/plain; charset=utf-8',
+              'cache-control': 'no-cache, no-store, must-revalidate',
+            },
+          });
         }
       }
 
-      // Ensure root index.html and sw.js are never aggressively cached in dev or between deploys
-      if ((url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') && res.status === 200) {
+      // Ensure HTML documents and sw.js are never aggressively cached between deploys
+      const isHtml = (res.headers.get('content-type') || '').includes('text/html');
+      if ((isHtml || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') && res.status === 200) {
         const headers = new Headers(res.headers);
         headers.set('cache-control', 'no-cache, no-store, must-revalidate');
         return new Response(res.body, {

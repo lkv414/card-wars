@@ -51,9 +51,17 @@ function getRibbonTexture(text: string, bgColor: string, borderColor: string): T
   ctx.fillText(text, w / 2, h / 2);
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.generateMipmaps = true;
   ribbonCache.set(key, texture);
   return texture;
+}
+
+export function disposeRibbonTextures(): void {
+  for (const tex of ribbonCache.values()) {
+    tex.dispose();
+  }
+  ribbonCache.clear();
 }
 
 /**

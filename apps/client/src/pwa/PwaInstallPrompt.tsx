@@ -1,5 +1,6 @@
 import { usePwaInstall } from './usePwaInstall';
 import { IosInstallModal } from './IosInstallModal';
+import { IconClose, IconSmartphone } from '../components/Icons';
 
 export function PwaInstallPrompt() {
   const {
@@ -49,7 +50,7 @@ export function PwaInstallPrompt() {
               onClick={dismissBanner}
               aria-label="Скрыть напоминание"
             >
-              ✕
+              <IconClose size={14} />
             </button>
           </div>
         </aside>
@@ -74,7 +75,7 @@ export function PwaInstallButton({ className }: { className?: string }) {
       onClick={promptInstall}
       aria-label="Установить приложение Card Wars"
     >
-      📱 Установить игру
+      <IconSmartphone size={15} /> Установить игру
     </button>
   );
 }

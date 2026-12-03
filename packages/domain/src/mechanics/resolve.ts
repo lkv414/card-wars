@@ -527,9 +527,9 @@ export function resolveTarget(
     case 'choice_zone_opponent_creature': {
       const answer = choices?.[ref.index];
       if (!answer || answer.kind !== 'landscape') return [];
-      const enemy = opponentsOf(draft, source.player)[0];
-      if (!enemy) return [];
-      const id = draft.players[enemy]!.zones[answer.zone]?.creature;
+      const opp = opponentZoneFor(draft, source.player, answer.zone);
+      if (!opp) return [];
+      const id = draft.players[opp.player]!.zones[opp.zone]?.creature;
       return id ? [{ kind: 'creature' as const, instanceId: id }] : [];
     }
     case 'peeked_cards': {

@@ -27,7 +27,12 @@ export type Trigger =
   /** A card returned to its owner's hand (Леди Ливнерог, docs §H7). */
   | 'on_return_to_hand'
   /** Any card hit a discard pile (Марселина: «когда враг сбрасывает карту», docs §H12). */
-  | 'on_card_discarded';
+  | 'on_card_discarded'
+  | 'on_burn'
+  | 'on_heal'
+  | 'on_coin_flip'
+  | 'on_timeout'
+  | 'end_of_turn';
 
 /** What a triggered ability observes (queued with the ability). */
 export interface TriggerPayload {

@@ -531,7 +531,11 @@ export function runEffect(
       const window: string[] = [];
       for (let i = 0; i < count; i++) window.push(p.deck[i]!);
       draft.revealed[source.player] = window;
-      emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: window });
+      emit(ctx, {
+        type: 'cards_revealed',
+        player: source.player,
+        cardIds: window.map((id) => draft.instances[id]?.cardId ?? id),
+      });
       return;
     }
     case 'reveal_until': {
@@ -557,7 +561,11 @@ export function runEffect(
       }
       draft.revealed[source.player] = window;
       if (window.length > 0) {
-        emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: window });
+        emit(ctx, {
+          type: 'cards_revealed',
+          player: source.player,
+          cardIds: window.map((id) => draft.instances[id]?.cardId ?? id),
+        });
       }
       return;
     }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
+import { catalog } from '@card-wars/content';
 import {
-  emitEmote,
   sendCommand,
+  sendEmote,
   setQuality,
   setUi,
   showHint,
@@ -10,20 +11,63 @@ import {
   toggleTomatoMode,
   useGame,
 } from '../../store';
+import { startForActive } from '../targeting';
 import { heroNameOf } from './names';
 import { soundEngine } from '../../sound/SoundEngine';
+import {
+  IconBolt,
+  IconCards,
+  IconChat,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClose,
+  IconCrown,
+  IconDice,
+  IconDownload,
+  IconFlag,
+  IconHeart,
+  IconHome,
+  IconRefresh,
+  IconScroll,
+  IconSkull,
+  IconSnowflake,
+  IconStar,
+  IconSword,
+  IconTarget,
+  IconUsers,
+} from '../../components/Icons';
 
 const EMOTE_LINES = [
-  { id: 'floop', label: '«Флюпни это!»', text: 'Флюпни это!', emoji: '🌀' },
-  { id: 'good_move', label: '«Хороший ход!»', text: 'Хороший ход!', emoji: '👍' },
-  { id: 'invincible', label: '«Я непобедим!»', text: 'Я непобедим!', emoji: '👑' },
-  { id: 'oops', label: '«Ой...»', text: 'Ой...', emoji: '🤦‍♂️' },
-  { id: 'thinking', label: '«Дай подумать...»', text: 'Дай подумать...', emoji: '🤔' },
-  { id: 'surrender', label: '«Сдавайся!»', text: 'Сдавайся!', emoji: '⚔️' },
-  { id: 'pancakes', label: '«Блин блинский!»', text: 'Блин блинский!', emoji: '🥞' },
-  { id: 'dice', label: '🎲 Бросить кубик', text: 'бросает кубик', emoji: '🎲' },
-  { id: 'tomato', label: '🍅 Помидор', text: 'бросает помидор!', emoji: '🍅' },
-];
+  { id: 'floop', label: '«Флюпни это!»', text: 'Флюпни это!' },
+  { id: 'good_move', label: '«Хороший ход!»', text: 'Хороший ход!' },
+  { id: 'invincible', label: '«Я непобедим!»', text: 'Я непобедим!' },
+  { id: 'oops', label: '«Ой...»', text: 'Ой...' },
+  { id: 'thinking', label: '«Дай подумать...»', text: 'Дай подумать...' },
+  { id: 'surrender', label: '«Сдавайся!»', text: 'Сдавайся!' },
+  { id: 'pancakes', label: '«Блин блинский!»', text: 'Блин блинский!' },
+  { id: 'dice', label: 'Бросить кубик', text: 'бросает кубик' },
+  { id: 'tomato', label: 'Помидор', text: 'бросает помидор!' },
+] as const;
+
+function renderEmoteIcon(id: (typeof EMOTE_LINES)[number]['id']) {
+  switch (id) {
+    case 'floop':
+      return <IconRefresh size={14} />;
+    case 'good_move':
+      return <IconStar size={14} />;
+    case 'invincible':
+      return <IconCrown size={14} />;
+    case 'surrender':
+      return <IconSword size={14} />;
+    case 'dice':
+      return <IconDice size={14} />;
+    case 'tomato':
+      return <IconTarget size={14} />;
+    default:
+      return <IconChat size={14} />;
+  }
+}
 
 export interface HudSidebarProps {
   code: string;
@@ -122,6 +166,8 @@ export function HudSidebar({ code }: HudSidebarProps) {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [emotesOpen, setEmotesOpen] = useState(false);
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [unfreezeModalOpen, setUnfreezeModalOpen] = useState(false);
   const tomatoMode = useGame((st) => st.ui.tomatoMode);
 
   const toggleDesktopCollapse = () => {
@@ -176,12 +222,9 @@ export function HudSidebar({ code }: HudSidebarProps) {
     }
     soundEngine.playEmote();
     if (item.id === 'dice') {
-      const roll = Math.floor(Math.random() * 6) + 1;
-      emitEmote(me.nickname, `выбросил ${roll} на кубике!`, '🎲');
-      showHint(`${me.nickname} выбросил ${roll} на кубике 🎲`);
+      sendEmote('dice');
     } else {
-      emitEmote(me.nickname, item.text, item.emoji);
-      showHint(`${me.nickname}: «${item.text}» ${item.emoji}`);
+      sendEmote('phrase', item.text);
     }
     setEmotesOpen(false);
   };
@@ -190,21 +233,28 @@ export function HudSidebar({ code }: HudSidebarProps) {
     !myMain || (is2v2 && me.battleReady) || view.status !== 'running';
 
   const battleBtnText = (() => {
-    if (view.status === 'finished') return '🏁 Окончено';
-    if (view.status === 'mulligan') return '🎴 Муллиган';
-    if (view.phase === 'combat') return '⚔️ Фаза боя';
+    if (view.status === 'finished') return 'Окончено';
+    if (view.status === 'mulligan') return 'Муллиган';
+    if (view.phase === 'combat') return 'Фаза боя';
     if (!myTurn) {
       const activeNick = view.activePlayers.map((id) => view.players[id]?.nickname ?? id).join(', ');
-      return activeNick ? `⏳ Ход: ${activeNick}` : 'Ожидание';
+      return activeNick ? `Ход: ${activeNick}` : 'Ожидание';
     }
     if (is2v2) {
-      return me.battleReady ? '✓ Готов' : 'В бой (готов)';
+      return me.battleReady ? 'Готов' : 'В бой (готов)';
     }
     return 'В бой';
   })();
 
   const phaseLabel = phaseRu(view.phase);
   const actionsSpent = myMain && me.actions === 0 && (!is2v2 || !me.battleReady);
+  const myHero = catalog.getHero(me.heroId);
+  const heroActive = myHero?.ability?.kind === 'active' ? myHero.ability : null;
+  const heroCost = heroActive?.cost ?? 0;
+  const canHeroAbility = Boolean(heroActive && myMain && me.actions >= heroCost);
+  const frozenZones = me.lands
+    .map((l, idx) => (l.frozen ? idx : -1))
+    .filter((idx) => idx >= 0);
 
   return (
     <>
@@ -223,7 +273,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
           onTouchEnd={() => setUi({ combatForecastHover: false })}
           aria-label={battleBtnText}
         >
-          <span className="btn-icon">⚔️</span>
+          <span className="btn-icon"><IconSword size={16} /></span>
           <span className="btn-text">{battleBtnText}</span>
         </button>
 
@@ -232,7 +282,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
           onClick={() => setMobileDrawerOpen(true)}
           aria-label="Открыть панель действий"
         >
-          <span className="btn-icon">⚡</span>
+          <span className="btn-icon"><IconBolt size={15} /></span>
           <span className="btn-label">Панель</span>
           {unreadCount > 0 && <span className="mobile-badge">{unreadCount}</span>}
         </button>
@@ -259,10 +309,10 @@ export function HudSidebar({ code }: HudSidebarProps) {
           <button
             className="hud-sidebar-floating-tab"
             onClick={toggleDesktopCollapse}
-            title="Развернуть панель действий (◀)"
+            title="Развернуть панель действий"
             aria-label="Развернуть панель действий"
           >
-            ◀
+            <IconChevronLeft size={16} />
           </button>
         )}
 
@@ -273,19 +323,30 @@ export function HudSidebar({ code }: HudSidebarProps) {
               <button
                 className="hud-sidebar-toggle-btn is-expand-btn"
                 onClick={toggleDesktopCollapse}
-                title="Развернуть панель (◀)"
+                title="Развернуть панель"
                 aria-label="Развернуть панель"
               >
-                ◀
+                <IconChevronLeft size={16} />
               </button>
             </div>
           ) : (
             <>
               <div className="hud-sidebar-header-top">
                 <span className="hud-room-code" title={`Комната ${code}`}>
-                  🏠 {code}
+                  <IconHome size={14} /> {code}
                 </span>
                 <div className="hud-header-actions">
+                  <button
+                    className="hud-quality-toggle mini"
+                    onClick={() => {
+                      soundEngine.playModalOpen();
+                      setHelpModalOpen(true);
+                    }}
+                    title="Справка по управлению и правилам"
+                    aria-label="Справка"
+                  >
+                    ?
+                  </button>
                   <button
                     className="hud-quality-toggle mini"
                     onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
@@ -297,17 +358,17 @@ export function HudSidebar({ code }: HudSidebarProps) {
                   <button
                     className="hud-sidebar-toggle-btn"
                     onClick={toggleDesktopCollapse}
-                    title="Свернуть панель (▶)"
+                    title="Свернуть панель"
                     aria-label="Свернуть панель"
                   >
-                    ▶
+                    <IconChevronRight size={16} />
                   </button>
                   <button
                     className="hud-sidebar-mobile-close"
                     onClick={() => setMobileDrawerOpen(false)}
                     aria-label="Закрыть панель"
                   >
-                    ✕
+                    <IconClose size={15} />
                   </button>
                 </div>
               </div>
@@ -325,11 +386,19 @@ export function HudSidebar({ code }: HudSidebarProps) {
         </div>
 
         <div className="hud-sidebar-scroll">
+          {timer?.paused && (
+            <div className="hud-sidebar-section">
+              <div className="cw-paper-box" style={{ borderColor: '#f59e0b', padding: '8px 10px', fontSize: 13 }}>
+                <b>Игра на паузе</b> (игрок отключился)
+              </div>
+            </div>
+          )}
+
           {/* Section: Mulligan Decision in Right Sidebar */}
           {view.status === 'mulligan' && (
             <div className="hud-sidebar-section mulligan-section">
               <div className="section-label">
-                <span>🎴 Стартовая рука</span>
+                <span><IconCards size={14} /> Стартовая рука</span>
               </div>
               <div className="hud-mulligan-card cw-paper-box">
                 <p className="hud-mulligan-hint">
@@ -347,7 +416,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     }}
                     title="Оставить текущие 5 карт в руке"
                   >
-                    <span className="btn-icon">✓</span>
+                    <span className="btn-icon"><IconCheck size={14} /></span>
                     <span className="btn-label">Оставить</span>
                   </button>
                   <button
@@ -359,7 +428,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     }}
                     title="Сбросить карты, перемешать колоду и взять 5 новых (один раз за матч)"
                   >
-                    <span className="btn-icon">🔄</span>
+                    <span className="btn-icon"><IconRefresh size={15} /></span>
                     <span className="btn-label">Перемешать</span>
                   </button>
                 </div>
@@ -381,7 +450,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
               </div>
               <div className="hud-status-metrics">
                 <div className="metric-pill metric-lives" title="Жизни">
-                  <span className="metric-icon">❤</span>
+                  <span className="metric-icon"><IconHeart size={14} /></span>
                   <span className="metric-val">{me.lives}</span>
                   {me.maxLives !== CONFIG.startingLives && (
                     <span className="metric-sub">/{me.maxLives}</span>
@@ -395,7 +464,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                         className={`cw-coin-token mini ${i < me.actions ? 'coin-active' : 'coin-spent'}`}
                       >
                         <span className="coin-rim">
-                          <span className="coin-core">⚡</span>
+                          <span className="coin-core"><IconBolt size={10} /></span>
                         </span>
                       </span>
                     ))}
@@ -403,14 +472,14 @@ export function HudSidebar({ code }: HudSidebarProps) {
                   <span className="metric-val">{me.actions}</span>
                 </div>
                 <div className="metric-pill metric-hand" title="Карт в руке">
-                  <span className="metric-icon">🎴</span>
+                  <span className="metric-icon"><IconCards size={14} /></span>
                   <span className="metric-val">{me.handCount}</span>
                 </div>
               </div>
               {myTeam && (
                 <div className="hud-team-status">
                   <span className="hint">Команда {myTeam.id === 'team-a' ? 'A' : 'B'}:</span>
-                  <span className="team-lives">❤ {myTeam.lives}/{myTeam.maxLives}</span>
+                  <span className="team-lives"><IconHeart size={12} /> {myTeam.lives}/{myTeam.maxLives}</span>
                 </div>
               )}
             </div>
@@ -419,7 +488,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
           {/* Section 1: Players Roster with Camera Click */}
           <div className="hud-sidebar-section players-section">
             <div className="section-label">
-              <span>👥 Игроки ({view.order.length})</span>
+              <span><IconUsers size={14} /> Игроки ({view.order.length})</span>
             </div>
             <div className="hud-players-list" role="list">
               {view.order.map((pid) => {
@@ -444,7 +513,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                   >
                     <div className="player-row-left">
                       <span className="player-cam-pin" aria-hidden="true">
-                        {isFocused ? '🎯' : '👁️'}
+                        <IconTarget size={14} />
                       </span>
                       <div className="player-name-block">
                         <span className="player-nickname">
@@ -454,9 +523,13 @@ export function HudSidebar({ code }: HudSidebarProps) {
                       </div>
                     </div>
                     <div className="player-row-right">
-                      <span className="player-hp">❤ {p.lives}</span>
+                      <span className="player-hp"><IconHeart size={12} /> {p.lives}</span>
                       {p.eliminated ? (
-                        <span className="badge badge-dead">💀</span>
+                        <span className="badge badge-dead" title={p.surrendered ? 'Сдался' : 'Выбыл'}>
+                          <IconSkull size={12} />
+                        </span>
+                      ) : !p.connected ? (
+                        <span className="badge badge-offline" title="Отключён">офлайн</span>
                       ) : isActive ? (
                         playerTimer ? (
                           <TimerBadge remainingMs={playerTimer.remainingMs} isPulsing={isHurryPulsing} />
@@ -464,7 +537,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                           <span className="badge badge-turn">ходит</span>
                         )
                       ) : p.battleReady ? (
-                        <span className="badge badge-ready">✓</span>
+                        <span className="badge badge-ready"><IconCheck size={12} /></span>
                       ) : null}
                     </div>
                   </button>
@@ -490,7 +563,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
               onTouchEnd={() => setUi({ combatForecastHover: false })}
               aria-label={battleBtnText}
             >
-              <span className="battle-icon">⚔️</span>
+              <span className="battle-icon"><IconSword size={18} /></span>
               <span className="battle-label">{battleBtnText}</span>
             </button>
 
@@ -505,11 +578,18 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 </div>
                 <div className="team-readiness-chips">
                   <span className={`team-chip ${me.battleReady ? 'ready' : 'waiting'}`}>
-                    Вы: {me.battleReady ? '✓ готов' : 'ждём...'}
+                    Вы: {me.battleReady ? 'готов' : 'ждём...'}
                   </span>
                   {teammate && (
                     <span className={`team-chip ${teammate.battleReady ? 'ready' : 'waiting'}`}>
-                      {teammate.nickname}: {teammate.battleReady ? '✓ готов' : 'ждём...'}
+                      {teammate.nickname}:{' '}
+                      {teammate.surrendered
+                        ? 'сдался'
+                        : teammate.eliminated
+                          ? 'выбыл'
+                          : teammate.battleReady
+                            ? 'готов'
+                            : 'ждём...'}
                     </span>
                   )}
                 </div>
@@ -519,6 +599,41 @@ export function HudSidebar({ code }: HudSidebarProps) {
 
           {/* Section 3: Turn Actions */}
           <div className="hud-sidebar-section actions-section">
+            {heroActive && (
+              <button
+                className="hud-sidebar-action-btn cw-btn-3d btn-green btn-block"
+                disabled={!canHeroAbility}
+                onClick={() => {
+                  soundEngine.playButtonClick();
+                  const state = startForActive(view, 'hero_ability', null, me.heroId);
+                  if (state) {
+                    setUi({ targeting: state });
+                  } else {
+                    sendCommand({ type: 'hero_ability', player: view.me });
+                  }
+                }}
+                title={heroActive.text || 'Способность героя'}
+              >
+                <span className="btn-icon"><IconCrown size={15} /></span>
+                <span className="btn-label">Способность героя</span>
+                {heroCost > 0 && <span className="btn-badge">−{heroCost} д.</span>}
+              </button>
+            )}
+
+            {myMain && frozenZones.length > 0 && view.myHand.length > 0 && (
+              <button
+                className="hud-sidebar-action-btn cw-btn-3d btn-paper btn-block"
+                onClick={() => {
+                  soundEngine.playModalOpen();
+                  setUnfreezeModalOpen(true);
+                }}
+                title="Сбросить карту с руки, чтобы разморозить свою землю"
+              >
+                <span className="btn-icon"><IconSnowflake size={15} /></span>
+                <span className="btn-label">Разморозить ({frozenZones.length})</span>
+              </button>
+            )}
+
             <button
               className="hud-sidebar-action-btn draw-btn cw-btn-3d btn-blue btn-block"
               disabled={!myMain || me.actions < CONFIG.extraDrawCost}
@@ -534,7 +649,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                   : `Взять карту за ${CONFIG.extraDrawCost} действие`
               }
             >
-              <span className="btn-icon">🎴</span>
+              <span className="btn-icon"><IconCards size={15} /></span>
               <span className="btn-label">Добор</span>
               <span className="btn-badge">−{CONFIG.extraDrawCost} д.</span>
             </button>
@@ -556,7 +671,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     }}
                     title={`Поторопить игрока ${opp?.nickname ?? pid}`}
                   >
-                    <span className="btn-icon">⚡</span>
+                    <span className="btn-icon"><IconBolt size={15} /></span>
                     <span className="btn-label">Поторопить</span>
                     <span className="btn-sub">{opp?.nickname ?? pid}</span>
                   </button>
@@ -572,7 +687,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
               title="Журнал боя и история ходов"
               aria-expanded={journalOpen}
             >
-              <span className="btn-icon">📜</span>
+              <span className="btn-icon"><IconScroll size={15} /></span>
               <span className="btn-label">История</span>
               {unreadCount > 0 && <span className="btn-counter-badge">{unreadCount}</span>}
               <span className="btn-dropdown-arrow">{journalOpen ? '▲' : '▼'}</span>
@@ -589,7 +704,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     onClick={downloadJournal(view.journal, code)}
                     title="Скачать историю в текстовом файле (.txt)"
                   >
-                    ⬇ .txt
+                    <IconDownload size={13} /> .txt
                   </button>
                 </div>
                 <div className="journal-panel-scroll">
@@ -617,7 +732,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 title="Эмоции и реплики героя"
                 aria-expanded={emotesOpen}
               >
-                <span className="btn-icon">💬</span>
+                <span className="btn-icon"><IconChat size={15} /></span>
                 <span className="btn-label">Эмоции</span>
                 <span className="btn-dropdown-arrow">{emotesOpen ? '▲' : '▼'}</span>
               </button>
@@ -635,7 +750,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 }}
                 title="Сдаться в текущей партии"
               >
-                <span className="btn-icon">🏳</span>
+                <span className="btn-icon"><IconFlag size={14} /></span>
                 <span className="btn-label">Сдаться</span>
               </button>
             </div>
@@ -657,7 +772,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 onClick={() => setEmotesOpen(false)}
                 aria-label="Закрыть"
               >
-                ✕
+                <IconClose size={14} />
               </button>
             </div>
             <div className="emotes-grid">
@@ -670,7 +785,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                   } btn-sm`}
                   onClick={() => handleEmoteSelect(item)}
                 >
-                  <span className="emote-emoji">{item.emoji}</span>
+                  <span className="emote-emoji">{renderEmoteIcon(item.id)}</span>
                   <span className="emote-label">{item.label}</span>
                 </button>
               ))}
@@ -693,7 +808,153 @@ export function HudSidebar({ code }: HudSidebarProps) {
           }}
         />
       )}
+
+      {helpModalOpen && (
+        <HelpDialog
+          onClose={() => {
+            soundEngine.playModalClose();
+            setHelpModalOpen(false);
+          }}
+        />
+      )}
+
+      {unfreezeModalOpen && frozenZones.length > 0 && (
+        <DirectUnfreezeDialog
+          frozenZones={frozenZones}
+          hand={view.myHand}
+          playerId={view.me}
+          onClose={() => {
+            soundEngine.playModalClose();
+            setUnfreezeModalOpen(false);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function HelpDialog({ onClose }: { onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialogRef}
+      className="cw-dialog cw-felt-box"
+      aria-labelledby="help-title"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      {...({ closedby: 'any' } as Record<string, string>)}
+    >
+      <div className="cw-dialog__head">
+        <h2 id="help-title" className="cw-ink-title">
+          Управление и правила
+        </h2>
+        <button
+          type="button"
+          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
+          onClick={onClose}
+          aria-label="Закрыть"
+        >
+          <IconClose size={14} />
+        </button>
+      </div>
+      <div className="cw-paper-box" style={{ padding: 12, fontSize: 13, lineHeight: 1.5 }}>
+        <p><b>Розыгрыш карты:</b> перетащите карту из руки на подходящую землю (или кликните карту и затем землю).</p>
+        <p><b>Флюп (приём):</b> зажмите существо или строение на столе ~0.65 сек.</p>
+        <p><b>Просмотр карты / героя:</b> короткий клик или правая кнопка мыши (на телефоне — удержание).</p>
+        <p><b>Сброс карты:</b> перетащите карту на стопку сброса (или в правый нижний угол на телефоне).</p>
+        <p><b>Камера:</b> свайп, WASD или клик по игроку в списке. <b>H</b> — скрыть/показать руку.</p>
+      </div>
+    </dialog>
+  );
+}
+
+function DirectUnfreezeDialog({
+  frozenZones,
+  hand,
+  playerId,
+  onClose,
+}: {
+  frozenZones: number[];
+  hand: Array<{ instanceId: string; cardId: string }>;
+  playerId: string;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [selectedZone, setSelectedZone] = useState(frozenZones[0]!);
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialogRef}
+      className="cw-dialog cw-felt-box unfreeze-dialog"
+      aria-labelledby="direct-unfreeze-title"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      {...({ closedby: 'any' } as Record<string, string>)}
+    >
+      <div className="cw-dialog__head">
+        <h2 id="direct-unfreeze-title" className="cw-ink-title">
+          <IconSnowflake size={18} /> Разморозить землю
+        </h2>
+        <button
+          type="button"
+          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
+          onClick={onClose}
+          aria-label="Закрыть"
+        >
+          <IconClose size={14} />
+        </button>
+      </div>
+      {frozenZones.length > 1 && (
+        <div className="row" style={{ gap: 6, marginBottom: 10 }}>
+          {frozenZones.map((z) => (
+            <button
+              key={z}
+              type="button"
+              className={`cw-btn-3d btn-sm ${selectedZone === z ? 'btn-blue' : 'btn-paper'}`}
+              onClick={() => setSelectedZone(z)}
+            >
+              Зона {z + 1}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="hint">Выберите карту из руки для сброса, чтобы разморозить зону {selectedZone + 1}:</p>
+      <div className="unfreeze-card-list">
+        {hand.map((card) => {
+          const meta = catalog.getCard(card.cardId);
+          return (
+            <button
+              key={card.instanceId}
+              className="unfreeze-card-btn cw-btn-3d btn-paper btn-sm btn-block"
+              onClick={() => {
+                soundEngine.playCardDiscard();
+                sendCommand({
+                  type: 'discard_from_hand',
+                  player: playerId,
+                  instanceId: card.instanceId,
+                  unfreezeZone: selectedZone,
+                });
+                onClose();
+              }}
+            >
+              <div className="unfreeze-card-title">{meta?.name ?? card.cardId}</div>
+              <div className="unfreeze-card-meta">Стоимость: {meta?.cost ?? 0}</div>
+            </button>
+          );
+        })}
+      </div>
+    </dialog>
   );
 }
 
@@ -745,7 +1006,7 @@ function SurrenderDialog({
     >
       <div className="cw-dialog__head">
         <h2 id="surrender-title" className="cw-ink-title">
-          🏳 Сдаться в партии?
+          <IconFlag size={18} /> Сдаться в партии?
         </h2>
         <button
           type="button"
@@ -753,11 +1014,11 @@ function SurrenderDialog({
           onClick={onClose}
           aria-label="Закрыть"
         >
-          ✕
+          <IconClose size={14} />
         </button>
       </div>
       <p className="hint">
-        Вы уверены, что хотите признать поражение? Это действие необратимо — вашему герою будет
+        Вы уверены, что хотите признать поражение? Это действие необратимо: вашему герою будет
         засчитано поражение.
       </p>
       <div className="surrender-modal-actions">

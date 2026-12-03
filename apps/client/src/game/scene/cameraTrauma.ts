@@ -17,8 +17,16 @@ const MAX_OFFSET_Z = 12;
 const MAX_ROLL = 0.035; // radians
 const DECAY_PER_SECOND = 1.9;
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
 export function addCameraTrauma(amount: number): void {
-  if (!soundEngine.isShakeEnabled()) return;
+  if (!soundEngine.isShakeEnabled() || prefersReducedMotion()) return;
   trauma = Math.min(1.0, trauma + Math.max(0, amount));
 }
 
@@ -41,7 +49,7 @@ export interface CameraShakeOffset {
  * Updates trauma decay and calculates current pseudo-random shake displacement.
  */
 export function stepCameraTrauma(deltaSec: number, timeSec: number): CameraShakeOffset {
-  if (trauma <= 0.001 || !soundEngine.isShakeEnabled()) {
+  if (trauma <= 0.001 || !soundEngine.isShakeEnabled() || prefersReducedMotion()) {
     trauma = 0.0;
     return { x: 0, y: 0, z: 0, roll: 0 };
   }

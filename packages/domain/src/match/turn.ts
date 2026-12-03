@@ -41,12 +41,17 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
 
   // Burn tokens ticking: each creature of the active player takes 1 damage per burnToken on it,
   // and if player has burnTokens, player takes 1 damage per burnToken.
-  for (const zone of p.zones) {
-    if (zone.creature) {
-      const cInst = draft.instances[zone.creature];
-      const burns = cInst?.burnTokens ?? 0;
-      if (burns > 0) {
-        dealToCreature(draft, ctx, zone.creature, burns, null);
+  // Гольб (golb-09f4a95): burn tokens do not damage your creatures at start of turn.
+  const heroObj = ctx.catalog.getHero(p.heroId);
+  const skipCreatureBurn = heroObj?.ability?.mechanic === 'golb_burn_immunity_and_coin';
+  if (!skipCreatureBurn) {
+    for (const zone of p.zones) {
+      if (zone.creature) {
+        const cInst = draft.instances[zone.creature];
+        const burns = cInst?.burnTokens ?? 0;
+        if (burns > 0) {
+          dealToCreature(draft, ctx, zone.creature, burns, null);
+        }
       }
     }
   }
@@ -55,6 +60,20 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
   }
   afterEffects(draft, ctx);
   if (draft.status === 'finished') return;
+
+  // Терпеливая Святая Пим: win if heroIceTokens > any opponent's lives at start of turn.
+  if (heroObj?.ability?.mechanic === 'patient_saint_pimm_ice_win' && (p.heroIceTokens ?? 0) > 0) {
+    const minOppLives = Math.min(
+      ...draft.order.filter((id) => id !== pid && !draft.players[id]!.eliminated).map((id) => draft.players[id]!.lives),
+    );
+    if ((p.heroIceTokens ?? 0) > minOppLives) {
+      draft.status = 'finished';
+      draft.winners = [pid];
+      draft.finishReason = 'elimination';
+      emit(ctx, { type: 'match_finished', winners: [pid], reason: 'elimination' });
+      return;
+    }
+  }
 
   // Temporary land type changes (Башня свободы) expire at the owner's turn start.
   p.lands.forEach((land, zone) => {
@@ -118,6 +137,10 @@ export function startTurn(draft: Draft<MatchState>, ctx: Ctx): void {
 
 /** Burn leftovers, drop spell visuals and this-turn buffs, pass to the next team/player. */
 export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
+  for (const pid of draft.activePlayers) {
+    enqueueTrigger(draft, ctx, 'end_of_turn', { player: pid });
+  }
+  drainTriggers(draft, ctx);
   draft.castSpells = [];
   // 'next_turn' бафы живут до конца СЛЕДУЮЩЕГО хода (docs §H12); обычные
   // this_turn-бафы (без untilTurn) сгорают здесь же, как и раньше.

@@ -123,6 +123,10 @@ export interface PlayerState {
   companion: string | null;
   actions: number;
   burnTokens?: number;
+  heroCounters?: number;
+  heroIceTokens?: number;
+  heroOncePerGameUsed?: boolean;
+  researchNotes?: string[];
   mulligansUsed: number;
   surrendered: boolean;
   eliminated: boolean;

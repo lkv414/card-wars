@@ -1,11 +1,11 @@
 ---
 name: r3f-best-practices
-description: Best practices for React Three Fiber (R3F), Three.js, and @react-three/drei in Card Wars v3. Use when writing, reviewing, or optimizing 3D components, scenes, animations, camera controls, materials, or raycasting. Prevents frame drops, memory leaks, invalid frameloops, and re-render traps.
+description: Best practices for React Three Fiber (R3F) and Three.js in Card Wars v3. Use when writing, reviewing, or optimizing 3D components, scenes, animations, camera controls, materials, or raycasting. Prevents frame drops, memory leaks, invalid frameloops, and re-render traps.
 ---
 
 # R3F Best Practices — Card Wars v3
 
-Руководство по разработке 3D-сцены карточного стола на **React Three Fiber (R3F)**, **Three.js** и **@react-three/drei** в соответствии со спецификацией [docs/UI-3D.md](../../docs/UI-3D.md).
+Руководство по разработке 3D-сцены карточного стола на **React Three Fiber (R3F)** и **Three.js** (без `@react-three/drei`) в соответствии со спецификацией [docs/UI-3D.md](../../docs/UI-3D.md).
 
 ---
 

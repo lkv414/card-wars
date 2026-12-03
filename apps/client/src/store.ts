@@ -27,7 +27,13 @@ export interface ZoomedCardInfo {
   instanceId?: string;
   damage?: number;
   shield?: number;
+  bonusAttack?: number;
+  bonusDefense?: number;
+  effAttack?: number;
+  effDefense?: number;
+  burnTokens?: number;
   flipped?: boolean;
+  isHero?: boolean;
 }
 
 export interface TomatoFlight {
@@ -65,6 +71,7 @@ export interface UiState {
   targeting: TargetingState | null;
   journalOpen: boolean;
   zoomedCard: ZoomedCardInfo | null;
+  discardModalPlayer: string | null;
   combatForecastHover: boolean;
   hoveredCreatureInstanceId: string | null;
   unfreezePrompt: { instanceId: string; zone: number } | null;
@@ -89,6 +96,7 @@ interface GameStore {
   lobbyCommand: (command: LobbyCommand) => void;
   hurry: (target: string) => void;
   sendTomato: (target: string) => void;
+  sendEmote: (kind: 'phrase' | 'dice', text?: string) => void;
 }
 
 function safeGetItem(key: string): string | null {
@@ -130,6 +138,7 @@ export const useGame = create<GameStore>(() => ({
     targeting: null,
     journalOpen: false,
     zoomedCard: null,
+    discardModalPlayer: null,
     combatForecastHover: false,
     hoveredCreatureInstanceId: null,
     unfreezePrompt: null,
@@ -146,10 +155,11 @@ export const useGame = create<GameStore>(() => ({
     const view = useGame.getState().view;
     if (view) triggerTomato(view.me, target);
   },
+  sendEmote: () => {},
 }));
 
 export function setConnectionSink(
-  sink: Partial<Pick<GameStore, 'sendCommand' | 'lobbyCommand' | 'hurry' | 'sendTomato'>>,
+  sink: Partial<Pick<GameStore, 'sendCommand' | 'lobbyCommand' | 'hurry' | 'sendTomato' | 'sendEmote'>>,
 ): void {
   useGame.setState(sink);
 }
@@ -209,6 +219,10 @@ export function addTomatoSplat(): void {
 
 export function sendTomato(target: string): void {
   useGame.getState().sendTomato(target);
+}
+
+export function sendEmote(kind: 'phrase' | 'dice', text?: string): void {
+  useGame.getState().sendEmote(kind, text);
 }
 
 export function patchConnection(part: Partial<GameStore>): void {

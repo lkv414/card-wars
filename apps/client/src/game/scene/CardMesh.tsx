@@ -47,7 +47,7 @@ export function CardMesh({
     () => [
       sharedEdgeMat, // +x
       sharedEdgeMat, // -x
-      faceMaterial, // +y (face: Lambert for standard cards, ShaderMaterial foil for rainbow cards)
+      faceMaterial, // +y
       new THREE.MeshLambertMaterial({ map: back }), // -y (back)
       sharedEdgeMat, // +z
       sharedEdgeMat, // -z
@@ -78,7 +78,12 @@ export function CardMesh({
   const hasAbility = ability !== null;
   const abilityCost = activeMeta?.cost ?? 0;
   const firstRoundForbidden =
-    view.round === 1 && (view.mode === 'teams' || view.activePlayer === view.order[0]);
+    view.round === 1 &&
+    (view.mode === 'teams'
+      ? view.teamVariant === 'neighbors'
+        ? view.order.indexOf(view.me) < 3
+        : true
+      : view.me === view.order[0]);
 
   const canDrag = isMe && myMain; // drag from field: discard by dragging to the discard pile
   const canHold = canDrag && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
@@ -96,6 +101,7 @@ export function CardMesh({
 
   const longPressTimer = useRef<number | null>(null);
   const justTriggeredFloopRef = useRef(false);
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const clearLongPress = () => {
     if (longPressTimer.current !== null) {
@@ -120,7 +126,7 @@ export function CardMesh({
     setUi({ holdingFloop: null });
     if (canHold) {
       justTriggeredFloopRef.current = true;
-      if (ability && (ability.targets?.length ?? 0) > 0) {
+      if (ability) {
         const state = startForActive(view, 'floop', card.instanceId, card.cardId);
         if (state) {
           setUi({ targeting: state });
@@ -218,15 +224,6 @@ export function CardMesh({
       group.current.rotation.x = tiltX;
       group.current.rotation.z = tiltZ;
 
-      if (faceMaterial instanceof THREE.ShaderMaterial) {
-        if (faceMaterial.uniforms.uTime) {
-          faceMaterial.uniforms.uTime.value = now * 0.001;
-        }
-        if (faceMaterial.uniforms.uTilt) {
-          faceMaterial.uniforms.uTilt.value.set(tiltX, group.current.rotation.y);
-        }
-      }
-
       if (Math.abs(diffRot) > 0.004) {
         group.current.rotation.y += diffRot * (1 - Math.exp(-15 * delta));
         invalidate();
@@ -287,33 +284,65 @@ export function CardMesh({
     }
   });
 
-  // Target selection mode: clicking a valid creature passes it to targeting.
+  // Target selection mode: clicking a valid creature, building, or visible card passes it to targeting.
   const targeting = useGame((st) => st.ui.targeting);
   const currentAsk = targeting ? targeting.asks[targeting.askIndex] : undefined;
   const isTarget =
-    targeting && currentAsk && currentAsk.kind.includes('creature')
+    targeting &&
+    currentAsk &&
+    (currentAsk.kind.includes('creature') ||
+      currentAsk.kind.includes('building') ||
+      currentAsk.kind === 'visible_card')
       ? validTargets(view, currentAsk, targeting.sourceInstanceId, targeting.collected).some(
-          (c) => c.kind === 'creature' && c.instanceId === card.instanceId,
+          (c) => (c.kind === 'creature' || c.kind === 'card') && c.instanceId === card.instanceId,
         )
       : false;
+
+  const openZoom = () => {
+    setUi({
+      zoomedCard: {
+        cardId: card.cardId,
+        instanceId: card.instanceId,
+        damage: card.damage,
+        shield: card.shield,
+        bonusAttack: card.bonusAttack,
+        bonusDefense: card.bonusDefense,
+        effAttack: card.effAttack,
+        effDefense: card.effDefense,
+        burnTokens: card.burnTokens,
+        flipped: card.flipped,
+      },
+    });
+  };
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     if (justTriggeredFloopRef.current) {
       justTriggeredFloopRef.current = false;
+      tapStartRef.current = null;
       event.stopPropagation();
       return;
     }
     if (event.nativeEvent.button !== 0) return;
-    if (!targeting || !isTarget) return;
-    event.stopPropagation();
-    const ui = useGame.getState().ui;
-    const result = pick(view, ui.targeting!, { kind: 'creature', instanceId: card.instanceId });
-    if (!result.accepted) return;
-    if (result.command) {
-      sendCommand(result.command);
-      setUi({ targeting: result.nextState ?? null });
-    } else if (result.nextState) {
-      setUi({ targeting: result.nextState });
+    if (targeting && isTarget) {
+      tapStartRef.current = null;
+      event.stopPropagation();
+      const ui = useGame.getState().ui;
+      const pickKind = currentAsk?.kind === 'visible_card' ? 'card' : 'creature';
+      const result = pick(view, ui.targeting!, { kind: pickKind, instanceId: card.instanceId });
+      if (!result.accepted) return;
+      if (result.command) {
+        sendCommand(result.command);
+        setUi({ targeting: result.nextState ?? null });
+      } else if (result.nextState) {
+        setUi({ targeting: result.nextState });
+      }
+      return;
+    }
+    const start = tapStartRef.current;
+    tapStartRef.current = null;
+    if (!targeting && start && Math.hypot(event.nativeEvent.clientX - start.x, event.nativeEvent.clientY - start.y) <= 10) {
+      event.stopPropagation();
+      openZoom();
     }
   };
 
@@ -321,18 +350,11 @@ export function CardMesh({
     if (event.nativeEvent.button !== 0) return;
     markCardPointerDown();
     clearLongPress();
+    tapStartRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY };
     if (!canDrag) {
       longPressTimer.current = window.setTimeout(() => {
         triggerHapticVibration(30);
-        setUi({
-          zoomedCard: {
-            cardId: card.cardId,
-            instanceId: card.instanceId,
-            damage: card.damage,
-            shield: card.shield,
-            flipped: card.flipped,
-          },
-        });
+        openZoom();
         longPressTimer.current = null;
       }, 450);
       return;
@@ -401,15 +423,7 @@ export function CardMesh({
         onContextMenu={(e) => {
           e.stopPropagation();
           e.nativeEvent.preventDefault();
-          setUi({
-            zoomedCard: {
-              cardId: card.cardId,
-              instanceId: card.instanceId,
-              damage: card.damage,
-              shield: card.shield,
-              flipped: card.flipped,
-            },
-          });
+          openZoom();
         }}
       >
         <mesh material={materials}>
@@ -447,6 +461,14 @@ export function CardMesh({
       )}
       {card.damage > 0 && <DamagePile instanceId={card.instanceId} damage={card.damage} slotZ={slotZ} />}
       {card.shield > 0 && <ShieldBadge shield={card.shield} />}
+      {slot === 'creature' &&
+        (card.bonusAttack !== 0 || card.bonusDefense !== 0 || card.burnTokens > 0 || card.damage > 0) && (
+          <LiveStatsStrip
+            attack={card.effAttack}
+            defense={Math.max(0, card.effDefense - card.damage)}
+            burnTokens={card.burnTokens}
+          />
+        )}
     </group>
   );
 }
@@ -472,12 +494,83 @@ export function FrostToken() {
   );
 }
 
+const shieldBadgeCache = new Map<number, THREE.CanvasTexture>();
+function shieldBadgeTexture(shield: number): THREE.CanvasTexture {
+  const existing = shieldBadgeCache.get(shield);
+  if (existing) return existing;
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#0ea5e9';
+  ctx.beginPath();
+  ctx.arc(48, 48, 42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 42px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(shield), 48, 50);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  shieldBadgeCache.set(shield, tex);
+  return tex;
+}
+
 function ShieldBadge({ shield }: { shield: number }) {
-  void shield;
+  const tex = useMemo(() => shieldBadgeTexture(shield), [shield]);
   return (
-    <mesh position={[-CARD_W / 2 + 8, 6, -CARD_H / 2 + 12]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-      <circleGeometry args={[11, 20]} />
-      <meshBasicMaterial color="#7fd1ff" transparent opacity={0.9} />
+    <mesh position={[-CARD_W / 2 + 10, 7, -CARD_H / 2 + 14]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+      <circleGeometry args={[12, 20]} />
+      <meshBasicMaterial map={tex} transparent />
+    </mesh>
+  );
+}
+
+const liveStatsCache = new Map<string, THREE.CanvasTexture>();
+function liveStatsTexture(attack: number, defense: number, burnTokens: number): THREE.CanvasTexture {
+  const key = `${attack}/${defense}/${burnTokens}`;
+  const existing = liveStatsCache.get(key);
+  if (existing) return existing;
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 56;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.beginPath();
+  ctx.roundRect(4, 4, 184, 48, 12);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.25)';
+  ctx.stroke();
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f87171';
+  ctx.fillText(`⚔${attack}`, 16, 29);
+  ctx.fillStyle = '#60a5fa';
+  ctx.fillText(`♥${defense}`, 86, 29);
+  if (burnTokens > 0) {
+    ctx.fillStyle = '#fb923c';
+    ctx.fillText(`🔥${burnTokens}`, 144, 29);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  liveStatsCache.set(key, tex);
+  return tex;
+}
+
+function LiveStatsStrip({ attack, defense, burnTokens }: { attack: number; defense: number; burnTokens: number }) {
+  const tex = useMemo(() => liveStatsTexture(attack, defense, burnTokens), [attack, defense, burnTokens]);
+  return (
+    <mesh position={[0, 7.2, CARD_H / 2 - 11]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+      <planeGeometry args={[52, 15]} />
+      <meshBasicMaterial map={tex} transparent />
     </mesh>
   );
 }

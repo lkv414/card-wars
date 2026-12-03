@@ -27,6 +27,7 @@ export const CardViewSchema = z.object({
   shield: z.number(),
   bonusAttack: z.number(),
   bonusDefense: z.number(),
+  burnTokens: z.number().default(0),
   flipped: z.boolean(),
   effAttack: z.number(),
   effDefense: z.number(),
@@ -69,6 +70,7 @@ export const PlayerPublicViewSchema = z.object({
   lives: z.number(),
   maxLives: z.number(),
   actions: z.number(),
+  burnTokens: z.number().default(0),
   connected: z.boolean(),
   lands: z.array(LandViewSchema),
   zones: z.array(ZoneViewSchema),
@@ -183,7 +185,7 @@ export const CommandSchema = z.discriminatedUnion('type', [
     answer: ChoiceAnswerSchema,
   }),
   /** Free-text word chosen at match start (Колдунья-охотница, docs §H7). */
-  z.object({ type: z.literal('choose_word'), player: z.string(), word: z.string().min(3).max(40) }),
+  z.object({ type: z.literal('choose_word'), player: z.string(), word: z.string().min(1).max(100) }),
   z.object({ type: z.literal('draw_extra'), player: z.string() }),
   z.object({
     type: z.literal('discard_from_hand'),
@@ -254,10 +256,12 @@ export const LobbyCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set_any_land'), anyLand: z.boolean() }),
   z.object({ type: z.literal('add_bot') }),
   z.object({ type: z.literal('remove_bot'), player: z.string() }),
+  z.object({ type: z.literal('set_bot_deck'), player: z.string(), deck: LobbyDeckSchema }),
   z.object({ type: z.literal('kick'), player: z.string() }),
   z.object({ type: z.literal('transfer_host'), player: z.string() }),
   z.object({ type: z.literal('move_player'), player: z.string(), seat: z.number() }),
   z.object({ type: z.literal('start') }),
+  z.object({ type: z.literal('rematch') }),
   z.object({ type: z.literal('leave') }),
 ]);
 
@@ -296,6 +300,11 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('command'), command: CommandSchema }),
   z.object({ t: z.literal('hurry'), player: z.string(), target: z.string() }),
   z.object({ t: z.literal('tomato'), target: z.string() }),
+  z.object({
+    t: z.literal('emote'),
+    kind: z.enum(['phrase', 'dice']),
+    text: z.string().min(1).max(80).optional(),
+  }),
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -315,11 +324,20 @@ export const ServerMessageSchema = z.discriminatedUnion('t', [
     t: z.literal('snapshot'),
     view: PlayerViewSchema,
     timer: TimerInfoSchema.nullable(),
+    journalSeq: z.number().optional(),
+    journalDelta: z.array(z.string()).optional(),
   }),
   z.object({ t: z.literal('events'), events: z.array(GameEventWireSchema) }),
   z.object({ t: z.literal('error'), message: z.string(), code: z.string().optional() }),
   z.object({ t: z.literal('timer'), timer: TimerInfoSchema }),
   z.object({ t: z.literal('tomato'), from: z.string(), target: z.string() }),
+  z.object({
+    t: z.literal('emote'),
+    from: z.string(),
+    kind: z.enum(['phrase', 'dice']),
+    text: z.string().optional(),
+    value: z.number().int().min(1).max(6).optional(),
+  }),
   z.object({
     t: z.literal('finished'),
     winners: z.array(z.string()),

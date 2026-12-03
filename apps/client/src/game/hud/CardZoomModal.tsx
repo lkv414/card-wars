@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { catalog, type CardData } from '@card-wars/content';
 import { setUi, useGame } from '../../store';
+import {
+  IconBolt,
+  IconClose,
+  IconHeart,
+  IconRefresh,
+  IconSearch,
+  IconShield,
+  IconSparkles,
+  IconSword,
+  IconTarget,
+} from '../../components/Icons';
 
 const LAND_NAMES: Record<string, string> = {
   corn: 'Кукурузные поля',
@@ -42,17 +53,30 @@ export function CardZoomModal() {
 
   if (!zoomed) return null;
 
-  const card: CardData | undefined = catalog.getCard(zoomed.cardId);
-  const cardName = card?.name ?? zoomed.cardId;
+  const hero = zoomed.isHero ? catalog.getHero(zoomed.cardId) : undefined;
+  const card: CardData | undefined = hero ? undefined : catalog.getCard(zoomed.cardId);
+  const cardName = hero?.name ?? card?.name ?? zoomed.cardId;
   const landType = card?.landType ?? 'rainbow';
-  const landLabel = card?.landType ? LAND_NAMES[card.landType] ?? card.landType : 'Нейтральная';
-  const typeLabel = card?.type ? TYPE_NAMES[card.type] ?? card.type : 'Карта';
+  const landLabel = hero
+    ? 'Герой'
+    : card?.landType
+      ? LAND_NAMES[card.landType] ?? card.landType
+      : 'Нейтральная';
+  const typeLabel = hero ? 'Герой' : card?.type ? TYPE_NAMES[card.type] ?? card.type : 'Карта';
   const hasDamage = (zoomed.damage ?? 0) > 0;
   const hasShield = (zoomed.shield ?? 0) > 0;
+  const hasBurn = (zoomed.burnTokens ?? 0) > 0;
+  const baseAtk = card?.attack ?? 0;
+  const baseDef = card?.defense ?? 0;
+  const effAtk = zoomed.effAttack ?? baseAtk;
+  const effDef = zoomed.effDefense ?? baseDef;
+  const bonusAtk = zoomed.bonusAttack ?? (effAtk - baseAtk);
+  const bonusDef = zoomed.bonusDefense ?? (effDef - baseDef);
   const currentHp =
     card?.type === 'creature' && card.defense !== undefined
-      ? Math.max(0, card.defense - (zoomed.damage ?? 0))
+      ? Math.max(0, effDef - (zoomed.damage ?? 0))
       : null;
+  const imageSrc = hero?.image ?? card?.image;
 
   const handleClose = () => {
     setUi({ zoomedCard: null });
@@ -89,7 +113,7 @@ export function CardZoomModal() {
     >
       <div className="cw-dialog__head">
         <div className="card-zoom-title-row">
-          <span aria-hidden="true">🔍</span>
+          <IconSearch size={18} />
           <h2 id="card-zoom-title" className="cw-ink-title">
             {cardName}
           </h2>
@@ -100,22 +124,22 @@ export function CardZoomModal() {
           onClick={handleClose}
           aria-label="Закрыть просмотр"
         >
-          ✕
+          <IconClose size={14} />
         </button>
       </div>
 
       <div className="card-zoom-layout">
         <div className="card-zoom-art-wrap">
-          {card?.image && !imgError ? (
+          {imageSrc && !imgError ? (
             <img
-              src={card.image}
+              src={imageSrc}
               alt={cardName}
               className="card-zoom-art"
               onError={() => setImgError(true)}
             />
           ) : (
             <div className={`card-zoom-fallback land-${landType}`}>
-              <div className="fallback-cost">⚡ {card?.cost ?? 0}</div>
+              {!hero && <div className="fallback-cost"><IconBolt size={14} /> {card?.cost ?? 0}</div>}
               <div className="fallback-name">{cardName}</div>
               <div className="fallback-type">{typeLabel}</div>
             </div>
@@ -125,36 +149,66 @@ export function CardZoomModal() {
         <div className="card-zoom-info">
           <div className="card-zoom-tags">
             <span className={`card-zoom-tag land-${landType}`}>{landLabel}</span>
-            <span className="card-zoom-tag type-tag">{typeLabel}</span>
-            <span className="card-zoom-tag cost-tag">⚡ {card?.cost ?? 0}</span>
+            {!hero && <span className="card-zoom-tag type-tag">{typeLabel}</span>}
+            {!hero && <span className="card-zoom-tag cost-tag"><IconBolt size={13} /> {card?.cost ?? 0}</span>}
           </div>
 
           {card?.type === 'creature' && (
             <div className="card-zoom-stats">
               <div className="card-zoom-stat-pill stat-atk" title="Атака">
-                <span className="stat-icon">⚔️</span>
-                <span className="stat-val">{card.attack ?? 0}</span>
+                <span className="stat-icon"><IconSword size={14} /></span>
+                <span className="stat-val">{effAtk}</span>
+                {bonusAtk !== 0 && (
+                  <span className="stat-dmg">({bonusAtk > 0 ? `+${bonusAtk}` : bonusAtk})</span>
+                )}
                 <span className="stat-lbl">АТК</span>
               </div>
               <div className="card-zoom-stat-pill stat-def" title="Защита">
-                <span className="stat-icon">🛡️</span>
-                <span className="stat-val">{card.defense ?? 0}</span>
+                <span className="stat-icon"><IconShield size={14} /></span>
+                <span className="stat-val">{effDef}</span>
+                {bonusDef !== 0 && (
+                  <span className="stat-dmg">({bonusDef > 0 ? `+${bonusDef}` : bonusDef})</span>
+                )}
                 <span className="stat-lbl">ЗАЩ</span>
               </div>
               {currentHp !== null && hasDamage && (
                 <div className="card-zoom-stat-pill stat-hp" title="Текущее здоровье">
-                  <span className="stat-icon">❤️</span>
+                  <span className="stat-icon"><IconHeart size={14} /></span>
                   <span className="stat-val">{currentHp}</span>
                   <span className="stat-dmg">(-{zoomed.damage})</span>
                 </div>
               )}
               {hasShield && (
                 <div className="card-zoom-stat-pill stat-shield" title="Щит">
-                  <span className="stat-icon">✨</span>
+                  <span className="stat-icon"><IconSparkles size={14} /></span>
                   <span className="stat-val">+{zoomed.shield}</span>
                   <span className="stat-lbl">Щит</span>
                 </div>
               )}
+              {hasBurn && (
+                <div className="card-zoom-stat-pill stat-hp" title="Жетоны огня">
+                  <span className="stat-val">🔥 {zoomed.burnTokens}</span>
+                  <span className="stat-lbl">Огонь</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {hero?.ability && (
+            <div className="card-zoom-abilities">
+              <div className="section-label">Способность героя:</div>
+              <div className={`card-zoom-ability ${hero.ability.kind}`}>
+                <span className="ability-badge">
+                  {hero.ability.kind === 'active' ? (
+                    <><IconBolt size={13} /> Актив{hero.ability.cost ? ` (${hero.ability.cost} д.)` : ''}</>
+                  ) : hero.ability.kind === 'passive' ? (
+                    <><IconSparkles size={13} /> Пассив</>
+                  ) : (
+                    <><IconTarget size={13} /> Триггер</>
+                  )}
+                </span>
+                <span className="ability-desc">{hero.ability.text || ''}</span>
+              </div>
             </div>
           )}
 
@@ -162,7 +216,7 @@ export function CardZoomModal() {
             <div className="card-zoom-status">
               <span className="status-label">На поле:</span>
               <span className={`status-pill ${zoomed.flipped ? 'is-flooped' : 'is-ready'}`}>
-                {zoomed.flipped ? '🌀 Флюпнуто' : '⚡ Готово к бою'}
+                {zoomed.flipped ? <><IconRefresh size={13} /> Флюпнуто</> : <><IconBolt size={13} /> Готово к бою</>}
               </span>
             </div>
           )}
@@ -173,11 +227,13 @@ export function CardZoomModal() {
               {card.abilities.map((ab, idx) => (
                 <div key={idx} className={`card-zoom-ability ${ab.kind}`}>
                   <span className="ability-badge">
-                    {ab.kind === 'active'
-                      ? '⚡ Флюп'
-                      : ab.kind === 'passive'
-                      ? '✨ Пассив'
-                      : '🎯 Триггер'}
+                    {ab.kind === 'active' ? (
+                      <><IconBolt size={13} /> Флюп</>
+                    ) : ab.kind === 'passive' ? (
+                      <><IconSparkles size={13} /> Пассив</>
+                    ) : (
+                      <><IconTarget size={13} /> Триггер</>
+                    )}
                   </span>
                   <span className="ability-desc">{ab.text || ''}</span>
                 </div>

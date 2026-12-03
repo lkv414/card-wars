@@ -10,7 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { CONFIG } from '@card-wars/protocol';
-import { LAND_TYPES, PLAYABLE_LAND_TYPES, cards, heroes, type CardData, type LandType } from '@card-wars/content';
+import { LAND_TYPES, PLAYABLE_LAND_TYPES, cards, catalog, heroes, type CardData, type LandType } from '@card-wars/content';
 import {
   generateRandomDeck,
   isPlayableLandType,
@@ -22,6 +22,17 @@ import {
 import { CATALOG_ZOOM_SCALE, DECK_ZOOM_SCALE, computeZoomOrigin } from './cardZoom';
 import { LAND_META, getLandArts, resolveLandImageUrl } from './landImages';
 import { soundEngine } from '../sound/SoundEngine';
+import {
+  IconCheck,
+  IconClose,
+  IconDice,
+  IconGrid,
+  IconLandscapeDot,
+  IconList,
+  IconShield,
+  IconStar,
+  IconSword,
+} from '../components/Icons';
 
 export type SortBy = 'default' | 'cost' | 'name' | 'type' | 'attack' | 'defense';
 export type CostFilter = 'all' | '0' | '1' | '2' | '3+';
@@ -35,15 +46,15 @@ const BASE_TYPES: Array<{ value: BaseCardType; label: string }> = [
   { value: 'spell', label: 'Заклинания' },
 ];
 
-const LAND_FILTER_BUTTONS: Array<{ type: LandType; label: string; icon: string }> = [
-  { type: 'corn', label: 'Кукуруза', icon: '🌽' },
-  { type: 'blue', label: 'Равнины', icon: '💧' },
-  { type: 'good', label: 'Добрые', icon: '🌸' },
-  { type: 'ice', label: 'Ледяные', icon: '❄️' },
-  { type: 'sand', label: 'Песчаные', icon: '🏜️' },
-  { type: 'swamp', label: 'Болота', icon: '🍄' },
-  { type: 'rainbow', label: 'Радуга', icon: '🌈' },
-  { type: 'lava', label: 'Лавовые', icon: '🌋' },
+const LAND_FILTER_BUTTONS: Array<{ type: LandType; label: string; color: string }> = [
+  { type: 'corn', label: 'Кукуруза', color: '#e0a938' },
+  { type: 'blue', label: 'Равнины', color: '#3b82c4' },
+  { type: 'good', label: 'Добрые', color: '#e28cb8' },
+  { type: 'ice', label: 'Ледяные', color: '#7cc6e8' },
+  { type: 'sand', label: 'Песчаные', color: '#d4b46a' },
+  { type: 'swamp', label: 'Болота', color: '#5c8c58' },
+  { type: 'rainbow', label: 'Радуга', color: '#d97b54' },
+  { type: 'lava', label: 'Лавовые', color: '#c94a38' },
 ];
 
 const LAND_ORDER: Record<LandType, number> = Object.fromEntries(
@@ -299,7 +310,7 @@ export function DeckEditor({
   }, [drawerLeftOpen, drawerRightOpen, landsMenuOpen]);
 
   const errors = validateSavedDeck(draft);
-  const hero = heroes.find((h) => h.id === draft.heroId) ?? heroes[0];
+  const hero = catalog.getHero(draft.heroId) ?? heroes[0];
 
   const filteredHeroes = useMemo(() => {
     const q = heroSearch.trim().toLowerCase();
@@ -494,48 +505,7 @@ export function DeckEditor({
     };
   }, [filtered.length, visibleCount]);
 
-  // Proactive image preloading
-  useEffect(() => {
-    const immediateBatch = filtered.slice(0, Math.min(filtered.length, 240));
-    for (const card of immediateBatch) {
-      if (card.image) {
-        const img = new Image();
-        img.src = card.image;
-      }
-    }
-
-    let cancelled = false;
-    let idx = 240;
-    const preloadChunk = () => {
-      if (cancelled || idx >= filtered.length) return;
-      const end = Math.min(filtered.length, idx + 60);
-      for (let i = idx; i < end; i++) {
-        const card = filtered[i];
-        if (card?.image) {
-          const img = new Image();
-          img.src = card.image;
-        }
-      }
-      idx = end;
-      if (idx < filtered.length) {
-        if ('requestIdleCallback' in window) {
-          window.requestIdleCallback(preloadChunk, { timeout: 150 });
-        } else {
-          setTimeout(preloadChunk, 40);
-        }
-      }
-    };
-
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(preloadChunk, { timeout: 200 });
-    } else {
-      setTimeout(preloadChunk, 80);
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [filtered]);
+  // Cleanup unused eager preloading — browser handles viewport lazy decoding via loading="lazy" decoding="async".
 
   const addCard = useCallback(
     (card: CardData) => {
@@ -726,7 +696,7 @@ export function DeckEditor({
             onClick={() => setDrawerLeftOpen(false)}
             aria-label="Закрыть фильтры"
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
 
@@ -805,11 +775,11 @@ export function DeckEditor({
                 title="Показывать только карты, подходящие под 4 земли колоды + радугу"
                 style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '10px' }}
               >
-                {onlyMyLands ? '✓ Мои земли' : 'Только мои земли'}
+                {onlyMyLands ? <><IconCheck size={12} /> Мои земли</> : 'Только мои земли'}
               </button>
             </div>
             <div className="cw-filter-chips-grid">
-              {LAND_FILTER_BUTTONS.map(({ type, label, icon }) => {
+              {LAND_FILTER_BUTTONS.map(({ type, label, color }) => {
                 const active = selectedLands.includes(type);
                 return (
                   <button
@@ -819,9 +789,9 @@ export function DeckEditor({
                     style={{ borderRadius: '10px' }}
                     aria-pressed={active}
                     onClick={() => toggleLandFilter(type)}
-                    title={`${icon} ${label}`}
+                    title={label}
                   >
-                    <span>{icon}</span>
+                    <IconLandscapeDot color={color} />
                     <span>{label}</span>
                   </button>
                 );
@@ -832,7 +802,7 @@ export function DeckEditor({
           {/* Creature Stat Filters (Attack & Defense) */}
           <div className="cw-stat-filters" role="group" aria-label="Фильтры существ по характеристикам">
             <div className="cw-stat-row">
-              <span className="cw-stat-label" title="Атака существ">⚔️</span>
+              <span className="cw-stat-label" title="Атака существ"><IconSword size={14} /></span>
               <div className="cw-stat-chip-group" role="radiogroup" aria-label="Атака">
                 {(['all', '0-2', '3-4', '5+'] as const).map((range) => (
                   <button
@@ -850,7 +820,7 @@ export function DeckEditor({
             </div>
 
             <div className="cw-stat-row">
-              <span className="cw-stat-label" title="Защита существ">🛡️</span>
+              <span className="cw-stat-label" title="Защита существ"><IconShield size={14} /></span>
               <div className="cw-stat-chip-group" role="radiogroup" aria-label="Защита">
                 {(['all', '1-3', '4-6', '7+'] as const).map((range) => (
                   <button
@@ -892,7 +862,7 @@ export function DeckEditor({
               aria-pressed={favoritesOnly}
               onClick={() => setFavoritesOnly((v) => !v)}
             >
-              ★ Избранные
+              <IconStar size={14} /> Избранные
             </button>
 
             <button
@@ -1106,7 +1076,7 @@ export function DeckEditor({
             onClick={() => setDrawerRightOpen(false)}
             aria-label="Закрыть колоду"
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
         <div className="cw-right-top">
@@ -1137,7 +1107,7 @@ export function DeckEditor({
                   : 'Сохранить колоду'
               }
             >
-              ✓ Сохранить
+              <IconCheck size={14} /> Сохранить
             </button>
 
             {/* Random Fill Button */}
@@ -1147,7 +1117,7 @@ export function DeckEditor({
               onClick={handleRandomFill}
               title={isDeckFull ? 'Пересобрать колоду случайно' : 'Заполнить колоду случайными картами'}
             >
-              🎲 Случайный набор
+              <IconDice size={14} /> Случайный набор
             </button>
 
             {/* View mode toggle: Grid vs Grouped List */}
@@ -1159,7 +1129,7 @@ export function DeckEditor({
                 title="Сетка из 40 слотов"
                 aria-label="Вид сеткой"
               >
-                ⊞ Сетка
+                <IconGrid size={13} /> Сетка
               </button>
               <button
                 type="button"
@@ -1168,7 +1138,7 @@ export function DeckEditor({
                 title="Сгруппированный список карт"
                 aria-label="Вид списком"
               >
-                ☰ Список
+                <IconList size={13} /> Список
               </button>
             </div>
           </div>
@@ -1184,6 +1154,34 @@ export function DeckEditor({
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
             />
           </div>
+          {(() => {
+            const landSet = new Set(draft.lands);
+            let unplayable = 0;
+            for (const cid of draft.cards) {
+              const c = catalog.getCard(cid);
+              if (c && c.landType !== 'rainbow' && !landSet.has(c.landType)) {
+                unplayable++;
+              }
+            }
+            if (unplayable === 0) return null;
+            return (
+              <div
+                className="cw-land-diag-pill"
+                style={{
+                  marginTop: 6,
+                  padding: '4px 8px',
+                  borderRadius: 8,
+                  background: 'rgba(245, 158, 11, 0.18)',
+                  border: '1px solid rgba(245, 158, 11, 0.5)',
+                  color: '#fde68a',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                Нет подходящей земли для {unplayable} карт
+              </div>
+            );
+          })()}
         </div>
 
         {deckViewMode === 'grid' ? (
@@ -1206,7 +1204,7 @@ export function DeckEditor({
         ) : (
           <div className="cw-grouped-list" aria-label="Сгруппированные карты в колоде">
             {groupedDeck.length === 0 ? (
-              <div className="cw-grouped-empty" style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
+              <div className="cw-grouped-empty" style={{ padding: '24px', textAlign: 'center', color: 'var(--cw-muted)' }}>
                 <p>В колоде пока нет карт</p>
                 <button
                   type="button"
@@ -1214,7 +1212,7 @@ export function DeckEditor({
                   onClick={handleRandomFill}
                   style={{ marginTop: '8px' }}
                 >
-                  🎲 Заполнить случайно
+                  <IconDice size={14} /> Заполнить случайно
                 </button>
               </div>
             ) : (
@@ -1292,7 +1290,7 @@ export function DeckEditor({
             onClick={() => setHeroPickerOpen(false)}
             aria-label="Закрыть выбор героя"
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
         <div className="cw-dialog__body">
@@ -1369,7 +1367,7 @@ export function DeckEditor({
                 onClick={() => setOpenLandSlot(null)}
                 aria-label="Закрыть выбор земли"
               >
-                ✕
+                <IconClose size={14} />
               </button>
             </div>
             <div className="cw-dialog__body">
@@ -1477,7 +1475,7 @@ export function DeckEditor({
             onClick={() => setConfirmClear(false)}
             aria-label="Закрыть"
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
         <div className="cw-dialog__body">
@@ -1535,7 +1533,7 @@ export function DeckEditor({
             onClick={() => setConfirmReroll(false)}
             aria-label="Закрыть"
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
         <div className="cw-dialog__body">
@@ -1557,7 +1555,7 @@ export function DeckEditor({
             className="cw-btn-3d btn-orange btn-sm"
             onClick={handleRerollConfirmed}
           >
-            🎲 Заполнить заново
+            <IconDice size={14} /> Заполнить заново
           </button>
         </div>
       </dialog>
@@ -1709,8 +1707,9 @@ const CatalogCardTile = memo(
               className="cw-card-img"
               src={card.image}
               alt={card.name}
-              loading="eager"
-              fetchPriority={index < 48 ? 'high' : 'auto'}
+              loading={index < 24 ? 'eager' : 'lazy'}
+              decoding="async"
+              fetchPriority={index < 12 ? 'high' : 'auto'}
               draggable={false}
             />
           ) : (
@@ -1749,7 +1748,7 @@ const CatalogCardTile = memo(
           aria-label={favorite ? 'Убрать из избранного' : 'В избранное'}
           title={favorite ? 'В избранном' : 'Добавить в избранное'}
         >
-          ★
+          <IconStar size={12} />
         </button>
       </div>
     );
@@ -1810,8 +1809,8 @@ const DeckSlotCard = memo(
               className="cw-card-img"
               src={card.image}
               alt={card.name}
-              loading="eager"
-              fetchPriority="high"
+              loading="lazy"
+              decoding="async"
               draggable={false}
             />
           ) : (

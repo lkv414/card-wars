@@ -6,6 +6,7 @@ import {
   isRecentCardPointerDown,
   setCameraMode,
   setUi,
+  showHint,
   snapCameraCombat,
   snapCameraPlayer,
   snapCameraTop,
@@ -18,7 +19,9 @@ import { PlayerBoard } from './PlayerBoard';
 import { Hand } from './Hand';
 import { AnimDriver, AnimLayer, hasActiveAnims } from './AnimLayer';
 import { CombatForecastLayer } from './CombatForecast';
-import { TableMesh } from './TableMesh';
+import { disposeTableTextures, TableMesh } from './TableMesh';
+import { disposeRibbonTextures } from './StatusRibbon';
+import { BackdropManager } from './BackdropManager';
 import { disposeAllTextures, subscribeImageLoads } from './textures';
 import {
   calculateCameraAnchor,
@@ -57,6 +60,16 @@ export function Scene() {
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.06,
       }}
+      onCreated={({ gl, invalidate }) => {
+        const canvas = gl.domElement;
+        canvas.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          showHint('Потерян контекст WebGL, восстанавливаем сцену...');
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+          invalidate();
+        });
+      }}
       onPointerMissed={() => {
         const ui = useGame.getState().ui;
         if (ui.selectedHand || ui.hoveredHand) {
@@ -64,9 +77,9 @@ export function Scene() {
         }
       }}
     >
-      <color attach="background" args={['#050706']} />
-      <SceneContent />
+      {quality === 'high' ? <BackdropManager /> : <color attach="background" args={['#050706']} />}
       <CameraRig />
+      <SceneContent />
       <LoopController />
       <ImageLoadTicker />
     </Canvas>
@@ -132,6 +145,8 @@ function SceneContent() {
   useEffect(() => {
     return () => {
       disposeAllTextures();
+      disposeTableTextures();
+      disposeRibbonTextures();
     };
   }, []);
 
@@ -145,6 +160,7 @@ function SceneContent() {
     <>
       <fog attach="fog" args={['#050706', 1750, 3100]} />
       <ambientLight ref={ambientRef} intensity={0.7} />
+      <directionalLight position={[-650, 520, -480]} intensity={0.45} color="#dbeafe" />
       {/* Единственный яркий прожектор строго по центру ковра; всё за ковром уходит в темноту */}
       <spotLight
         ref={spotRef}
@@ -157,6 +173,8 @@ function SceneContent() {
         color="#fff8e8"
         castShadow={quality === 'high'}
         shadow-mapSize={[1024, 1024]}
+        shadow-camera-near={400}
+        shadow-camera-far={1800}
         shadow-bias={-0.0005}
       />
       <TableMesh />
@@ -281,7 +299,7 @@ function CameraRig() {
     const onPointerDown = (e: PointerEvent) => {
       if (isRecentCardPointerDown()) return;
       const ui = useGame.getState().ui;
-      if (ui.dragging !== null || ui.targeting !== null || ui.holdingFloop !== null) return;
+      if (ui.dragging !== null || ui.holdingFloop !== null) return;
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
 
       const rect = dom.getBoundingClientRect();
@@ -309,7 +327,7 @@ function CameraRig() {
       if (e.pointerId !== gesture.pointerId) return;
 
       const ui = useGame.getState().ui;
-      if (ui.dragging !== null || ui.targeting !== null || ui.holdingFloop !== null) {
+      if (ui.dragging !== null || ui.holdingFloop !== null) {
         gestureRef.current = null;
         return;
       }
@@ -468,6 +486,8 @@ function CameraRig() {
     }
   }, [view, cameraMode, cameraSnap, watchMode, size.width, size.height, invalidate]);
 
+  const wasShakingRef = useRef(false);
+
   // Interpolate camera pose frame by frame during transition & apply Camera Trauma
   useFrame((state, delta) => {
     if (!view) return;
@@ -505,6 +525,7 @@ function CameraRig() {
 
     // Camera Trauma / Screen Shake physics (Stage 2)
     if (getCameraTrauma() > 0) {
+      wasShakingRef.current = true;
       if (!anim && currentAngleRef.current !== null) {
         applyCameraPose(currentAngleRef.current, currentURef.current);
       }
@@ -514,20 +535,25 @@ function CameraRig() {
       camera.position.z += shake.z;
       camera.rotation.z += shake.roll;
       invalidate();
+    } else if (wasShakingRef.current) {
+      wasShakingRef.current = false;
+      if (!anim && currentAngleRef.current !== null) {
+        applyCameraPose(currentAngleRef.current, currentURef.current, currentCRef.current);
+      }
+      invalidate();
     }
   });
 
   return null;
 }
 
-/** demand-рендер: активен, пока есть активные анимации, драг, зажатие флюпа или сотрясение стола. */
+/** demand-рендер: активен, пока есть активные анимации, зажатие флюпа или сотрясение стола. */
 function LoopController() {
   useFrame(({ invalidate }) => {
     const ui = useGame.getState().ui;
     const busy =
       hasActiveAnims() ||
       ui.tomatoFlights.length > 0 ||
-      ui.dragging !== null ||
       ui.holdingFloop !== null ||
       getCameraTrauma() > 0;
     if (busy) invalidate();

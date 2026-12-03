@@ -6,7 +6,7 @@ import { catalog } from '@card-wars/content';
 import { CARD_H, CARD_T, CARD_W, HAND, NO_RAYCAST, overMyDiscardRay, zoneFromWorld } from './layout';
 import { cardBackTexture, cardTexture } from './textures';
 import { sendCommand, setUi, showHint, useGame } from '../../store';
-import { pick } from '../targeting';
+import { pick, startForActive } from '../targeting';
 import { triggerHapticVibration } from '../hud/useLongPress';
 import { soundEngine } from '../../sound/SoundEngine';
 
@@ -139,7 +139,7 @@ export function Hand({ view }: { view: PlayerView }) {
       const overDiscard = ui.draggingOverDiscard;
       const rect = gl.domElement.getBoundingClientRect();
       const inCorner =
-        innerWidth > 768 && event.clientX > rect.right - 170 && event.clientY > rect.bottom - 170;
+        event.clientX > rect.right - 170 && event.clientY > rect.bottom - 220;
       const zone = ui.draggingOverZone;
       const source = ui.draggingFrom;
       const instanceId = ui.dragging;
@@ -176,11 +176,21 @@ export function Hand({ view }: { view: PlayerView }) {
             }
           }
 
-          sendCommand({ type: 'play_card', player: view.me, instanceId, zone });
-          setUi({ selectedHand: null });
+          const targetingState = startForActive(view, 'play_card', instanceId, playedCard!.cardId, zone);
+          if (targetingState) {
+            setUi({ targeting: targetingState, selectedHand: null });
+          } else {
+            sendCommand({ type: 'play_card', player: view.me, instanceId, zone });
+            setUi({ selectedHand: null });
+          }
         } else if (isDirectCard && droppedOnTable) {
-          sendCommand({ type: 'play_card', player: view.me, instanceId });
-          setUi({ selectedHand: null });
+          const targetingState = playedCard ? startForActive(view, 'play_card', instanceId, playedCard.cardId) : null;
+          if (targetingState) {
+            setUi({ targeting: targetingState, selectedHand: null });
+          } else {
+            sendCommand({ type: 'play_card', player: view.me, instanceId });
+            setUi({ selectedHand: null });
+          }
         } else {
           setUi({ selectedHand: null, hoveredHand: null });
         }
@@ -244,14 +254,13 @@ export function Hand({ view }: { view: PlayerView }) {
     }
   }, [myMain]);
 
-  const hoveredIndex = items.findIndex((c) => c.instanceId === hovered || c.instanceId === selected);
+  const hoveredIndex = items.findIndex((c) => c.instanceId === hovered);
 
   return (
     <>
       <group ref={group}>
         {items.map((card, index) => {
           const offset = index - (items.length - 1) / 2;
-          const isSelected = false;
           const isHovered = hovered === card.instanceId;
           return (
             <HandCard
@@ -267,7 +276,6 @@ export function Hand({ view }: { view: PlayerView }) {
               halfH={halfH}
               halfW={halfW}
               elevHalfH={elevHalfH}
-              selected={isSelected}
               hovered={isHovered}
               hoveredIndex={hoveredIndex}
               handCollapsed={handCollapsed}
@@ -332,7 +340,6 @@ function HandCard({
   halfH,
   halfW,
   elevHalfH,
-  selected,
   hovered,
   hoveredIndex,
   handCollapsed,
@@ -351,7 +358,6 @@ function HandCard({
   halfH: number;
   halfW: number;
   elevHalfH: number;
-  selected: boolean;
   hovered: boolean;
   hoveredIndex: number;
   handCollapsed: boolean;
@@ -383,7 +389,7 @@ function HandCard({
 
   const mesh = useRef<THREE.Group>(null);
   const invalidate = useThree((s) => s.invalidate);
-  const elevated = selected || hovered;
+  const elevated = hovered;
 
   const target = useMemo(() => {
     let rawX = offset * step;
@@ -452,18 +458,6 @@ function HandCard({
       g.position.set(target.x, target.y, target.z);
       g.rotation.set(target.rotX, target.rotY, target.rotZ);
       g.scale.set(target.scale, target.scale, target.scale);
-    }
-
-    if (faceMaterial instanceof THREE.ShaderMaterial) {
-      if (faceMaterial.uniforms.uTime) {
-        faceMaterial.uniforms.uTime.value = performance.now() * 0.001;
-      }
-      if (faceMaterial.uniforms.uTilt) {
-        faceMaterial.uniforms.uTilt.value.set(
-          elevated ? 0.2 : 0,
-          -offset * fanStepRad,
-        );
-      }
     }
   });
 
@@ -574,12 +568,6 @@ function HandCard({
         <planeGeometry args={[CARD_W, CARD_H]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
-      {selected && (
-        <mesh position={[0, 1.4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <planeGeometry args={[CARD_W + 8, CARD_H + 8]} />
-          <meshBasicMaterial color="#48bb78" transparent opacity={0.35} />
-        </mesh>
-      )}
     </group>
   );
 }

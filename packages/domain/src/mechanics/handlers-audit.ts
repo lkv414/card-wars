@@ -13,7 +13,7 @@ import type { MatchState, PlayerId } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
 import type { TargetChoice, TriggerPayload } from './types';
 import { enqueueTrigger, enqueueLeavePlay } from './dispatch';
-import { bumpCounter } from './effects';
+import { bumpCounter, noteDiscard } from './effects';
 
 function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string): void {
   const inst = instance(draft, instId);
@@ -475,6 +475,7 @@ export const iceLadyDiscardPerIceLand: MechanicHandler = (
     const inst = instance(draft, id);
     inst.location = 'discard';
     emit(ctx, { type: 'card_discarded', player: pick.playerId, instanceId: id, cardId: inst.cardId, from: 'hand' });
+    noteDiscard(draft, ctx, pick.playerId, { instanceId: id, cardId: inst.cardId, from: 'hand' });
   }
 };
 
@@ -554,6 +555,7 @@ export const eachPlayerDrawThenDiscardChoice: MechanicHandler = (
       const inst = instance(draft, id);
       inst.location = 'discard';
       emit(ctx, { type: 'card_discarded', player: pid, instanceId: id, cardId: inst.cardId, from: 'hand' });
+      noteDiscard(draft, ctx, pid, { instanceId: id, cardId: inst.cardId, from: 'hand' });
     }
   }
 };
@@ -628,6 +630,7 @@ export const drawAndDiscardIfCreatureOnLane: MechanicHandler = (
         const inst = instance(draft, id);
         inst.location = 'discard';
         emit(ctx, { type: 'card_discarded', player: source.player, instanceId: id, cardId: inst.cardId, from: 'hand' });
+        noteDiscard(draft, ctx, source.player, { instanceId: id, cardId: inst.cardId, from: 'hand' });
       }
     }
   }
@@ -959,3 +962,70 @@ export const partnerFreePlayCreature: MechanicHandler = (): void => {};
 
 /** Партнерское бесплатное заклинание (monika_card_8) */
 export const partnerFreePlaySpell: MechanicHandler = (): void => {};
+
+/** Мастер-Кузнец (blacksmith-7fbf96a): +⚔ по стоимости сброшенной карты */
+export const blacksmithDiscardBuff: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const p = draft.players[source.player];
+  const lastDiscardId = p?.discard[p.discard.length - 1];
+  const discardedCost = lastDiscardId
+    ? (ctx.catalog.getCard(draft.instances[lastDiscardId]?.cardId ?? '')?.cost ?? 0)
+    : 0;
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature' || discardedCost <= 0) return;
+  const inst = instance(draft, pick.instanceId);
+  inst.bonusAttack += discardedCost;
+  emit(ctx, {
+    type: 'bonus_changed',
+    instanceId: inst.id,
+    cardId: inst.cardId,
+    bonusAttack: inst.bonusAttack,
+    bonusDefense: inst.bonusDefense,
+  });
+};
+
+/** Домашняя Школа (homeschooling-2ad57d7): в начале хода добор 1, если у существа в зоне >= 3 урона */
+export const homeschoolingDraw: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+): void => {
+  const sZone = sourceZone(draft, source);
+  if (sZone === null) return;
+  const cId = draft.players[source.player]?.zones[sZone]?.creature;
+  if (!cId) return;
+  if ((draft.instances[cId]?.damage ?? 0) >= 3) {
+    drawCards(draft, ctx, source.player, 1);
+  }
+};
+
+/** Пухлый пингвин (pukhlyy-pingvin-acc7a53): при лечении пингвина +1 АТК каждому своему существу */
+export const plumpPenguinOnHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+): void => {
+  if (!source.instanceId || payload?.targetInstanceId !== source.instanceId) return;
+  const p = draft.players[source.player];
+  if (!p) return;
+  for (const z of p.zones) {
+    if (!z.creature) continue;
+    const inst = instance(draft, z.creature);
+    inst.bonusAttack += 1;
+    emit(ctx, {
+      type: 'bonus_changed',
+      instanceId: inst.id,
+      cardId: inst.cardId,
+      bonusAttack: inst.bonusAttack,
+      bonusDefense: inst.bonusDefense,
+    });
+  }
+};

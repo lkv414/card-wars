@@ -118,6 +118,45 @@ const lands = rawLands
 const cardIds = new Set(cards.map((c) => c.id));
 if (cardIds.size !== cards.length) fail(`duplicate card ids: ${cards.length - cardIds.size}`);
 
+// Validate AbilitySpecs and referenced cardIds across cards & heroes
+function validateAbilitySpec(ownerId, ab) {
+  if (!ab.effect && !ab.mechanic) {
+    fail(`${ab.kind} ability missing both effect and mechanic (${ownerId})`);
+  }
+  const checkEffect = (eff) => {
+    if (!eff || typeof eff !== 'object') return;
+    if (Array.isArray(eff)) {
+      for (const step of eff) checkEffect(step);
+      return;
+    }
+    if (eff.op === 'damage_redirect' && !eff.from) {
+      fail(`damage_redirect missing 'from' (${ownerId})`);
+    }
+    for (const key of ['match', 'filter']) {
+      const ids = eff[key]?.cardIds;
+      if (Array.isArray(ids)) {
+        for (const refId of ids) {
+          if (!cardIds.has(refId)) fail(`unknown cardId '${refId}' in ${ownerId}`);
+        }
+      }
+    }
+    for (const v of Object.values(eff)) {
+      if (v && typeof v === 'object') checkEffect(v);
+    }
+  };
+  if (ab.effect) checkEffect(ab.effect);
+  if (ab.params?.alleyCardId && !cardIds.has(ab.params.alleyCardId)) {
+    fail(`unknown alleyCardId '${ab.params.alleyCardId}' in ${ownerId}`);
+  }
+}
+
+for (const card of cards) {
+  for (const ab of card.abilities ?? []) validateAbilitySpec(card.id, ab);
+}
+for (const hero of heroes) {
+  if (hero.ability) validateAbilitySpec(hero.id, hero.ability);
+}
+
 const heroIds = new Set(heroes.map((h) => h.id));
 if (heroIds.size !== heroes.length) fail(`duplicate hero ids: ${heroes.length - heroIds.size}`);
 

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type Poi
 import { catalog, cards, heroes, type CardData, type LandType } from '@card-wars/content';
 import { computeZoomOrigin } from './cardZoom';
 import { LAND_META, resolveLandImageUrl } from './landImages';
+import { IconSparkles, IconSword, IconTower } from '../components/Icons';
 
 const cardById = new Map(cards.map((c) => [c.id, c]));
 const TARGET_ZOOM_WIDTH_PX = 224;
@@ -30,7 +31,7 @@ export function DeckPreview({
   deck: DeckPreviewData;
   compact?: boolean;
 }) {
-  const hero = heroes.find((h) => h.id === deck.heroId) ?? heroes[0];
+  const hero = catalog.getHero(deck.heroId) ?? heroes[0];
   const [holdKey, setHoldKey] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -137,15 +138,15 @@ export function DeckPreview({
       <div className="deck-preview__meta">
         <div className="cw-type-breakdown" aria-label="Состав колоды по типам">
           <span className="cw-type-pill cw-type-pill--creature" title={`Существа: ${typeCounts.creature}`}>
-            <span className="cw-type-icon" aria-hidden="true">⚔️</span>
+            <span className="cw-type-icon" aria-hidden="true"><IconSword size={14} /></span>
             <span className="cw-type-count">{typeCounts.creature}</span>
           </span>
           <span className="cw-type-pill cw-type-pill--spell" title={`Заклинания: ${typeCounts.spell}`}>
-            <span className="cw-type-icon" aria-hidden="true">✨</span>
+            <span className="cw-type-icon" aria-hidden="true"><IconSparkles size={14} /></span>
             <span className="cw-type-count">{typeCounts.spell}</span>
           </span>
           <span className="cw-type-pill cw-type-pill--building" title={`Строения: ${typeCounts.building}`}>
-            <span className="cw-type-icon" aria-hidden="true">🏛️</span>
+            <span className="cw-type-icon" aria-hidden="true"><IconTower size={14} /></span>
             <span className="cw-type-count">{typeCounts.building}</span>
           </span>
         </div>

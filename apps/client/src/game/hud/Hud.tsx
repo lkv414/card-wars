@@ -9,6 +9,7 @@ import {
   OrientationGate,
 } from './DiegeticHud';
 import { soundEngine } from '../../sound/SoundEngine';
+import { IconChat, IconClose, IconHeart, IconSnowflake, IconSword, IconTarget, IconUsers } from '../../components/Icons';
 
 /** HUD поверх 3D-канваса (docs/UI.md «Панель игрока»): всё кнопочное — DOM. */
 export function Hud({ code }: { code: string }) {
@@ -23,6 +24,41 @@ export function Hud({ code }: { code: string }) {
   const activeEmote = useGame((st) => st.ui.activeEmote);
   const tomatoMode = useGame((st) => st.ui.tomatoMode);
   const tomatoSplats = useGame((st) => st.ui.tomatoSplats);
+  const discardModalPlayer = useGame((st) => st.ui.discardModalPlayer);
+  const eventsLog = useGame((st) => st.eventsLog);
+  const [triggerToast, setTriggerToast] = useState<string | null>(null);
+  const lastEventCountRef = useRef(eventsLog.length);
+
+  useEffect(() => {
+    if (eventsLog.length <= lastEventCountRef.current) {
+      lastEventCountRef.current = eventsLog.length;
+      return;
+    }
+    const fresh = eventsLog.slice(lastEventCountRef.current);
+    lastEventCountRef.current = eventsLog.length;
+    const interesting = fresh.find(
+      (ev) => ev.type === 'hero_ability_used' || ev.type === 'ability_triggered' || ev.type === 'spell_played',
+    );
+    if (!interesting) return;
+    let label = '';
+    if (interesting.type === 'hero_ability_used') {
+      const hid = String(interesting.heroId ?? '');
+      const hero = catalog.getHero(hid);
+      label = `Герой: ${hero?.name ?? hid}`;
+    } else if (interesting.type === 'spell_played') {
+      const cid = String(interesting.cardId ?? '');
+      const card = catalog.getCard(cid);
+      label = `Заклинание: ${card?.name ?? cid}`;
+    } else if (interesting.type === 'ability_triggered') {
+      const cid = String(interesting.cardId ?? '');
+      const card = catalog.getCard(cid);
+      label = `Сработала способность: ${card?.name ?? cid}`;
+    }
+    if (!label) return;
+    setTriggerToast(label);
+    const id = window.setTimeout(() => setTriggerToast(null), 2000);
+    return () => window.clearTimeout(id);
+  }, [eventsLog]);
 
   useEffect(() => {
     const ui = useGame.getState().ui;
@@ -109,7 +145,7 @@ export function Hud({ code }: { code: string }) {
               onClick={() => targetingPick({ kind: 'player', playerId: pid })}
               title={`Выбрать соперника ${view.players[pid]?.nickname ?? pid}`}
             >
-              ⚔️ {view.players[pid]?.nickname ?? pid} ({view.players[pid]?.lives} ❤️)
+              <IconSword size={14} /> {view.players[pid]?.nickname ?? pid} ({view.players[pid]?.lives} <IconHeart size={12} />)
             </button>
           ))}
         </span>
@@ -127,7 +163,7 @@ export function Hud({ code }: { code: string }) {
                 onClick={() => targetingPick({ kind: 'player', playerId: pid })}
                 title={`Выбрать игрока ${view.players[pid]?.nickname ?? pid}`}
               >
-                {isMe ? '👤 Вы (себе)' : `👤 ${view.players[pid]?.nickname ?? pid}`} ({view.players[pid]?.lives} ❤️)
+                {isMe ? <><IconUsers size={14} /> Вы (себе)</> : <><IconUsers size={14} /> {view.players[pid]?.nickname ?? pid}</>} ({view.players[pid]?.lives} <IconHeart size={12} />)
               </button>
             );
           })}
@@ -214,15 +250,27 @@ export function Hud({ code }: { code: string }) {
         {pools.map((pool) => (
           <span key={pool.label} className="revealed-pool">
             <span className="hint">{pool.label}:</span>
-            {pool.cards.map((card) => (
-              <button
-                key={card.instanceId}
-                className="revealed-card cw-btn-3d btn-paper btn-sm"
-                onClick={() => targetingPick({ kind: 'card', instanceId: card.instanceId })}
-              >
-                {cardNameById(card.cardId)}
-              </button>
-            ))}
+            {pool.cards.map((card) => {
+              const meta = catalog.getCard(card.cardId);
+              return (
+                <button
+                  key={card.instanceId}
+                  className="revealed-card cw-btn-3d btn-paper btn-sm"
+                  onClick={() => targetingPick({ kind: 'card', instanceId: card.instanceId })}
+                >
+                  {meta?.image && (
+                    <img
+                      src={meta.image}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      style={{ width: 22, height: 30, objectFit: 'cover', borderRadius: 3, marginRight: 6, verticalAlign: 'middle' }}
+                    />
+                  )}
+                  {meta?.name ?? card.cardId}
+                </button>
+              );
+            })}
           </span>
         ))}
       </div>
@@ -240,7 +288,7 @@ export function Hud({ code }: { code: string }) {
       const value = Number(amountInput);
       return (
         <span className="revealed-pool">
-          <span className="hint">{currentAsk.label ?? 'Введите число'}: {min}–{max}</span>
+          <span className="hint">{currentAsk.label ?? 'Введите число'}: от {min} до {max}</span>
           <input
             type="number"
             min={min}
@@ -368,7 +416,7 @@ export function Hud({ code }: { code: string }) {
       {/* Active Tomato Mode Banner */}
       {tomatoMode && (
         <div className="pending-banner cw-felt-box cw-tomato-banner">
-          <span>🍅 Режим помидора — нажмите на противника на столе:</span>
+          <span><IconTarget size={15} /> Режим помидора: нажмите на противника на столе</span>
           <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
             {view.order
               .filter((pid) => pid !== view.me)
@@ -379,11 +427,11 @@ export function Hud({ code }: { code: string }) {
                   className="cw-btn-3d btn-red btn-sm"
                   onClick={() => sendTomato(pid)}
                 >
-                  🍅 {view.players[pid]?.nickname ?? pid}
+                  <IconTarget size={14} /> {view.players[pid]?.nickname ?? pid}
                 </button>
               ))}
             <button type="button" className="cw-btn-3d btn-dark btn-sm" onClick={toggleTomatoMode}>
-              ✕ Выйти
+              <IconClose size={13} /> Выйти
             </button>
           </span>
         </div>
@@ -392,11 +440,32 @@ export function Hud({ code }: { code: string }) {
       {/* Comic speech bubble for taunts / emotes */}
       {activeEmote && (
         <div className="hud-emote-bubble" role="status" aria-live="polite">
-          <span className="hud-emote-emoji">{activeEmote.emoji || '💬'}</span>
+          <span className="hud-emote-emoji">{activeEmote.emoji || <IconChat size={16} />}</span>
           <div className="hud-emote-text-group">
             <span className="hud-emote-sender">{activeEmote.sender}</span>
             <span className="hud-emote-message">«{activeEmote.text}»</span>
           </div>
+        </div>
+      )}
+
+      {triggerToast && (
+        <div
+          className="hud-trigger-toast cw-felt-box"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 55,
+            padding: '6px 14px',
+            fontSize: 13,
+            fontWeight: 700,
+            pointerEvents: 'none',
+          }}
+        >
+          {triggerToast}
         </div>
       )}
 
@@ -428,9 +497,10 @@ export function Hud({ code }: { code: string }) {
       {targeting && targeting.mode === 'active' && (
         <div className="pending-banner cw-felt-box">
           <span>
-            {targeting.label} — цель {targeting.askIndex + 1}/{targeting.asks.length}
+            {targeting.label}: цель {targeting.askIndex + 1}/{targeting.asks.length}
           </span>
           {renderPlayerTargetButtons()}
+          {discardPickers}
           {nonBoardPicker}
           <button className="cw-btn-3d btn-dark btn-sm" onClick={() => setUi({ targeting: null })}>
             Отмена
@@ -520,8 +590,9 @@ export function Hud({ code }: { code: string }) {
           )}
           {revealedForPendingPlayer.length > 0 && (
             <div className="revealed-picker" aria-label="Открытые карты">
-              {revealedForPendingPlayer.map((card) =>
-                view.pending?.player === view.me ? (
+              {revealedForPendingPlayer.map((card) => {
+                const meta = catalog.getCard(card.cardId);
+                return view.pending?.player === view.me ? (
                   <button
                     key={card.instanceId}
                     className="revealed-card cw-btn-3d btn-paper btn-sm"
@@ -533,14 +604,23 @@ export function Hud({ code }: { code: string }) {
                       })
                     }
                   >
-                    {cardNameById(card.cardId)}
+                    {meta?.image && (
+                      <img
+                        src={meta.image}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        style={{ width: 22, height: 30, objectFit: 'cover', borderRadius: 3, marginRight: 6, verticalAlign: 'middle' }}
+                      />
+                    )}
+                    {meta?.name ?? card.cardId}
                   </button>
                 ) : (
                   <span key={card.instanceId} className="revealed-card spectator">
-                    {cardNameById(card.cardId)}
+                    {meta?.name ?? card.cardId}
                   </span>
-                ),
-              )}
+                );
+              })}
             </div>
           )}
         </div>
@@ -548,6 +628,44 @@ export function Hud({ code }: { code: string }) {
 
       {view.status === 'finished' && (
         <MatchFinishOverlay view={view} code={code} />
+      )}
+
+      {view.status === 'mulligan' && (
+        <div className="hud-mobile-mulligan-bar cw-felt-box" role="region" aria-label="Стартовая рука">
+          {me.mulliganDecision ? (
+            <span className="hint">
+              Выбрано: <b>{me.mulliganDecision === 'keep' ? 'Оставить' : 'Перемешать'}</b> · ждём остальных...
+            </span>
+          ) : (
+            <>
+              <button
+                className="cw-btn-3d btn-green btn-sm"
+                onClick={() => {
+                  soundEngine.playCardSelect();
+                  sendCommand({ type: 'keep_hand', player: view.me });
+                }}
+              >
+                Оставить
+              </button>
+              <button
+                className="cw-btn-3d btn-orange btn-sm"
+                onClick={() => {
+                  soundEngine.playCardDraw();
+                  sendCommand({ type: 'mulligan', player: view.me });
+                }}
+              >
+                Перемешать
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {discardModalPlayer && view.players[discardModalPlayer] && (
+        <DiscardBrowserDialog
+          player={view.players[discardModalPlayer]!}
+          onClose={() => setUi({ discardModalPlayer: null })}
+        />
       )}
 
       {unfreezePrompt && (
@@ -636,7 +754,7 @@ function UnfreezeDialog({
     >
       <div className="cw-dialog__head">
         <h2 id="unfreeze-title" className="cw-ink-title">
-          ❄ Разморозка земли
+          <IconSnowflake size={18} /> Разморозка земли
         </h2>
         <button
           type="button"
@@ -644,7 +762,7 @@ function UnfreezeDialog({
           onClick={onClose}
           aria-label="Закрыть"
         >
-          ✕
+          <IconClose size={14} />
         </button>
       </div>
       <p className="hint">
@@ -706,3 +824,78 @@ const OPTION_LABELS: Record<string, string> = {
   keep: 'Оставить',
   discard: 'Сбросить',
 };
+
+function DiscardBrowserDialog({
+  player,
+  onClose,
+}: {
+  player: PlayerView['players'][string];
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialogRef}
+      className="cw-dialog cw-felt-box"
+      aria-labelledby="discard-browser-title"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      {...({ closedby: 'any' } as Record<string, string>)}
+    >
+      <div className="cw-dialog__head">
+        <h2 id="discard-browser-title" className="cw-ink-title">
+          Сброс: {player.nickname} ({player.discard.length})
+        </h2>
+        <button
+          type="button"
+          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
+          onClick={onClose}
+          aria-label="Закрыть"
+        >
+          <IconClose size={14} />
+        </button>
+      </div>
+      {player.discard.length === 0 ? (
+        <p className="hint">Сброс пуст</p>
+      ) : (
+        <div className="unfreeze-card-list">
+          {[...player.discard].reverse().map((c) => {
+            const meta = catalog.getCard(c.cardId);
+            return (
+              <button
+                key={c.instanceId}
+                type="button"
+                className="unfreeze-card-btn cw-btn-3d btn-paper btn-sm btn-block"
+                onClick={() => {
+                  setUi({ zoomedCard: { cardId: c.cardId, instanceId: c.instanceId } });
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {meta?.image && (
+                    <img
+                      src={meta.image}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      style={{ width: 28, height: 38, objectFit: 'cover', borderRadius: 4, flexShrink: 0 }}
+                    />
+                  )}
+                  <div style={{ textAlign: 'left' }}>
+                    <div className="unfreeze-card-title">{meta?.name ?? c.cardId}</div>
+                    <div className="unfreeze-card-meta">Стоимость: {meta?.cost ?? 0}</div>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </dialog>
+  );
+}

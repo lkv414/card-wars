@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG, type LobbyMode, type LobbySlot } from '@card-wars/protocol';
 import {
+  generateRandomDeck,
   getHero,
   getSelectedDeckId,
   heroName,
@@ -12,10 +13,25 @@ import {
   validateSavedDeck,
   type SavedDeck,
 } from '../../decks';
+import { LAND_META, PLAYABLE_LAND_TYPES } from '../../decks/landImages';
+import { heroes } from '@card-wars/content';
 import { DeckEditor, clearEditorDraft, loadEditorDraft } from '../../decks/DeckEditor';
 import { DeckPreview } from '../../decks/DeckPreview';
 import { sendLobbyCommand, useGame } from '../../store';
 import { soundEngine } from '../../sound/SoundEngine';
+import {
+  IconArrowLeft,
+  IconBot,
+  IconCheck,
+  IconClose,
+  IconCopy,
+  IconCrown,
+  IconEye,
+  IconShield,
+  IconSwap,
+  IconSword,
+  IconUsers,
+} from '../../components/Icons';
 
 const LOBBY_EDITOR_DRAFT_KEY = 'cw-lobby-editor-draft';
 
@@ -54,6 +70,18 @@ export function Lobby({ code }: { code: string }) {
 
   const validDecks = useMemo(() => decks.filter((deck) => validateSavedDeck(deck).length === 0), [decks]);
   const selected = validDecks.find((deck) => deck.id === selectedId) ?? validDecks[0] ?? null;
+  const quickBotAdded = useRef(false);
+
+  useEffect(() => {
+    if (!lobby || !you || lobby.started || quickBotAdded.current) return;
+    if (lobby.host !== you.playerId) return;
+    if (!new URLSearchParams(location.search).has('quickbot')) return;
+    const occupied = lobby.slots.filter(Boolean).length;
+    if (occupied === 1) {
+      quickBotAdded.current = true;
+      sendLobbyCommand({ type: 'add_bot' });
+    }
+  }, [lobby, you]);
 
   useEffect(() => {
     if (!you || !selected || !lobby || lobby.started) return;
@@ -68,7 +96,6 @@ export function Lobby({ code }: { code: string }) {
       <main className="main-menu ui-v2">
         <div className="main-menu-content">
           <div className="main-menu-panel cw-felt-box">
-            <span className="eyebrow">Card Wars</span>
             <h1>{error ? 'Не удалось войти' : 'Подключение…'}</h1>
             <p className={error ? 'lobby-error' : 'main-menu-subtitle'}>
               {error?.message ?? 'Подключаемся к лобби'}
@@ -89,7 +116,6 @@ export function Lobby({ code }: { code: string }) {
       <main className="main-menu ui-v2">
         <div className="main-menu-content">
           <div className="main-menu-panel cw-felt-box">
-            <span className="eyebrow">Card Wars</span>
             <h1>Матч начинается…</h1>
           </div>
         </div>
@@ -172,7 +198,7 @@ export function Lobby({ code }: { code: string }) {
               location.href = '/';
             }}
           >
-            ← Выйти из лобби
+            <IconArrowLeft size={15} /> Выйти из лобби
           </button>
 
           <span className="lobby-topbar-status cw-felt-box lobby-topbar-pill">
@@ -184,7 +210,7 @@ export function Lobby({ code }: { code: string }) {
             <strong className="lobby-code-pill__val">{code}</strong>
             <button
               type="button"
-              className="cw-btn-3d btn-gold btn-sm"
+              className="cw-btn-3d btn-gold lobby-code-copy-btn"
               title="Скопировать ссылку"
               aria-label="Скопировать ссылку"
               onClick={() => {
@@ -194,7 +220,7 @@ export function Lobby({ code }: { code: string }) {
                 setTimeout(() => setCopied(false), 1500);
               }}
             >
-              {copied ? '✓' : '⧉'}
+              {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
             </button>
           </div>
         </div>
@@ -213,25 +239,25 @@ export function Lobby({ code }: { code: string }) {
             <div className="lobby-battle-map cw-paper-box">
               {lobby.mode.kind === 'ffa' ? (
                 <>
-                  <span className="lobby-battle-map__badge">⚔️ Каждый сам за себя</span>
+                  <span className="lobby-battle-map__badge"><IconSword size={14} /> Каждый сам за себя</span>
                   <p className="lobby-battle-map__desc">
                     {occupied.length <= 2
                       ? 'Дуэль 1 на 1: игроки стоят лицом друг к другу'
-                      : 'Угловые места: левое крыло бьёт соседа слева, правое — соседа справа'}
+                      : 'Угловые места: левое крыло бьёт соседа слева, правое бьёт соседа справа'}
                   </p>
                 </>
               ) : lobby.mode.variant === 'neighbors' ? (
                 <>
-                  <span className="lobby-battle-map__badge">🤝 2 на 2 — Соседи</span>
+                  <span className="lobby-battle-map__badge"><IconUsers size={14} /> 2 на 2: Соседи</span>
                   <p className="lobby-battle-map__desc">
-                    Союзник сидит <strong>напротив</strong> (#1 ↔ #3 и #2 ↔ #4), противники — слева и справа
+                    Союзник сидит <strong>напротив</strong> (#1 ↔ #3 и #2 ↔ #4), противники слева и справа
                   </p>
                 </>
               ) : (
                 <>
-                  <span className="lobby-battle-map__badge">🛡️ 2 на 2 — Стенка на стенку</span>
+                  <span className="lobby-battle-map__badge"><IconShield size={14} /> 2 на 2: Стенка на стенку</span>
                   <p className="lobby-battle-map__desc">
-                    Союзник <strong>рядом</strong> (#1 + #2 снизу против #3 + #4 сверху) — общий ряд из 8 зон
+                    Союзник <strong>рядом</strong> (#1 + #2 снизу против #3 + #4 сверху): общий ряд из 8 зон
                   </p>
                 </>
               )}
@@ -294,7 +320,7 @@ export function Lobby({ code }: { code: string }) {
                         </span>
                       )}
                       <span className={`lobby-seal-stamp ${slot ? (slot.ready ? 'is-ready' : 'is-waiting') : 'is-empty'}`}>
-                        {slot ? (slot.ready ? '✓ Готов' : 'Ждёт') : 'Свободно'}
+                        {slot ? (slot.ready ? <><IconCheck size={12} /> Готов</> : 'Ждёт') : 'Свободно'}
                       </span>
                     </div>
 
@@ -304,22 +330,24 @@ export function Lobby({ code }: { code: string }) {
                           <img src={hero.image} alt={hero.name} className="lobby-hero-avatar-img" />
                         ) : (
                           <div className={`lobby-hero-avatar-fallback ${slot ? 'is-occupied' : 'is-empty'}`}>
-                            {slot ? (slot.isBot ? '🤖' : '⚔️') : '🪑'}
+                            {slot ? (slot.isBot ? <IconBot size={20} /> : <IconSword size={20} />) : <IconUsers size={20} />}
                           </div>
                         )}
                       </div>
 
                       <div className="lobby-player__info">
                         <div className="lobby-player__name">
-                          <span className={`status-dot ${slot?.connected ? 'on' : ''}`} />
                           {slot?.id === lobby.host && (
                             <span className="host-mark" title="Хост">
-                              ♛
+                              <IconCrown size={14} />
                             </span>
                           )}
                           <span>{slot?.nickname ?? 'Свободное место'}</span>
                           {isMe && <span className="you-mark">(вы)</span>}
                           {slot?.isBot && <span className="bot-mark">бот</span>}
+                          {slot && !slot.connected && !slot.isBot && (
+                            <span className="offline-mark">офлайн</span>
+                          )}
                         </div>
                         <div
                           className={`lobby-player__deck ${slot?.deck ? 'ok clickable' : ''}`}
@@ -344,7 +372,7 @@ export function Lobby({ code }: { code: string }) {
                         >
                           {slot
                             ? slot.deck
-                              ? `${heroName(slot.deck.heroId)} · ${slot.deck.cards.length} карт 👁️`
+                              ? <>{heroName(slot.deck.heroId)} · {slot.deck.cards.length} карт <IconEye size={13} /></>
                               : 'колода скрыта'
                             : 'Перетащите игрока сюда'}
                         </div>
@@ -382,7 +410,28 @@ export function Lobby({ code }: { code: string }) {
                           </div>
                         ) : (
                           <div className="lobby-my-deck-bar__row">
-                            <span className="hint">Нет готовой колоды (40 карт)</span>
+                            <span className="hint">Временная колода комнаты</span>
+                            <button
+                              type="button"
+                              className="cw-btn-3d btn-purple btn-sm"
+                              onClick={() => {
+                                soundEngine.playCardDraw();
+                                const rndHero = heroes[Math.floor(Math.random() * heroes.length)]?.id ?? '';
+                                const rndLand = PLAYABLE_LAND_TYPES[Math.floor(Math.random() * PLAYABLE_LAND_TYPES.length)]!;
+                                const lands = [rndLand, rndLand, rndLand, rndLand];
+                                sendLobbyCommand({
+                                  type: 'set_deck',
+                                  deck: {
+                                    heroId: rndHero,
+                                    lands,
+                                    cards: generateRandomDeck(rndHero, lands),
+                                  },
+                                });
+                              }}
+                              title="Собрать случайную временную колоду для этого матча"
+                            >
+                              Случайная
+                            </button>
                             <button
                               type="button"
                               className="cw-btn-3d btn-green btn-sm"
@@ -399,16 +448,49 @@ export function Lobby({ code }: { code: string }) {
                       <div className="lobby-row-actions">
                         {slot.id !== you.playerId &&
                           (slot.isBot ? (
-                            <button
-                              type="button"
-                              className="cw-btn-3d btn-red btn-sm"
-                              onClick={() => {
-                                soundEngine.playButtonClick();
-                                sendLobbyCommand({ type: 'remove_bot', player: slot.id });
-                              }}
-                            >
-                              Убрать
-                            </button>
+                            <>
+                              <select
+                                aria-label={`Колода для ${slot.nickname}`}
+                                className="lobby-bot-deck-select"
+                                defaultValue=""
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (!val) return;
+                                  soundEngine.playCardSelect();
+                                  const custom = validDecks.find((d) => d.id === val);
+                                  if (custom) {
+                                    sendLobbyCommand({ type: 'set_bot_deck', player: slot.id, deck: toLobbyDeck(custom) });
+                                    return;
+                                  }
+                                  const lt = val as (typeof PLAYABLE_LAND_TYPES)[number];
+                                  const heroId = slot.deck?.heroId ?? heroes[0]?.id ?? '';
+                                  const lands = [lt, lt, lt, lt];
+                                  sendLobbyCommand({
+                                    type: 'set_bot_deck',
+                                    player: slot.id,
+                                    deck: { heroId, lands, cards: generateRandomDeck(heroId, lands) },
+                                  });
+                                }}
+                              >
+                                <option value="">Тема бота…</option>
+                                {PLAYABLE_LAND_TYPES.map((lt) => (
+                                  <option key={lt} value={lt}>{LAND_META[lt].shortLabel}</option>
+                                ))}
+                                {validDecks.map((d) => (
+                                  <option key={d.id} value={d.id}>{d.name}</option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="cw-btn-3d btn-red btn-sm"
+                                onClick={() => {
+                                  soundEngine.playButtonClick();
+                                  sendLobbyCommand({ type: 'remove_bot', player: slot.id });
+                                }}
+                              >
+                                Убрать
+                              </button>
+                            </>
                           ) : (
                             <>
                               <button
@@ -447,7 +529,7 @@ export function Lobby({ code }: { code: string }) {
                             }}
                             title="Поменять местами с выбранным"
                           >
-                            ⇄ Сюда
+                            <IconSwap size={13} /> Сюда
                           </button>
                         ) : (
                           <button
@@ -460,7 +542,7 @@ export function Lobby({ code }: { code: string }) {
                             title="Выбрать игрока для пересадки"
                             aria-label="Выбрать для пересадки"
                           >
-                            {isSeatSelected ? '✕ Отмена' : '⇅ Пересадить'}
+                            {isSeatSelected ? <><IconClose size={13} /> Отмена</> : <><IconSwap size={13} /> Пересадить</>}
                           </button>
                         )}
                       </div>
@@ -477,7 +559,7 @@ export function Lobby({ code }: { code: string }) {
                           setSelectedSeat(null);
                         }}
                       >
-                        ↵ Пересадить сюда
+                        <IconSwap size={13} /> Пересадить сюда
                       </button>
                     )}
 
@@ -503,8 +585,7 @@ export function Lobby({ code }: { code: string }) {
         {/* RIGHT SIDEBAR: Settings & Match Launch */}
         <aside className="lobby-sidebar cw-felt-box">
           <div className="lobby-sidebar-head">
-            <span className="eyebrow menu-eyebrow">Комната {code}</span>
-            <h1 className="cw-ink-title">Лобби</h1>
+            <h1 className="cw-ink-title">Лобби (комната {code})</h1>
           </div>
 
           {isHost ? (
@@ -513,9 +594,9 @@ export function Lobby({ code }: { code: string }) {
               <label className="field">
                 <span className="field-label">Режим</span>
                 <select value={modeValue} onChange={(e) => setMode(e.target.value)}>
-                  <option value="ffa">Каждый сам за себя (2–4)</option>
-                  <option value="teams:neighbors">2 на 2 — соседи</option>
-                  <option value="teams:wall">2 на 2 — стенка на стенку</option>
+                  <option value="ffa">Каждый сам за себя (от 2 до 4)</option>
+                  <option value="teams:neighbors">2 на 2: соседи</option>
+                  <option value="teams:wall">2 на 2: стенка на стенку</option>
                 </select>
               </label>
               <label className="filter-check">
@@ -560,7 +641,7 @@ export function Lobby({ code }: { code: string }) {
             <button
               type="button"
               className={`cw-btn-3d ${meSlot?.ready ? 'btn-green done' : 'btn-orange'} btn-lg btn-block`}
-              disabled={!meSlot || validDecks.length === 0}
+              disabled={!meSlot || (!meSlot.deck && validDecks.length === 0)}
               onClick={() => {
                 const next = !meSlot?.ready;
                 if (next) soundEngine.playGong();
@@ -568,7 +649,7 @@ export function Lobby({ code }: { code: string }) {
                 sendLobbyCommand({ type: 'ready', ready: next });
               }}
             >
-              {meSlot?.ready ? '✓ Вы готовы' : 'В бой! (Готов)'}
+              {meSlot?.ready ? <><IconCheck size={16} /> Вы готовы</> : 'В бой! (Готов)'}
             </button>
             {isHost && (
               <button
@@ -580,7 +661,7 @@ export function Lobby({ code }: { code: string }) {
                   sendLobbyCommand({ type: 'start' });
                 }}
               >
-                ⚔️ Начать матч!
+                <IconSword size={18} /> Начать матч!
               </button>
             )}
           </div>
@@ -631,7 +712,7 @@ export function Lobby({ code }: { code: string }) {
                 aria-label="Закрыть просмотр колоды"
                 onClick={() => setPreviewSeat(null)}
               >
-                ✕
+                <IconClose size={14} />
               </button>
             </div>
             <div className="cw-lobby-deck-dialog__body cw-paper-box" data-zoom-bounds>

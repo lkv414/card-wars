@@ -112,7 +112,7 @@ function DebugBoard({
   return (
     <div className={`board ${isMe ? 'mine' : ''} ${view.activePlayers.includes(pid) ? 'active' : ''}`}>
       <div className="board-head">
-        <b>{p.nickname}</b> <span className="hint">({heroNameOf(p.heroId)})</span> <span className="lives">❤ {p.lives}</span>
+        <b>{p.nickname}</b> <span className="hint">({heroNameOf(p.heroId)})</span> <span className="lives">Жизни: {p.lives}</span>
         <span className="hint">колода {p.deckCount} · рука {p.handCount} · сброс {p.discard.length}</span>
         {!p.connected && <span className="error-line">нет связи</span>}
       </div>
@@ -121,7 +121,7 @@ function DebugBoard({
           <div key={i} className={`zone ${p.lands[i]!.frozen ? 'frozen' : ''}`}>
             <div className="land">
               {p.lands[i]!.flipped ? '?' : p.lands[i]!.type}
-              {p.lands[i]!.frozen ? ' ❄' : ''}
+              {p.lands[i]!.frozen ? ' (замор.)' : ''}
             </div>
             <div
               className={`slot ${placeMode && isMe ? 'pickable' : ''}`}

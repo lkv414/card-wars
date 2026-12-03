@@ -1,20 +1,41 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { PlayerView } from '@card-wars/protocol';
 import { heroImageOf, heroNameOf } from './names';
 import { downloadJournal } from './HudSidebar';
+import { sendLobbyCommand } from '../../store';
 import { soundEngine } from '../../sound/SoundEngine';
+import {
+  IconCrown,
+  IconFlag,
+  IconHeart,
+  IconHome,
+  IconRefresh,
+  IconScroll,
+  IconStar,
+  IconSword,
+  IconUsers,
+} from '../../components/Icons';
 
 /**
  * Orientation Shield for mobile phones held in portrait mode.
  * Reminds player to rotate to Landscape.
  */
 export function OrientationGate() {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
   return (
     <div className="diegetic-orientation-gate">
       <div className="gate-content">
-        <div className="gate-icon">🔄</div>
+        <div className="gate-icon"><IconRefresh size={36} /></div>
         <h2>Поверните устройство!</h2>
-        <p>Card Wars играется в альбомном режиме (Landscape) для лучшего обзора стола и карт.</p>
+        <p>Card Wars удобнее играть в альбомном режиме, но можно продолжить и вертикально.</p>
+        <button
+          type="button"
+          className="cw-btn-3d btn-green btn-sm"
+          onClick={() => setDismissed(true)}
+        >
+          Продолжить вертикально
+        </button>
       </div>
     </div>
   );
@@ -55,7 +76,9 @@ export function MatchFinishOverlay({
 
   const finishText =
     view.finishReason === 'surrender'
-      ? 'Капитуляция соперника'
+      ? hasWon
+        ? 'Капитуляция соперника'
+        : 'Вы сдались'
       : view.finishReason === 'disconnect'
         ? 'Обрыв соединения'
         : 'Жизни исчерпаны в честном бою';
@@ -69,7 +92,9 @@ export function MatchFinishOverlay({
       <div className={`diegetic-finish-card cw-felt-box ${hasWon ? 'is-victory' : isDraw ? 'is-draw' : 'is-defeat'}`}>
         {/* Banner with icon */}
         <div className="finish-banner">
-          <div className="finish-symbol">{hasWon ? '👑' : isDraw ? '🤝' : '🌧️'}</div>
+          <div className="finish-symbol">
+            {hasWon ? <IconCrown size={36} /> : isDraw ? <IconUsers size={36} /> : <IconFlag size={36} />}
+          </div>
           <h1 className="finish-title cw-ink-title">
             {hasWon ? 'ТРИУМФ И ПОБЕДА!' : isDraw ? 'НИЧЬЯ!' : 'ПОРАЖЕНИЕ...'}
           </h1>
@@ -79,7 +104,7 @@ export function MatchFinishOverlay({
         {/* MVP Banner */}
         {mvp && (
           <div className="finish-mvp-banner">
-            <span className="mvp-star">⭐</span>
+            <span className="mvp-star"><IconStar size={16} /></span>
             <span className="mvp-text">
               MVP матча: <b>{mvp.nickname}</b> ({mvpHeroName})
             </span>
@@ -91,10 +116,10 @@ export function MatchFinishOverlay({
           {heroImage ? (
             <img src={heroImage} alt={heroName} className="finish-hero-img" />
           ) : (
-            <span className="finish-hero-fallback">👑</span>
+            <span className="finish-hero-fallback"><IconCrown size={28} /></span>
           )}
           <span className="finish-hero-name">{heroName}</span>
-          <span className="finish-hero-hp">❤️ {me.lives} HP</span>
+          <span className="finish-hero-hp"><IconHeart size={14} /> {me.lives} HP</span>
         </div>
 
         {/* 2v2 Teams summary */}
@@ -132,18 +157,19 @@ export function MatchFinishOverlay({
             className="finish-rematch-btn cw-btn-3d btn-green"
             onClick={() => {
               soundEngine.playGong();
-              location.href = `/play/${code}`;
+              sendLobbyCommand({ type: 'rematch' });
             }}
-            title="Сыграть реванш в этой комнате"
+            title="Вернуться всей комнатой в лобби для новой партии"
           >
-            ⚔️ Реванш
+            <IconSword size={16} /> Реванш
           </button>
           <button
             className="finish-journal-btn cw-btn-3d btn-gold"
+            style={{ whiteSpace: 'nowrap' }}
             onClick={downloadJournal(view.journal, code)}
             title="Скачать сургучную летопись матча"
           >
-            📜 Сургучная печать (.txt)
+            <IconScroll size={16} /> Сургучная печать (.txt)
           </button>
           <button
             className="finish-menu-btn cw-btn-3d btn-blue"
@@ -152,7 +178,7 @@ export function MatchFinishOverlay({
               location.href = '/';
             }}
           >
-            🏰 В главное меню
+            <IconHome size={16} /> В главное меню
           </button>
         </div>
       </div>

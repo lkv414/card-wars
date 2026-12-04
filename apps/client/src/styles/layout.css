@@ -3515,8 +3515,7 @@
     box-shadow: 0 24px 60px rgba(10, 18, 12, 0.65);
   }
 
-  .surrender-dialog.cw-felt-box::after,
-  .unfreeze-dialog.cw-felt-box::after {
+  .surrender-dialog.cw-felt-box::after {
     inset: 5px;
     border: 1.5px dashed rgba(59, 41, 33, 0.25);
     border-radius: 12px;
@@ -3668,86 +3667,7 @@
     border-color: var(--cw-cream);
   }
 
-  /* Pending Choice Banner (Green Felt + Ink, ZERO brown) */
-  .pending-banner {
-    padding: 14px 20px;
-    background: rgba(36, 51, 38, 0.95);
-    border: 2.5px solid var(--cw-ink);
-    border-radius: 14px;
-    box-shadow: 0 10px 26px rgba(14, 24, 16, 0.55);
-    margin: 10px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    color: var(--cw-cream);
-    z-index: 30;
-  }
-
-  .pending-ability-desc {
-    color: var(--cw-cream);
-    font-size: 14px;
-    line-height: 1.4;
-  }
-
-  .pending-controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .pending-controls button,
-  .revealed-picker button {
-    background: var(--cw-felt);
-    border: 2px solid var(--cw-ink);
-    color: var(--cw-cream);
-    border-radius: 10px;
-    padding: 6px 12px;
-    font-weight: 800;
-    box-shadow: 0 2px 6px rgba(14, 24, 16, 0.35);
-    cursor: pointer;
-    transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
-  }
-
-  .pending-controls button:hover,
-  .revealed-picker button:hover {
-    background: var(--cw-felt-hover);
-    border-color: var(--cw-gold);
-    transform: translateY(-1px);
-  }
-
-  .revealed-picker {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: var(--space-1);
-  }
-
-  .revealed-card {
-    min-height: 32px;
-  }
-
-  .revealed-card.spectator {
-    padding: 5px 10px;
-    background: var(--cw-paper);
-    color: var(--cw-ink);
-    border: 1.5px solid var(--cw-ink);
-    border-radius: 8px;
-    font-weight: 700;
-  }
-
-  /* Unfreeze Dialog */
-  .unfreeze-dialog {
-    max-width: 480px;
-    width: 90vw;
-    background: var(--cw-paper);
-    color: var(--cw-ink);
-  }
-
-  .unfreeze-dialog .hint {
-    color: var(--cw-ink-muted);
-  }
-
+  /* Unfreeze card list (shared with HudSidebar until M3 removes DirectUnfreezeDialog) */
   .unfreeze-card-list {
     display: flex;
     flex-direction: column;

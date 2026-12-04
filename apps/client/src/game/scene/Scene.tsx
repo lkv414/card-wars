@@ -23,6 +23,7 @@ import { disposeTableTextures, TableMesh } from './TableMesh';
 import { disposeRibbonTextures } from './StatusRibbon';
 import { BackdropManager } from './BackdropManager';
 import { disposeAllTextures, subscribeImageLoads } from './textures';
+import { SourceAnchorBridge } from './SourceAnchorBridge';
 import {
   calculateCameraAnchor,
   classifySwipe,
@@ -187,6 +188,7 @@ function SceneContent() {
       <CombatForecastLayer view={view} />
       <AnimDriver />
       <AnimLayer />
+      <SourceAnchorBridge />
     </>
   );
 }

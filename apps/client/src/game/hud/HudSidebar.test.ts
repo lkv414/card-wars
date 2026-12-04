@@ -54,6 +54,8 @@ function makeMockView(overrides?: Partial<PlayerView>): PlayerView {
         teamId: null,
         battleReady: false,
         mulliganDecision: null,
+        heroAbilityUsesThisTurn: 0,
+        heroOncePerGameUsed: false,
       },
       p1: {
         id: 'p1',
@@ -75,6 +77,8 @@ function makeMockView(overrides?: Partial<PlayerView>): PlayerView {
         teamId: null,
         battleReady: false,
         mulliganDecision: null,
+        heroAbilityUsesThisTurn: 0,
+        heroOncePerGameUsed: false,
       },
     },
     ...overrides,

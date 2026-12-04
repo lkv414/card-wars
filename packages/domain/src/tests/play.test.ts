@@ -184,6 +184,64 @@ describe('розыгрыш карт', () => {
     expect(s.instances[id]!.location).toBe('discard');
   });
 
+  it('вариант 2: сброс своего существа/строения с другой зоны снимает мороз (discard_from_field и play_card)', () => {
+    let s = startedMatch();
+    s = forceToHand(s, P1, 'vanilla-swamp');
+    const sacrifice = handCardId(s, P1, 'vanilla-swamp');
+    s = ok(s, { type: 'play_card', player: P1, instanceId: sacrifice, zone: 1 });
+    s = forceToHand(s, P1, 'vanilla-swamp');
+    const onFrozen = handCardId(s, P1, 'vanilla-swamp');
+    s = ok(s, { type: 'play_card', player: P1, instanceId: onFrozen, zone: 0 });
+    s = produce(s, (d) => {
+      d.players[P1]!.lands[0]!.frozen = true;
+      d.players[P1]!.actions = 4;
+    });
+
+    // Нельзя снять мороз с зоны картой, стоящей на этой же зоне
+    fail(
+      s,
+      { type: 'discard_from_field', player: P1, instanceId: onFrozen, unfreezeZone: 0 },
+      'unfreeze_card_invalid',
+    );
+    // Сброс с не-замороженной зоны 1, но ошибка по незамороженной зоне
+    fail(
+      s,
+      { type: 'discard_from_field', player: P1, instanceId: sacrifice, unfreezeZone: 2 },
+      'zone_not_frozen',
+    );
+    // Успешный сброс существа с зоны 1 снимает мороз с зоны 0
+    const sAfterFieldUnfreeze = ok(s, {
+      type: 'discard_from_field',
+      player: P1,
+      instanceId: sacrifice,
+      unfreezeZone: 0,
+    });
+    expect(sAfterFieldUnfreeze.players[P1]!.lands[0]!.frozen).toBe(false);
+    expect(sAfterFieldUnfreeze.players[P1]!.zones[1]!.creature).toBeNull();
+    expect(sAfterFieldUnfreeze.instances[sacrifice]!.location).toBe('discard');
+
+    // Через play_card { unfreezeWith } — тоже разрешено с другой зоны, запрещено с той же
+    s = forceToHand(s, P1, 'vanilla-swamp');
+    const incoming = handCardId(s, P1, 'vanilla-swamp');
+    fail(
+      s,
+      { type: 'play_card', player: P1, instanceId: incoming, zone: 0, unfreezeWith: onFrozen },
+      'unfreeze_card_invalid',
+    );
+    const sAfterPlayUnfreeze = ok(s, {
+      type: 'play_card',
+      player: P1,
+      instanceId: incoming,
+      zone: 0,
+      unfreezeWith: sacrifice,
+    });
+    expect(sAfterPlayUnfreeze.players[P1]!.lands[0]!.frozen).toBe(false);
+    expect(sAfterPlayUnfreeze.players[P1]!.zones[1]!.creature).toBeNull();
+    expect(sAfterPlayUnfreeze.players[P1]!.zones[0]!.creature).toBe(incoming);
+    expect(sAfterPlayUnfreeze.instances[sacrifice]!.location).toBe('discard');
+    expect(sAfterPlayUnfreeze.instances[onFrozen]!.location).toBe('discard');
+  });
+
   it('парные карты в этом режиме играть нельзя', () => {
     let s = startedMatch();
     s = produce(s, (d) => {

@@ -75,6 +75,8 @@ function buildView(): PlayerView {
     teamId: null,
     battleReady: false,
     mulliganDecision: null,
+    heroAbilityUsesThisTurn: 0,
+    heroOncePerGameUsed: false,
   });
 
   return {

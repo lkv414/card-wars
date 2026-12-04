@@ -76,6 +76,113 @@ describe('viewFor', () => {
     const view = viewFor(deps, play.state, 'p2');
     expect(view.players.p1!.discard).toHaveLength(1);
     expect(view.players.p1!.discard[0]!.instanceId).toBe(handId);
+    expect(view.players.p1!.heroAbilityUsesThisTurn).toBe(0);
+    expect(view.players.p1!.heroOncePerGameUsed).toBe(false);
+  });
+
+  it('пробрасывает heroAbilityUsesThisTurn, heroOncePerGameUsed и pending.damageDistribution', () => {
+    const s = newMatch();
+    const edited = JSON.parse(JSON.stringify(s)) as MatchState;
+    edited.abilityUses['p1:hero:0'] = edited.turn;
+    edited.players.p2!.heroOncePerGameUsed = true;
+
+    const c0 = edited.players.p1!.deck[0]!;
+    const c1 = edited.players.p1!.deck[1]!;
+    const spellId = edited.players.p1!.hand[0]!;
+    edited.instances[c0]!.location = 'field';
+    edited.instances[c0]!.zone = 0;
+    edited.instances[c0]!.slot = 'creature';
+    edited.instances[c0]!.damage = 2;
+    edited.players.p1!.zones[0]!.creature = c0;
+    edited.instances[c1]!.location = 'field';
+    edited.instances[c1]!.zone = 1;
+    edited.instances[c1]!.slot = 'creature';
+    edited.players.p1!.zones[1]!.creature = c1;
+    edited.instances[spellId]!.cardId = 'patch-6f8fdd1';
+    edited.instances[spellId]!.location = 'discard';
+    edited.pending = {
+      player: 'p1',
+      ask: { kind: 'target', askIndex: 0, collected: [] },
+      current: {
+        player: 'p1',
+        instanceId: spellId,
+        cardId: 'patch-6f8fdd1',
+        abilityIndex: 0,
+        trigger: 'on_cast',
+      },
+      queue: [],
+    };
+
+    const view = viewFor(deps, edited, 'p1');
+    expect(view.players.p1!.heroAbilityUsesThisTurn).toBe(1);
+    expect(view.players.p2!.heroOncePerGameUsed).toBe(true);
+    expect(view.pending?.damageDistribution).toEqual({
+      mode: 'reassign',
+      targetIds: [c0, c1],
+      allowLethal: false,
+    });
+
+    const addCatalog = {
+      ...deps.catalog,
+      getCard: (id: string) =>
+        id === 'test-add-dmg'
+          ? {
+              id: 'test-add-dmg',
+              name: 'Test Add',
+              type: 'spell' as const,
+              cost: 0,
+              landType: 'good' as const,
+              abilities: [
+                {
+                  kind: 'passive' as const,
+                  trigger: 'on_cast' as const,
+                  text: 'test',
+                  targets: [
+                    { kind: 'amount' as const, min: 0, max: 3 },
+                    { kind: 'damage_distribution' as const, mode: 'add' as const },
+                  ],
+                  effect: [
+                    { op: 'heal' as const, target: { kind: 'self_player' as const }, amount: { kind: 'chosen_amount' as const, index: 0 } },
+                    {
+                      op: 'distribute_damage' as const,
+                      among: { kind: 'each_creature_yours' as const },
+                      amount: { kind: 'chosen_amount' as const, index: 0 },
+                      cap: 'none' as const,
+                    },
+                  ],
+                },
+              ],
+            }
+          : deps.catalog.getCard(id),
+    };
+    edited.instances[spellId]!.cardId = 'test-add-dmg';
+    edited.pending = {
+      player: 'p1',
+      ask: { kind: 'effect_step', askIndex: 1, collected: [{ kind: 'amount', value: 3 }] },
+      current: {
+        player: 'p1',
+        instanceId: spellId,
+        cardId: 'test-add-dmg',
+        abilityIndex: 0,
+        trigger: 'on_cast',
+      },
+      queue: [],
+      resumeEffects: [
+        {
+          op: 'distribute_damage',
+          among: { kind: 'each_creature_yours' },
+          amount: { kind: 'chosen_amount', index: 0 },
+          cap: 'none',
+        },
+      ],
+    };
+    const addView = viewFor({ ...deps, catalog: addCatalog }, edited, 'p1');
+    expect(addView.pending?.damageDistribution).toEqual({
+      mode: 'add',
+      targetIds: [c0, c1],
+      totalToAdd: 3,
+      allowLethal: true,
+    });
   });
 });
 

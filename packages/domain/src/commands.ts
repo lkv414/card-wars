@@ -24,7 +24,7 @@ export type Command =
   | { type: 'resolve_choice'; player: PlayerId; answer: ChoiceAnswer }
   | { type: 'draw_extra'; player: PlayerId }
   | { type: 'discard_from_hand'; player: PlayerId; instanceId: string; unfreezeZone?: number }
-  | { type: 'discard_from_field'; player: PlayerId; instanceId: string }
+  | { type: 'discard_from_field'; player: PlayerId; instanceId: string; unfreezeZone?: number }
   | { type: 'go_battle'; player: PlayerId }
   /** Automatic transition sent by the adapter when the turn timer fires (docs/TECH.md). */
   | { type: 'time_expired'; player: PlayerId }

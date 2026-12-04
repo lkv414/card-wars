@@ -21,9 +21,11 @@ import {
   playerAccessoriesTransform,
   playmatSizeFor,
   slotLocalZ,
+  worldOfCompanion,
   worldOfDeck,
   worldOfDiscard,
   worldOfHero,
+  worldOfInstance,
   worldOfSlot,
   worldToLocal,
   zoneFromWorld,
@@ -291,6 +293,36 @@ describe('Coordinate transformations and zone hit testing', () => {
     // Hero is behind building
     expect(hero![2]).toBeGreaterThan(buildingSlot![2]);
   });
+
+  it('worldOfInstance locates creatures, buildings, and companions across players with y = 40', () => {
+    const view = makeMockView(['p1', 'p2']);
+    const cardBase = {
+      cardId: 'test',
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      burnTokens: 0,
+      flipped: false,
+      effAttack: 1,
+      effDefense: 1,
+    };
+    view.players.p1!.zones[1]!.creature = { ...cardBase, instanceId: 'cr-1' };
+    view.players.p2!.zones[2]!.building = { ...cardBase, instanceId: 'bd-2' };
+    view.players.p1!.companion = { ...cardBase, instanceId: 'comp-1' };
+
+    const crSlot = worldOfSlot(view, 'p1', 1, 'creature')!;
+    const bdSlot = worldOfSlot(view, 'p2', 2, 'building')!;
+    const compSlot = worldOfCompanion(view, 'p1')!;
+
+    expect(worldOfInstance(view, 'cr-1')).toEqual([crSlot[0], 40, crSlot[2]]);
+    expect(worldOfInstance(view, 'bd-2')).toEqual([bdSlot[0], 40, bdSlot[2]]);
+    expect(worldOfInstance(view, 'comp-1')).toEqual([compSlot[0], 40, compSlot[2]]);
+    expect(worldOfInstance(view, 'missing')).toBeNull();
+
+    view.players.p2!.eliminated = true;
+    expect(worldOfInstance(view, 'bd-2')).toBeNull();
+  });
 });
 
 describe('Coordinate transformations and zone hit testing', () => {
@@ -336,6 +368,36 @@ describe('Coordinate transformations and zone hit testing', () => {
     expect(creatureSlot![2]).toBeLessThan(buildingSlot![2]);
     // Hero is behind building
     expect(hero![2]).toBeGreaterThan(buildingSlot![2]);
+  });
+
+  it('worldOfInstance locates creatures, buildings, and companions across players with y = 40', () => {
+    const view = makeMockView(['p1', 'p2']);
+    const cardBase = {
+      cardId: 'test',
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      burnTokens: 0,
+      flipped: false,
+      effAttack: 1,
+      effDefense: 1,
+    };
+    view.players.p1!.zones[1]!.creature = { ...cardBase, instanceId: 'cr-1' };
+    view.players.p2!.zones[2]!.building = { ...cardBase, instanceId: 'bd-2' };
+    view.players.p1!.companion = { ...cardBase, instanceId: 'comp-1' };
+
+    const crSlot = worldOfSlot(view, 'p1', 1, 'creature')!;
+    const bdSlot = worldOfSlot(view, 'p2', 2, 'building')!;
+    const compSlot = worldOfCompanion(view, 'p1')!;
+
+    expect(worldOfInstance(view, 'cr-1')).toEqual([crSlot[0], 40, crSlot[2]]);
+    expect(worldOfInstance(view, 'bd-2')).toEqual([bdSlot[0], 40, bdSlot[2]]);
+    expect(worldOfInstance(view, 'comp-1')).toEqual([compSlot[0], 40, compSlot[2]]);
+    expect(worldOfInstance(view, 'missing')).toBeNull();
+
+    view.players.p2!.eliminated = true;
+    expect(worldOfInstance(view, 'bd-2')).toBeNull();
   });
 });
 

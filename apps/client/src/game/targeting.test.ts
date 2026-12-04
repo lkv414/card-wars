@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerView } from '@card-wars/protocol';
-import { pick, startForPending, validTargets } from './targeting';
+import { cards } from '@card-wars/content';
+import { pick, selectActiveAsk, startForActive, startForPending, validTargets } from './targeting';
 
 function makeMockView(players: string[], me: string = players[0]!): PlayerView {
   return {
@@ -117,5 +118,129 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
       { kind: 'player', playerId: 'p1' },
       { kind: 'player', playerId: 'p2' },
     ]);
+  });
+
+  it('excludes eliminated players from opponent_player and any_player', () => {
+    const view = makeMockView(['p1', 'p2', 'p3'], 'p1');
+    view.players.p2!.eliminated = true;
+    expect(validTargets(view, { kind: 'opponent_player' }, null, [])).toEqual([
+      { kind: 'player', playerId: 'p3' },
+    ]);
+    expect(validTargets(view, { kind: 'any_player' }, null, [])).toEqual([
+      { kind: 'player', playerId: 'p1' },
+      { kind: 'player', playerId: 'p3' },
+    ]);
+  });
+
+  it('filters own_hand_card by nameContains, landType, and already collected ids', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const pumpkinCard = cards.find((c) => c.name.toLowerCase().includes('тыква'))!;
+    const otherCard = cards.find((c) => !c.name.toLowerCase().includes('тыква') && c.landType !== pumpkinCard.landType)!;
+    view.myHand = [
+      { instanceId: 'h1', cardId: pumpkinCard.id },
+      { instanceId: 'h2', cardId: otherCard.id },
+    ];
+
+    // discardFromHandName on tykvovik-peredovik-120493e propagates filter.nameContains
+    const state = startForActive(view, 'floop', 'c1', 'tykvovik-peredovik-120493e')!;
+    expect(state.asks[0]!.filter?.nameContains).toBe('тыква');
+    expect(validTargets(view, state.asks[0]!, state.sourceInstanceId, [])).toEqual([
+      { kind: 'card', instanceId: 'h1' },
+    ]);
+
+    // landType filter on hand cards
+    expect(
+      validTargets(view, { kind: 'own_hand_card', filter: { landType: otherCard.landType } }, null, []),
+    ).toEqual([{ kind: 'card', instanceId: 'h2' }]);
+
+    // collected ids are excluded
+    expect(
+      validTargets(view, { kind: 'own_hand_card' }, null, [{ kind: 'card', instanceId: 'h1' }]),
+    ).toEqual([{ kind: 'card', instanceId: 'h2' }]);
+  });
+
+  it('includes companions in visible_card targets', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const companionCard = cards.find((c) => c.type === 'companion')!;
+    view.players.p2!.companion = {
+      instanceId: 'comp-1',
+      cardId: companionCard.id,
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      burnTokens: 0,
+      flipped: false,
+      effAttack: 0,
+      effDefense: 0,
+    };
+    expect(validTargets(view, { kind: 'visible_card' }, null, [])).toEqual([
+      { kind: 'card', instanceId: 'comp-1' },
+    ]);
+  });
+
+  it('removes 100-item cap on amount validTargets', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const targets = validTargets(view, { kind: 'amount', min: 0, max: 120 }, null, []);
+    expect(targets).toHaveLength(121);
+    expect(targets[120]).toEqual({ kind: 'amount', value: 120 });
+  });
+
+  it('startForActive play_card only inspects on_cast (not on_enters_play) and preserves unfreezeWith', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const etbWithTargets = cards.find(
+      (c) =>
+        c.type === 'creature' &&
+        c.abilities?.some((a) => a.trigger === 'on_enters_play' && (a.targets?.length ?? 0) > 0) &&
+        !c.abilities?.some((a) => a.trigger === 'on_cast'),
+    );
+    expect(etbWithTargets).toBeDefined();
+    expect(startForActive(view, 'play_card', 'h-etb', etbWithTargets!.id, 0)).toBeNull();
+
+    const spellWithTargets = cards.find(
+      (c) =>
+        c.type === 'spell' &&
+        c.abilities?.some((a) => a.trigger === 'on_cast' && !a.optional && !Array.isArray(a.effect) && (a.targets?.length ?? 0) > 0),
+    );
+    expect(spellWithTargets).toBeDefined();
+    const activeSpell = startForActive(view, 'play_card', 'h-spell', spellWithTargets!.id, 1, 'h-unfreeze');
+    expect(activeSpell).not.toBeNull();
+    expect(activeSpell!.base).toEqual({
+      type: 'play_card',
+      player: 'p1',
+      instanceId: 'h-spell',
+      zone: 1,
+      unfreezeWith: 'h-unfreeze',
+    });
+  });
+
+  it('selectActiveAsk resolves pending ask for me, null for opponent/optional, and active targeting', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    view.pending = {
+      player: 'p1',
+      kind: 'effect_step',
+      askIndex: 0,
+      askCount: 1,
+      cardId: 'firm-handshake-975645a',
+      abilityIndex: 0,
+    };
+    expect(selectActiveAsk(view, null)?.kind).toBe('opponent_player');
+
+    view.pending.kind = 'optional';
+    expect(selectActiveAsk(view, null)).toBeNull();
+
+    view.pending = {
+      player: 'p2',
+      kind: 'effect_step',
+      askIndex: 0,
+      askCount: 1,
+      cardId: 'firm-handshake-975645a',
+      abilityIndex: 0,
+    };
+    expect(selectActiveAsk(view, null)).toBeNull();
+
+    view.pending = null;
+    const active = startForActive(view, 'floop', 'c1', 'tykvovik-peredovik-120493e')!;
+    expect(selectActiveAsk(view, active)?.kind).toBe('own_hand_card');
   });
 });

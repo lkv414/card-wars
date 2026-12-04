@@ -1,4 +1,4 @@
-import { computeEff } from '@card-wars/domain';
+import { computeEff, pendingDamageDistribution } from '@card-wars/domain';
 import type { DomainDeps, MatchState, PlayerId } from '@card-wars/domain';
 import type { CardView, PendingChoiceView, PlayerPublicView, PlayerView, RevealedCardView, TeamView } from '@card-wars/protocol';
 
@@ -50,6 +50,7 @@ function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
   const kind = pending.ask.kind;
   const askCount = kind === 'optional' ? undefined : pendingAbility(deps, state)?.targets?.length;
   const current = pending.current;
+  const damageDistribution = pendingDamageDistribution(state, deps);
   return {
     player: pending.player,
     kind,
@@ -59,6 +60,7 @@ function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
     cardId: current.cardId ?? undefined,
     instanceId: current.instanceId,
     abilityIndex: current.abilityIndex,
+    ...(damageDistribution ? { damageDistribution } : {}),
   };
 }
 
@@ -76,6 +78,15 @@ export function viewFor(
   const players: Record<string, PlayerPublicView> = {};
   for (const pid of state.order) {
     const p = state.players[pid]!;
+    const heroUseKey = `${pid}:hero:0`;
+    const heroAbilityUsesThisTurn = Math.max(
+      state.abilityUseCounts[heroUseKey] ?? 0,
+      state.abilityUses[heroUseKey] === state.turn ? 1 : 0,
+    );
+    const heroOncePerGameUsed = Boolean(
+      p.heroOncePerGameUsed ||
+        (deps.catalog.getHero(p.heroId)?.ability?.oncePerGame && state.abilityUses[heroUseKey] !== undefined),
+    );
     players[pid] = {
       id: p.id,
       nickname: p.nickname,
@@ -108,6 +119,8 @@ export function viewFor(
       teamId: p.teamId,
       battleReady: p.battleReady,
       mulliganDecision: state.status === 'mulligan' ? (state.mulliganDecisions[pid] ?? null) : null,
+      heroAbilityUsesThisTurn,
+      heroOncePerGameUsed,
     };
   }
 

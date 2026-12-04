@@ -4,6 +4,7 @@ import type { LobbyCommand, LobbyView, PlayerView, TimerInfo } from '@card-wars/
 import type { Command } from '@card-wars/protocol';
 import type { TargetingState } from './game/targeting';
 import { parseSnapTarget } from './game/scene/cameraSnap';
+export { registerSourceAnchorElement, sourceAnchorSlot, type AnchorSlot } from './game/scene/sourceAnchorRef';
 
 // Client state (docs/TECH.md «Клиент»): the snapshot is the single source of
 // truth for the scene; events only feed animations and the log. UI state
@@ -74,6 +75,11 @@ export interface UiState {
   discardModalPlayer: string | null;
   combatForecastHover: boolean;
   hoveredCreatureInstanceId: string | null;
+  unfreezeMode: { zone: number; playInstanceId?: string } | null;
+  damageDraft: Record<string, number> | null;
+  damageInputStep: 1 | -1;
+  showcaseMinimized: boolean;
+  /** @deprecated Replaced by unfreezeMode; kept temporarily until M1/M2 remove legacy callers. */
   unfreezePrompt: { instanceId: string; zone: number } | null;
   handCollapsed: boolean;
   watchMode: boolean;
@@ -141,6 +147,10 @@ export const useGame = create<GameStore>(() => ({
     discardModalPlayer: null,
     combatForecastHover: false,
     hoveredCreatureInstanceId: null,
+    unfreezeMode: null,
+    damageDraft: null,
+    damageInputStep: 1,
+    showcaseMinimized: false,
     unfreezePrompt: null,
     handCollapsed: false,
     watchMode: false,

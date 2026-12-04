@@ -238,12 +238,28 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       if (inst.controller !== command.player || (inst.location !== 'field' && inst.location !== 'companion')) {
         throw new DomainError('card_not_in_play', 'card is not on your field');
       }
+      if (command.unfreezeZone !== undefined) {
+        if (command.unfreezeZone < 0 || command.unfreezeZone >= p.lands.length) {
+          throw new DomainError('zone_out_of_range', 'zone out of range');
+        }
+        if (!p.lands[command.unfreezeZone]!.frozen) {
+          throw new DomainError('zone_not_frozen', 'zone is not frozen');
+        }
+        if (inst.location !== 'field' || inst.zone === null || inst.zone === command.unfreezeZone) {
+          throw new DomainError(
+            'unfreeze_card_invalid',
+            'unfreeze requires an own creature or building from another zone',
+          );
+        }
+        p.lands[command.unfreezeZone]!.frozen = false;
+        emit(ctx, { type: 'land_changed', player: command.player, zone: command.unfreezeZone, change: 'unfrozen' });
+      }
+      const prevZone = inst.zone;
+      const from = inst.location === 'companion' ? 'companion' : 'field';
       if (inst.zone !== null && inst.slot) {
         clearZoneSlot(p.zones[inst.zone]!, inst.slot, command.instanceId);
       }
       if (inst.location === 'companion') p.companion = null;
-      const from = inst.location === 'companion' ? 'companion' : 'field';
-      const prevZone = inst.zone;
       inst.location = 'discard';
       inst.zone = null;
       inst.slot = null;

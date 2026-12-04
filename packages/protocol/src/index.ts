@@ -83,7 +83,18 @@ export const PlayerPublicViewSchema = z.object({
   teamId: z.string().nullable(),
   battleReady: z.boolean(),
   mulliganDecision: z.enum(['keep', 'mulligan']).nullable(),
+  heroAbilityUsesThisTurn: z.number().default(0),
+  heroOncePerGameUsed: z.boolean().default(false),
 });
+
+export const DamageDistributionViewSchema = z.object({
+  mode: z.enum(['reassign', 'add']),
+  targetIds: z.array(z.string()),
+  totalToAdd: z.number().optional(),
+  allowLethal: z.boolean(),
+});
+
+export type DamageDistributionView = z.infer<typeof DamageDistributionViewSchema>;
 
 /** Paused transition awaiting a decision (docs/MECHANICS-V2.md §6). */
 export const PendingChoiceViewSchema = z.object({
@@ -95,6 +106,7 @@ export const PendingChoiceViewSchema = z.object({
   cardId: z.string().optional(),
   instanceId: z.string().nullable().optional(),
   abilityIndex: z.number().optional(),
+  damageDistribution: DamageDistributionViewSchema.optional(),
 });
 
 export const PlayerViewSchema = z.object({
@@ -197,6 +209,7 @@ export const CommandSchema = z.discriminatedUnion('type', [
     type: z.literal('discard_from_field'),
     player: z.string(),
     instanceId: z.string(),
+    unfreezeZone: z.number().optional(),
   }),
   z.object({ type: z.literal('go_battle'), player: z.string() }),
   z.object({ type: z.literal('time_expired'), player: z.string() }),

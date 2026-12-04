@@ -5,10 +5,10 @@ import { emit, instance } from '../util';
 import type { Ctx } from '../util';
 import type { MatchState } from '../types';
 import { teammatesOf } from '../zones';
-import { conditionsHold, forSource, isTriggerSuppressed } from './modifiers';
+import { conditionsHold, forSource, isTriggerSuppressed, resolveStatAmount } from './modifiers';
 import { runEffect } from './effects';
 import { runMechanic } from './registry';
-import { validateChoices } from './resolve';
+import { resolveTarget, validateChoices, type ResolvedTarget } from './resolve';
 import type { EffectSource } from './source';
 import type { AbilitySpec, PlayerId, QueuedAbility, TargetChoice, Trigger, TriggerPayload, EffectSpec } from './types';
 
@@ -608,4 +608,62 @@ export function skipPending(draft: Draft<MatchState>, ctx: Ctx): void {
   }
   drainTriggers(draft, ctx);
   if (!draft.pending) afterEffects(draft, ctx);
+}
+
+export interface PendingDamageDistribution {
+  mode: 'reassign' | 'add';
+  targetIds: string[];
+  totalToAdd?: number;
+  allowLethal: boolean;
+}
+
+/**
+ * Pure domain view helper for `damage_distribution` asks: computes concrete
+ * targetIds via `resolveTarget`, `totalToAdd` via `resolveStatAmount`, and
+ * `allowLethal` via `cap === 'none'`.
+ */
+export function pendingDamageDistribution(
+  state: MatchState,
+  deps: Pick<Ctx, 'config' | 'catalog'>,
+): PendingDamageDistribution | undefined {
+  const pending = state.pending;
+  if (!pending || pending.ask.kind === 'optional') return undefined;
+  const ability = abilityOf(state, deps, pending.current);
+  if (!ability) return undefined;
+  const ask = ability.targets?.[pending.ask.askIndex];
+  if (!ask || ask.kind !== 'damage_distribution') return undefined;
+
+  const steps = pending.resumeEffects ?? (Array.isArray(ability.effect) ? ability.effect : ability.effect ? [ability.effect] : []);
+  const firstStep = steps[0];
+  const effect =
+    firstStep && (firstStep.op === 'distribute_damage' || firstStep.op === 'redistribute_damage')
+      ? firstStep
+      : steps.find(
+          (e): e is Extract<EffectSpec, { op: 'distribute_damage' | 'redistribute_damage' }> =>
+            e.op === 'distribute_damage' || e.op === 'redistribute_damage',
+        );
+  if (!effect) {
+    const ownCreatures = state.players[pending.player]?.zones
+      .map((z) => z.creature)
+      .filter((id): id is string => id !== null) ?? [];
+    return {
+      mode: ask.mode ?? 'reassign',
+      targetIds: ownCreatures,
+      allowLethal: false,
+    };
+  }
+
+  const source = effectSourceOf(pending.current);
+  const choices = pending.ask.collected;
+  const payload = pending.current.payload;
+  const targetIds = resolveTarget(state, deps, effect.among, source, choices, payload)
+    .filter((t): t is Extract<ResolvedTarget, { kind: 'creature' | 'building' }> => t.kind === 'creature' || t.kind === 'building')
+    .map((t) => t.instanceId);
+  const allowLethal = effect.cap === 'none';
+
+  if (effect.op === 'distribute_damage') {
+    const totalToAdd = resolveStatAmount(state, deps, source, effect.amount, payload, choices);
+    return { mode: 'add', targetIds, totalToAdd, allowLethal };
+  }
+  return { mode: 'reassign', targetIds, allowLethal };
 }

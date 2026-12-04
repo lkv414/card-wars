@@ -354,6 +354,33 @@ export function worldOfCompanion(view: PlayerView, pid: string): [number, number
   return [world.x, 8, world.z];
 }
 
+/** World anchor (y = 40) for any board card instance (creature, building, or companion). */
+export function worldOfInstance(
+  view: PlayerView,
+  instanceId: string,
+): [number, number, number] | null {
+  for (const pid of view.order) {
+    const p = view.players[pid];
+    if (!p || p.eliminated) continue;
+    for (let z = 0; z < p.zones.length; z++) {
+      const zone = p.zones[z]!;
+      if (zone.creature?.instanceId === instanceId) {
+        const pos = worldOfSlot(view, pid, z, 'creature');
+        return pos ? [pos[0], 40, pos[2]] : null;
+      }
+      if (zone.building?.instanceId === instanceId) {
+        const pos = worldOfSlot(view, pid, z, 'building');
+        return pos ? [pos[0], 40, pos[2]] : null;
+      }
+    }
+    if (p.companion?.instanceId === instanceId) {
+      const pos = worldOfCompanion(view, pid);
+      return pos ? [pos[0], 40, pos[2]] : null;
+    }
+  }
+  return null;
+}
+
 /** World transform of the player's draw deck: always to the left of their 1st land (zone 0). */
 export function deckWorldTransform(view: PlayerView, pid: string): BoardTransform | null {
   const lt0 = zoneWorldTransform(view, pid, 0);

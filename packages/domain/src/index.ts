@@ -16,6 +16,7 @@ export { applyCommand } from './match/apply';
 export { computeEff } from './stats';
 export { matchingLandCount } from './match/play';
 export { mirrorZoneIndex } from './zones';
+export { pendingDamageDistribution, type PendingDamageDistribution } from './mechanics/dispatch';
 export type {
   AbilitySpec,
   AdditionalCost,

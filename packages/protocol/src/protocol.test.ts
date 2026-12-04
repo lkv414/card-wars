@@ -17,6 +17,17 @@ describe('protocol schemas', () => {
       unfreezeWith: 'p1#1',
     });
     expect(cmd.type).toBe('play_card');
+
+    const unfreezeField = CommandSchema.parse({
+      type: 'discard_from_field',
+      player: 'p1',
+      instanceId: 'p1#2',
+      unfreezeZone: 1,
+    });
+    expect(unfreezeField.type).toBe('discard_from_field');
+    if (unfreezeField.type === 'discard_from_field') {
+      expect(unfreezeField.unfreezeZone).toBe(1);
+    }
   });
 
   it('отклоняет неизвестные команды', () => {

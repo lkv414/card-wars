@@ -3,7 +3,7 @@ import { afterEffects } from '../deaths';
 import { killInstance } from '../damage';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
-import { cardOf, emit, instance, moveId, player } from '../util';
+import { cardOf, clearZoneSlot, emit, instance, moveId, player } from '../util';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
@@ -239,7 +239,7 @@ export function handlePlayCard(
   }
   const slot = card.type === 'creature' ? 'creature' : 'building';
 
-  // Frozen land: discard a card from hand to remove the freeze first (docs/RULES.md «Земли»).
+  // Frozen land: discard another card from hand or an own creature/building from another zone first (docs/RULES.md «Земли»).
   const selfIcePermitted =
     card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land') &&
     (p.lands[zone]!.iceTokens ?? 0) > 0;
@@ -248,14 +248,36 @@ export function handlePlayCard(
       throw new DomainError('land_frozen', `zone ${zone} is frozen; unfreezeWith required`);
     }
     const unfreezeInst = instance(draft, unfreezeWith);
-    if (unfreezeInst.location !== 'hand' || unfreezeInst.controller !== playerId || unfreezeWith === instanceId) {
-      throw new DomainError('unfreeze_card_invalid', 'unfreezeWith must be another card in own hand');
+    const validHandUnfreeze =
+      unfreezeInst.location === 'hand' && unfreezeInst.controller === playerId && unfreezeWith !== instanceId;
+    const validFieldUnfreeze =
+      unfreezeInst.location === 'field' &&
+      unfreezeInst.controller === playerId &&
+      unfreezeInst.zone !== null &&
+      unfreezeInst.zone !== zone &&
+      (unfreezeInst.slot === 'creature' || unfreezeInst.slot === 'building');
+    if (!validHandUnfreeze && !validFieldUnfreeze) {
+      throw new DomainError(
+        'unfreeze_card_invalid',
+        'unfreezeWith must be another card in own hand or an own field card in another zone',
+      );
     }
-    unfreezeInst.location = 'discard';
-    moveId(p.hand, p.discard, unfreezeWith);
     p.lands[zone]!.frozen = false;
-    emit(ctx, { type: 'card_discarded', player: playerId, instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'hand' });
-    noteDiscard(draft, ctx, playerId, { instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'hand' });
+    if (validHandUnfreeze) {
+      unfreezeInst.location = 'discard';
+      moveId(p.hand, p.discard, unfreezeWith);
+      emit(ctx, { type: 'card_discarded', player: playerId, instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'hand' });
+      noteDiscard(draft, ctx, playerId, { instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'hand' });
+    } else {
+      const prevZone = unfreezeInst.zone!;
+      clearZoneSlot(p.zones[prevZone]!, unfreezeInst.slot!, unfreezeWith);
+      unfreezeInst.location = 'discard';
+      unfreezeInst.zone = null;
+      unfreezeInst.slot = null;
+      p.discard.push(unfreezeWith);
+      emit(ctx, { type: 'card_discarded', player: playerId, instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
+      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone);
+    }
     emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'unfrozen' });
   }
 

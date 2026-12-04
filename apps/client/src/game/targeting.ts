@@ -21,6 +21,7 @@ export interface TargetAsk {
     cardType?: string;
     maxCost?: number;
     cardIds?: string[];
+    nameContains?: string;
   };
   /** Числовой ввод (docs/MECHANICS-V2.md §H1). */
   min?: number;
@@ -65,6 +66,7 @@ function isOpponent(view: PlayerView, pid: string): boolean {
   if (pid === view.me) return false;
   const me = view.players[view.me]!;
   const other = view.players[pid]!;
+  if (other.eliminated) return false;
   if (me.teamId && other.teamId === me.teamId) return false;
   return true;
 }
@@ -98,13 +100,15 @@ function cardLandType(cardId: string): string | undefined {
   return catalog.getCard(cardId)?.landType;
 }
 
-/** Тип и стоимость карты из сброса (фильтр ask'а). */
+/** Тип и стоимость карты из руки/сброса (фильтр ask'а). */
 function discardCardPasses(cardId: string, filter: NonNullable<TargetAsk['filter']>): boolean {
   const card = catalog.getCard(cardId);
   if (!card) return false;
   if (filter.cardType && card.type !== filter.cardType) return false;
   if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(cardId)) return false;
+  if (filter.landType && card.landType !== filter.landType) return false;
+  if (filter.nameContains && !card.name.toLowerCase().includes(filter.nameContains.toLowerCase())) return false;
   return true;
 }
 
@@ -166,7 +170,9 @@ export function validTargets(
     case 'opponent_player':
       return view.order.filter((pid) => isOpponent(view, pid)).map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'any_player':
-      return view.order.map((pid) => ({ kind: 'player' as const, playerId: pid }));
+      return view.order
+        .filter((pid) => !view.players[pid]?.eliminated)
+        .map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'landscape':
       return allLands(view).filter((l) => {
         if (!ask.filter?.landType || l.kind !== 'landscape') return true;
@@ -230,10 +236,18 @@ export function validTargets(
         })
         .filter((c) => passes(c));
     }
-    case 'own_hand_card':
+    case 'own_hand_card': {
+      const pickedIds = new Set(
+        collected
+          .filter((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card')
+          .map((c) => c.instanceId),
+      );
+      if (sourceInstanceId) pickedIds.add(sourceInstanceId);
       return view.myHand
+        .filter((c) => !pickedIds.has(c.instanceId))
         .filter((c) => !ask.filter || discardCardPasses(c.cardId, ask.filter))
         .map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
+    }
     case 'own_discard_card':
       // Сброс публичен (docs/RULES.md), но выбирать можно только свой.
       return (view.players[view.me]?.discard ?? [])
@@ -246,7 +260,7 @@ export function validTargets(
           .map((c) => ({ kind: 'card' as const, instanceId: c.instanceId })),
       );
     case 'visible_card':
-      // Публичные карты: всё, что в игре, плюс все стопки сброса.
+      // Публичные карты: всё, что в игре (включая компаньонов), плюс все стопки сброса.
       return view.order.flatMap((pid) => {
         const p = view.players[pid]!;
         const onField = p.zones.flatMap((z) =>
@@ -254,6 +268,7 @@ export function validTargets(
         );
         const cards = [
           ...onField.map((instanceId) => ({ instanceId, cardId: findCardId(view, instanceId) ?? '' })),
+          ...(p.companion ? [{ instanceId: p.companion.instanceId, cardId: p.companion.cardId }] : []),
           ...p.discard,
         ];
         return cards
@@ -269,7 +284,8 @@ export function validTargets(
     case 'amount': {
       const min = ask.min ?? 0;
       const max = ask.max ?? 99;
-      return Array.from({ length: Math.min(max - min + 1, 100) }, (_unused, i) => ({
+      if (max < min) return [];
+      return Array.from({ length: max - min + 1 }, (_unused, i) => ({
         kind: 'amount' as const,
         value: min + i,
       }));
@@ -345,7 +361,11 @@ function buildAdditionalCostAsks(cost: AdditionalCostSpec | undefined): TargetAs
     asks.push({ kind: 'own_hand_card', label: 'Сбросьте карту с руки' });
   }
   if (cost.discardFromHandName) {
-    asks.push({ kind: 'own_hand_card', label: `Сбросьте карту со словом «${cost.discardFromHandName}»` });
+    asks.push({
+      kind: 'own_hand_card',
+      filter: { nameContains: cost.discardFromHandName },
+      label: `Сбросьте карту со словом «${cost.discardFromHandName}»`,
+    });
   }
   for (let i = 0; i < (cost.destroyOwnCreature ?? 0); i++) {
     asks.push({ kind: 'own_creature', label: 'Уничтожьте своё существо (цена)' });
@@ -359,6 +379,44 @@ function buildAdditionalCostAsks(cost: AdditionalCostSpec | undefined): TargetAs
   return asks;
 }
 
+function pendingAbilityOf(
+  view: PlayerView,
+  pending: NonNullable<PlayerView['pending']>,
+) {
+  const card = pending.cardId !== undefined ? catalog.getCard(pending.cardId) : null;
+  const hero = !card && view.players[pending.player]?.heroId
+    ? catalog.getHero(view.players[pending.player]!.heroId)
+    : null;
+  const ability = card
+    ? card.abilities?.[pending.abilityIndex ?? 0]
+    : hero?.ability;
+  return { card, hero, ability };
+}
+
+/**
+ * Единая точка истины для активного вопроса выбора (`TargetAsk`) клиента:
+ * при `view.pending` берёт ask сервера (только если ждут нас), иначе активный
+ * `targeting` (floop / play_card / hero_ability).
+ */
+export function selectActiveAsk(
+  view: PlayerView | null,
+  targeting: TargetingState | null,
+): TargetAsk | null {
+  if (!view) return null;
+  if (view.pending) {
+    if (view.pending.player !== view.me) return null;
+    if (view.pending.kind === 'target' || view.pending.kind === 'effect_step') {
+      const { ability } = pendingAbilityOf(view, view.pending);
+      return ability?.targets?.[view.pending.askIndex ?? 0] ?? null;
+    }
+    return null;
+  }
+  if (targeting && targeting.mode === 'active') {
+    return targeting.asks[targeting.askIndex] ?? null;
+  }
+  return null;
+}
+
 /** Начать active-таргетинг для розыгрыша/флюпа/героя; null — цели не нужны. */
 export function startForActive(
   view: PlayerView,
@@ -366,19 +424,20 @@ export function startForActive(
   instanceId: string | null,
   cardId: string,
   zone?: number,
+  unfreezeWith?: string,
 ): TargetingState | null {
   const fullAbility =
     kind === 'hero_ability'
       ? catalog.getHero(cardId)?.ability
       : kind === 'floop'
         ? catalog.getCard(cardId)?.abilities?.find((a) => a.kind === 'active')
-        : catalog.getCard(cardId)?.abilities?.find((a) => a.trigger === 'on_cast' || a.trigger === 'on_enters_play');
+        : catalog.getCard(cardId)?.abilities?.find((a) => a.trigger === 'on_cast');
   if (!fullAbility) return null;
   const sourceName = kind === 'hero_ability'
     ? catalog.getHero(cardId)?.name
     : catalog.getCard(cardId)?.name;
   const costAsks = buildAdditionalCostAsks(fullAbility.additionalCost as AdditionalCostSpec | undefined);
-  const declaredAsks = Array.isArray(fullAbility.effect) ? [] : (fullAbility.targets ?? []);
+  const declaredAsks = Array.isArray(fullAbility.effect) || fullAbility.optional ? [] : (fullAbility.targets ?? []);
   const asks = [...costAsks, ...declaredAsks];
   if (asks.length === 0) return null;
   return {
@@ -386,7 +445,13 @@ export function startForActive(
     base: kind === 'floop'
       ? { type: 'floop', player: view.me, instanceId: instanceId ?? '' }
       : kind === 'play_card'
-        ? { type: 'play_card', player: view.me, instanceId: instanceId ?? '', ...(zone !== undefined ? { zone } : {}) }
+        ? {
+            type: 'play_card',
+            player: view.me,
+            instanceId: instanceId ?? '',
+            ...(zone !== undefined ? { zone } : {}),
+            ...(unfreezeWith !== undefined ? { unfreezeWith } : {}),
+          }
         : { type: 'hero_ability', player: view.me },
     sourceInstanceId: kind === 'hero_ability' ? null : instanceId,
     asks,
@@ -401,13 +466,7 @@ export function startForPending(
   view: PlayerView,
   pending: NonNullable<PlayerView['pending']>,
 ): TargetingState | null {
-  const card = pending.cardId !== undefined ? catalog.getCard(pending.cardId) : null;
-  const hero = !card && view.players[pending.player]?.heroId
-    ? catalog.getHero(view.players[pending.player]!.heroId)
-    : null;
-  const ability = card
-    ? card.abilities?.[pending.abilityIndex ?? 0]
-    : hero?.ability;
+  const { card, hero, ability } = pendingAbilityOf(view, pending);
   if (!ability) return null;
   const asks = ability.targets ?? [];
   if (asks.length === 0) return null;
@@ -435,7 +494,14 @@ export function pick(
   if (!ask) return { accepted: false };
   const valid = ask.kind === 'damage_distribution'
     ? (candidate.kind === 'amounts' ? [candidate] : [])
-    : validTargets(view, ask, state.sourceInstanceId, state.collected);
+    : ask.kind === 'amount'
+      ? (candidate.kind === 'amount' &&
+         Number.isInteger(candidate.value) &&
+         candidate.value >= (ask.min ?? 0) &&
+         candidate.value <= (ask.max ?? 99)
+           ? [candidate]
+           : [])
+      : validTargets(view, ask, state.sourceInstanceId, state.collected);
   if (!valid.some((v) => JSON.stringify(v) === JSON.stringify(candidate))) return { accepted: false };
 
   if (state.mode === 'pending') {

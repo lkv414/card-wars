@@ -1,0 +1,129 @@
+/* =========================================================================
+   2. BASE & PLATFORM PRIMITIVES
+   ========================================================================= */
+@layer base {
+  html,
+  body {
+    margin: 0;
+    overflow-x: clip;
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+
+  body {
+    background-color: var(--cw-bg-canvas);
+    background-image:
+      radial-gradient(ellipse at 50% 0%, rgba(92, 122, 89, 0.28) 0%, transparent 65%),
+      repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 6px),
+      repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.07) 0 2px, transparent 2px 6px);
+    color: var(--cw-cream);
+    font-family: var(--cw-font-sans);
+  }
+
+  .ui-v2,
+  .ui-v2 :where(*, *::before, *::after),
+  .cw-felt-box,
+  .cw-paper-box,
+  .cw-dialog,
+  .hud,
+  .game-sidebar {
+    box-sizing: border-box;
+  }
+
+  /* Custom scrollbars — standard properties + progressive WebKit fallback */
+  :root,
+  .ui-v2,
+  .ui-v2 *,
+  .hud-sidebar-scroll,
+  .journal-panel-scroll,
+  .cw-dialog__body,
+  .unfreeze-card-list {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: auto;
+  }
+
+  @supports not (scrollbar-color: auto) {
+    :where(body, .ui-v2, .ui-v2 *, .hud-sidebar-scroll, .journal-panel-scroll, .cw-dialog__body)::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    :where(body, .ui-v2, .ui-v2 *, .hud-sidebar-scroll, .journal-panel-scroll, .cw-dialog__body)::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+
+    :where(body, .ui-v2, .ui-v2 *, .hud-sidebar-scroll, .journal-panel-scroll, .cw-dialog__body)::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 6px;
+      border: 2px solid var(--scrollbar-track);
+    }
+  }
+
+  button,
+  [role='button'],
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :is(button, a, input, select, textarea, [role='button'], [tabindex]):focus-visible {
+    outline: 3px solid var(--cw-gold);
+    outline-offset: 2px;
+  }
+
+  button {
+    font-family: inherit;
+    font-weight: 700;
+    border: 2px solid var(--cw-ink);
+    border-radius: 10px;
+    padding: var(--space-2) 14px;
+    background: var(--cw-dark);
+    color: var(--cw-cream);
+    cursor: pointer;
+    transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease, filter 0.12s ease;
+  }
+
+  button:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: 16px;
+    border: 2px solid var(--cw-ink);
+    border-radius: 10px;
+    padding: 9px 12px;
+    background: var(--cw-bg-felt-deep);
+    color: var(--cw-cream);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--cw-sage-muted);
+    opacity: 0.75;
+  }
+
+  textarea {
+    width: 100%;
+    resize: vertical;
+  }
+
+  /* Native <dialog> scroll containment & modal top-layer framing */
+  dialog:modal {
+    overscroll-behavior: contain;
+    margin: auto;
+    max-width: min(92vw, 760px);
+    max-height: 90dvh;
+    overflow: hidden;
+  }
+
+  dialog::backdrop {
+    background: rgba(18, 28, 20, 0.72);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}

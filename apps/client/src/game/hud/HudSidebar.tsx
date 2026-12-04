@@ -14,6 +14,7 @@ import {
 import { startForActive } from '../targeting';
 import { heroNameOf } from './names';
 import { soundEngine } from '../../sound/SoundEngine';
+import { CwDialog } from '../../components/CwDialog';
 import {
   IconBolt,
   IconCards,
@@ -834,35 +835,13 @@ export function HudSidebar({ code }: HudSidebarProps) {
 }
 
 function HelpDialog({ onClose }: { onClose: () => void }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialogRef}
-      className="cw-dialog cw-felt-box"
-      aria-labelledby="help-title"
+    <CwDialog
+      open
       onClose={onClose}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      title="Управление и правила"
+      titleId="help-title"
     >
-      <div className="cw-dialog__head">
-        <h2 id="help-title" className="cw-ink-title">
-          Управление и правила
-        </h2>
-        <button
-          type="button"
-          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-          onClick={onClose}
-          aria-label="Закрыть"
-        >
-          <IconClose size={14} />
-        </button>
-      </div>
       <div className="cw-paper-box" style={{ padding: 12, fontSize: 13, lineHeight: 1.5 }}>
         <p><b>Розыгрыш карты:</b> перетащите карту из руки на подходящую землю (или кликните карту и затем землю).</p>
         <p><b>Флюп (приём):</b> зажмите существо или строение на столе ~0.65 сек.</p>
@@ -870,7 +849,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <p><b>Сброс карты:</b> перетащите карту на стопку сброса (или в правый нижний угол на телефоне).</p>
         <p><b>Камера:</b> свайп, WASD или клик по игроку в списке. <b>H</b> — скрыть/показать руку.</p>
       </div>
-    </dialog>
+    </CwDialog>
   );
 }
 
@@ -885,36 +864,15 @@ function DirectUnfreezeDialog({
   playerId: string;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [selectedZone, setSelectedZone] = useState(frozenZones[0]!);
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialogRef}
-      className="cw-dialog cw-felt-box unfreeze-dialog"
-      aria-labelledby="direct-unfreeze-title"
+    <CwDialog
+      open
       onClose={onClose}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      className="cw-felt-box unfreeze-dialog"
+      title={<><IconSnowflake size={18} /> Разморозить землю</>}
+      titleId="direct-unfreeze-title"
     >
-      <div className="cw-dialog__head">
-        <h2 id="direct-unfreeze-title" className="cw-ink-title">
-          <IconSnowflake size={18} /> Разморозить землю
-        </h2>
-        <button
-          type="button"
-          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-          onClick={onClose}
-          aria-label="Закрыть"
-        >
-          <IconClose size={14} />
-        </button>
-      </div>
       {frozenZones.length > 1 && (
         <div className="row" style={{ gap: 6, marginBottom: 10 }}>
           {frozenZones.map((z) => (
@@ -954,7 +912,7 @@ function DirectUnfreezeDialog({
           );
         })}
       </div>
-    </dialog>
+    </CwDialog>
   );
 }
 
@@ -965,58 +923,14 @@ function SurrenderDialog({
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const pointerDownOutsideRef = useRef(false);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) {
-      el.showModal();
-    }
-  }, []);
-
-  const isOutsideDialog = (e: React.PointerEvent<HTMLDialogElement>) => {
-    const el = dialogRef.current;
-    if (!el) return false;
-    const rect = el.getBoundingClientRect();
-    return (
-      e.clientX < rect.left ||
-      e.clientX > rect.right ||
-      e.clientY < rect.top ||
-      e.clientY > rect.bottom
-    );
-  };
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="cw-dialog cw-felt-box surrender-dialog"
-      aria-labelledby="surrender-title"
+    <CwDialog
+      open
       onClose={onClose}
-      onPointerDown={(e) => {
-        pointerDownOutsideRef.current = e.target === dialogRef.current && isOutsideDialog(e);
-      }}
-      onPointerUp={(e) => {
-        if (pointerDownOutsideRef.current && e.target === dialogRef.current && isOutsideDialog(e)) {
-          onClose();
-        }
-        pointerDownOutsideRef.current = false;
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      className="cw-felt-box surrender-dialog"
+      title={<><IconFlag size={18} /> Сдаться в партии?</>}
+      titleId="surrender-title"
     >
-      <div className="cw-dialog__head">
-        <h2 id="surrender-title" className="cw-ink-title">
-          <IconFlag size={18} /> Сдаться в партии?
-        </h2>
-        <button
-          type="button"
-          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-          onClick={onClose}
-          aria-label="Закрыть"
-        >
-          <IconClose size={14} />
-        </button>
-      </div>
       <p className="hint">
         Вы уверены, что хотите признать поражение? Это действие необратимо: вашему герою будет
         засчитано поражение.
@@ -1038,6 +952,6 @@ function SurrenderDialog({
           Отмена
         </button>
       </div>
-    </dialog>
+    </CwDialog>
   );
 }

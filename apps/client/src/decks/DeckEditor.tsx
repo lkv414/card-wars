@@ -22,6 +22,7 @@ import {
 import { CATALOG_ZOOM_SCALE, DECK_ZOOM_SCALE, computeZoomOrigin } from './cardZoom';
 import { LAND_META, getLandArts, resolveLandImageUrl } from './landImages';
 import { soundEngine } from '../sound/SoundEngine';
+import { CwDialog } from '../components/CwDialog';
 import {
   IconCheck,
   IconClose,
@@ -77,11 +78,6 @@ function hasFloop(card: CardData): boolean {
   if (card.abilities?.some((a) => a.kind === 'active')) return true;
   if (!card.description) return false;
   return /при[её]м|флюп|floop/i.test(card.description);
-}
-
-function isPointerOutside(e: ReactPointerEvent<HTMLDialogElement>): boolean {
-  const rect = e.currentTarget.getBoundingClientRect();
-  return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
 }
 
 const cardById = new Map(cards.map((c) => [c.id, c]));
@@ -203,15 +199,6 @@ export function DeckEditor({
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const heroDialogRef = useRef<HTMLDialogElement | null>(null);
-  const landDialogRef = useRef<HTMLDialogElement | null>(null);
-  const clearDialogRef = useRef<HTMLDialogElement | null>(null);
-  const rerollDialogRef = useRef<HTMLDialogElement | null>(null);
-  const heroOutsideRef = useRef(false);
-  const landOutsideRef = useRef(false);
-  const clearOutsideRef = useRef(false);
-  const rerollOutsideRef = useRef(false);
-
   const catalogScrollRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -230,64 +217,7 @@ export function DeckEditor({
     };
   }, []);
 
-  // Sync native <dialog> modals
-  useEffect(() => {
-    const dialog = heroDialogRef.current;
-    if (!dialog) return;
-    if (heroPickerOpen) {
-      if (!dialog.open) {
-        soundEngine.playModalOpen();
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      soundEngine.playModalClose();
-      dialog.close();
-    }
-  }, [heroPickerOpen]);
-
-  useEffect(() => {
-    const dialog = landDialogRef.current;
-    if (!dialog) return;
-    if (openLandSlot !== null) {
-      if (!dialog.open) {
-        soundEngine.playModalOpen();
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      soundEngine.playModalClose();
-      dialog.close();
-    }
-  }, [openLandSlot]);
-
-  useEffect(() => {
-    const dialog = clearDialogRef.current;
-    if (!dialog) return;
-    if (confirmClear) {
-      if (!dialog.open) {
-        soundEngine.playModalOpen();
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      soundEngine.playModalClose();
-      dialog.close();
-    }
-  }, [confirmClear]);
-
-  useEffect(() => {
-    const dialog = rerollDialogRef.current;
-    if (!dialog) return;
-    if (confirmReroll) {
-      if (!dialog.open) {
-        soundEngine.playModalOpen();
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      soundEngine.playModalClose();
-      dialog.close();
-    }
-  }, [confirmReroll]);
-
-  // Keyboard navigation: Escape key closes active mobile drawers/menus (native <dialog> handles its own Esc)
+  // Keyboard navigation: Escape key closes active mobile drawers/menus (CwDialog handles its own Esc)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -1262,37 +1192,17 @@ export function DeckEditor({
       </aside>
 
       {/* Hero Visual Picker Dialog */}
-      <dialog
-        ref={heroDialogRef}
-        className="cw-dialog cw-dialog--heroes cw-felt-box"
-        aria-labelledby="hero-picker-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onPointerDown={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype)) {
-            heroOutsideRef.current = isPointerOutside(e);
-          }
+      <CwDialog
+        open={heroPickerOpen}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setHeroPickerOpen(false);
         }}
-        onPointerUp={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype) && heroOutsideRef.current && isPointerOutside(e)) {
-            e.currentTarget.close();
-          }
-          heroOutsideRef.current = false;
-        }}
-        onClose={() => setHeroPickerOpen(false)}
+        onOpen={() => soundEngine.playModalOpen()}
+        className="cw-dialog--heroes cw-felt-box"
+        title={`Выбор героя (${heroes.length})`}
+        titleId="hero-picker-dialog-title"
       >
-        <div className="cw-dialog__head">
-          <h2 id="hero-picker-dialog-title" className="cw-ink-title">
-            Выбор героя ({heroes.length})
-          </h2>
-          <button
-            type="button"
-            className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-            onClick={() => setHeroPickerOpen(false)}
-            aria-label="Закрыть выбор героя"
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
         <div className="cw-dialog__body">
           <input
             type="search"
@@ -1334,42 +1244,22 @@ export function DeckEditor({
             })}
           </div>
         </div>
-      </dialog>
+      </CwDialog>
 
       {/* Land & Art Picker Dialog */}
-      <dialog
-        ref={landDialogRef}
-        className="cw-dialog cw-dialog--lands cw-felt-box"
-        aria-labelledby="land-picker-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onPointerDown={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype)) {
-            landOutsideRef.current = isPointerOutside(e);
-          }
+      <CwDialog
+        open={openLandSlot !== null}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setOpenLandSlot(null);
         }}
-        onPointerUp={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype) && landOutsideRef.current && isPointerOutside(e)) {
-            e.currentTarget.close();
-          }
-          landOutsideRef.current = false;
-        }}
-        onClose={() => setOpenLandSlot(null)}
+        onOpen={() => soundEngine.playModalOpen()}
+        className="cw-dialog--lands cw-felt-box"
+        title={openLandSlot !== null ? `Земля для слота #${openLandSlot + 1}` : undefined}
+        titleId="land-picker-dialog-title"
       >
         {openLandSlot !== null && (
           <>
-            <div className="cw-dialog__head">
-              <h2 id="land-picker-dialog-title" className="cw-ink-title">
-                Земля для слота #{openLandSlot + 1}
-              </h2>
-              <button
-                type="button"
-                className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-                onClick={() => setOpenLandSlot(null)}
-                aria-label="Закрыть выбор земли"
-              >
-                <IconClose size={14} />
-              </button>
-            </div>
             <div className="cw-dialog__body">
               <div className="cw-land-type-tabs" role="tablist" aria-label="Типы земель">
                 {PLAYABLE_LAND_TYPES.map((type) => {
@@ -1444,40 +1334,19 @@ export function DeckEditor({
             </div>
           </>
         )}
-      </dialog>
+      </CwDialog>
 
       {/* Dialog: Confirm Clear Deck */}
-      <dialog
-        ref={clearDialogRef}
-        className="cw-dialog cw-felt-box"
-        aria-labelledby="clear-deck-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onPointerDown={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype)) {
-            clearOutsideRef.current = isPointerOutside(e);
-          }
+      <CwDialog
+        open={confirmClear}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setConfirmClear(false);
         }}
-        onPointerUp={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype) && clearOutsideRef.current && isPointerOutside(e)) {
-            e.currentTarget.close();
-          }
-          clearOutsideRef.current = false;
-        }}
-        onClose={() => setConfirmClear(false)}
+        onOpen={() => soundEngine.playModalOpen()}
+        title="Очистить колоду?"
+        titleId="clear-deck-dialog-title"
       >
-        <div className="cw-dialog__head">
-          <h2 id="clear-deck-dialog-title" className="cw-ink-title">
-            Очистить колоду?
-          </h2>
-          <button
-            type="button"
-            className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-            onClick={() => setConfirmClear(false)}
-            aria-label="Закрыть"
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
         <div className="cw-dialog__body">
           <p className="hint">Все набранные карты ({draft.cards.length} шт.) будут убраны из колоды.</p>
         </div>
@@ -1502,40 +1371,19 @@ export function DeckEditor({
             Очистить
           </button>
         </div>
-      </dialog>
+      </CwDialog>
 
       {/* Dialog: Confirm Re-roll Deck */}
-      <dialog
-        ref={rerollDialogRef}
-        className="cw-dialog cw-felt-box"
-        aria-labelledby="reroll-deck-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onPointerDown={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype)) {
-            rerollOutsideRef.current = isPointerOutside(e);
-          }
+      <CwDialog
+        open={confirmReroll}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setConfirmReroll(false);
         }}
-        onPointerUp={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype) && rerollOutsideRef.current && isPointerOutside(e)) {
-            e.currentTarget.close();
-          }
-          rerollOutsideRef.current = false;
-        }}
-        onClose={() => setConfirmReroll(false)}
+        onOpen={() => soundEngine.playModalOpen()}
+        title="Пересобрать колоду случайно?"
+        titleId="reroll-deck-dialog-title"
       >
-        <div className="cw-dialog__head">
-          <h2 id="reroll-deck-dialog-title" className="cw-ink-title">
-            Пересобрать колоду случайно?
-          </h2>
-          <button
-            type="button"
-            className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-            onClick={() => setConfirmReroll(false)}
-            aria-label="Закрыть"
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
         <div className="cw-dialog__body">
           <p className="hint">
             В колоде уже 40 карт. Все текущие карты будут заменены сбалансированным случайным набором под выбранные земли.
@@ -1558,7 +1406,7 @@ export function DeckEditor({
             <IconDice size={14} /> Заполнить заново
           </button>
         </div>
-      </dialog>
+      </CwDialog>
     </main>
   );
 }

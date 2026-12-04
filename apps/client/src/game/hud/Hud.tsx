@@ -9,6 +9,7 @@ import {
   OrientationGate,
 } from './DiegeticHud';
 import { soundEngine } from '../../sound/SoundEngine';
+import { CwDialog } from '../../components/CwDialog';
 import { IconChat, IconClose, IconHeart, IconSnowflake, IconSword, IconTarget, IconUsers } from '../../components/Icons';
 
 /** HUD поверх 3D-канваса (docs/UI.md «Панель игрока»): всё кнопочное — DOM. */
@@ -708,63 +709,19 @@ function UnfreezeDialog({
   view: PlayerView;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const pointerDownOutsideRef = useRef(false);
-
   const playedCard = view.myHand.find((c) => c.instanceId === prompt.instanceId);
   const playedMeta = playedCard ? catalog.getCard(playedCard.cardId) : undefined;
   const otherCards = view.myHand.filter((c) => c.instanceId !== prompt.instanceId);
 
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) {
-      soundEngine.playModalOpen();
-      el.showModal();
-    }
-  }, []);
-
-  const isOutsideDialog = (e: React.PointerEvent<HTMLDialogElement>) => {
-    const el = dialogRef.current;
-    if (!el) return false;
-    const rect = el.getBoundingClientRect();
-    return (
-      e.clientX < rect.left ||
-      e.clientX > rect.right ||
-      e.clientY < rect.top ||
-      e.clientY > rect.bottom
-    );
-  };
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="cw-dialog cw-felt-box unfreeze-dialog"
-      aria-labelledby="unfreeze-title"
+    <CwDialog
+      open
       onClose={onClose}
-      onPointerDown={(e) => {
-        pointerDownOutsideRef.current = e.target === dialogRef.current && isOutsideDialog(e);
-      }}
-      onPointerUp={(e) => {
-        if (pointerDownOutsideRef.current && e.target === dialogRef.current && isOutsideDialog(e)) {
-          onClose();
-        }
-        pointerDownOutsideRef.current = false;
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      onOpen={() => soundEngine.playModalOpen()}
+      className="cw-felt-box unfreeze-dialog"
+      title={<><IconSnowflake size={18} /> Разморозка земли</>}
+      titleId="unfreeze-title"
     >
-      <div className="cw-dialog__head">
-        <h2 id="unfreeze-title" className="cw-ink-title">
-          <IconSnowflake size={18} /> Разморозка земли
-        </h2>
-        <button
-          type="button"
-          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-          onClick={onClose}
-          aria-label="Закрыть"
-        >
-          <IconClose size={14} />
-        </button>
-      </div>
       <p className="hint">
         Земля в <b>зоне {prompt.zone + 1}</b> заморожена. Чтобы разыграть{' '}
         <b>«{playedMeta?.name ?? 'карту'}»</b>, выберите карту из руки для сброса:
@@ -801,7 +758,7 @@ function UnfreezeDialog({
           Отмена
         </button>
       </div>
-    </dialog>
+    </CwDialog>
   );
 }
 
@@ -832,35 +789,13 @@ function DiscardBrowserDialog({
   player: PlayerView['players'][string];
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialogRef}
-      className="cw-dialog cw-felt-box"
-      aria-labelledby="discard-browser-title"
+    <CwDialog
+      open
       onClose={onClose}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      title={`Сброс: ${player.nickname} (${player.discard.length})`}
+      titleId="discard-browser-title"
     >
-      <div className="cw-dialog__head">
-        <h2 id="discard-browser-title" className="cw-ink-title">
-          Сброс: {player.nickname} ({player.discard.length})
-        </h2>
-        <button
-          type="button"
-          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-          onClick={onClose}
-          aria-label="Закрыть"
-        >
-          <IconClose size={14} />
-        </button>
-      </div>
       {player.discard.length === 0 ? (
         <p className="hint">Сброс пуст</p>
       ) : (
@@ -896,6 +831,6 @@ function DiscardBrowserDialog({
           })}
         </div>
       )}
-    </dialog>
+    </CwDialog>
   );
 }

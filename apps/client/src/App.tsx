@@ -1,11 +1,13 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
 import { PRIMARY_LAND_IMAGES } from './decks/landImages';
 import { makeRoomCode } from './roomCode';
 import { setQuality, useGame } from './store';
 import { PwaInstallButton, PwaInstallPrompt } from './pwa';
 import { soundEngine } from './sound/SoundEngine';
-import { IconBook, IconBot, IconClose, IconMusic, IconSettings, IconSword, IconVolumeOff, IconVolumeOn } from './components/Icons';
+import { CwDialog } from './components/CwDialog';
+import { IconBook, IconBot, IconMusic, IconSettings, IconSword, IconVolumeOff, IconVolumeOn } from './components/Icons';
+import './styles/fonts.css';
 import './styles.css';
 
 import { APP_VERSION } from './version';
@@ -154,17 +156,6 @@ function MainMenu({
   const [volume, setVolume] = useState(() => Math.round(soundEngine.getSettings().volume * 100));
   const [music, setMusic] = useState(() => soundEngine.isMusicEnabled());
   const [shake, setShake] = useState(() => soundEngine.isShakeEnabled());
-  const settingsDialogRef = useRef<HTMLDialogElement | null>(null);
-
-  useEffect(() => {
-    const dialog = settingsDialogRef.current;
-    if (!dialog) return;
-    if (settingsOpen) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [settingsOpen]);
 
   return (
     <main className="main-menu ui-v2 treehouse-menu">
@@ -279,34 +270,16 @@ function MainMenu({
         </div>
       </div>
 
-      <dialog
-        ref={settingsDialogRef}
-        className="cw-settings-dialog cw-felt-box"
-        aria-labelledby="cw-settings-title"
-        onCancel={(e) => {
-          e.preventDefault();
+      <CwDialog
+        open={settingsOpen}
+        onClose={() => {
+          soundEngine.playButtonClick();
           setSettingsOpen(false);
         }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setSettingsOpen(false);
-        }}
+        className="cw-settings-dialog cw-felt-box"
+        titleId="cw-settings-title"
+        title={<><IconSettings size={18} /> Настройки</>}
       >
-        <div className="cw-settings-head">
-          <h2 id="cw-settings-title" className="cw-ink-title">
-            <IconSettings size={18} /> Настройки
-          </h2>
-          <button
-            type="button"
-            className="cw-btn-3d btn-dark btn-sm"
-            aria-label="Закрыть настройки"
-            onClick={() => {
-              soundEngine.playButtonClick();
-              setSettingsOpen(false);
-            }}
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
 
         <div className="cw-settings-body cw-paper-box">
           <div className="cw-setting-row">
@@ -411,7 +384,7 @@ function MainMenu({
             Готово
           </button>
         </div>
-      </dialog>
+      </CwDialog>
     </main>
   );
 }

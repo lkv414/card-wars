@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
 import {
   decodeDeckCode,
@@ -18,12 +18,8 @@ import { PLAYABLE_LAND_TYPES } from './landImages';
 import { DeckEditor, clearEditorDraft, loadEditorDraft } from './DeckEditor';
 import { DeckPreview } from './DeckPreview';
 import { soundEngine } from '../sound/SoundEngine';
-import { IconArrowLeft, IconCheck, IconClose } from '../components/Icons';
-
-function isPointerOutside(e: ReactPointerEvent<HTMLDialogElement>): boolean {
-  const rect = e.currentTarget.getBoundingClientRect();
-  return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
-}
+import { CwDialog } from '../components/CwDialog';
+import { IconArrowLeft, IconCheck } from '../components/Icons';
 
 export function DecksScreen({ onBack }: { onBack: () => void }) {
   const [decks, setDecks] = useState<SavedDeck[]>(() => loadDecks());
@@ -35,8 +31,6 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
   const [deletingDeck, setDeletingDeck] = useState<SavedDeck | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
-  const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
-  const deletePressedOutsideRef = useRef(false);
 
   const clearToastTimer = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -75,20 +69,6 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     return () => clearToastTimer();
   }, [clearToastTimer]);
-
-  useEffect(() => {
-    const dialog = deleteDialogRef.current;
-    if (!dialog) return;
-    if (deletingDeck) {
-      if (!dialog.open) {
-        soundEngine.playModalOpen();
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      soundEngine.playModalClose();
-      dialog.close();
-    }
-  }, [deletingDeck]);
 
   const persist = (next: SavedDeck[]) => {
     setDecks(next);
@@ -387,39 +367,18 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      <dialog
-        ref={deleteDialogRef}
-        className="cw-dialog cw-felt-box"
-        aria-labelledby="delete-deck-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onPointerDown={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype)) {
-            deletePressedOutsideRef.current = isPointerOutside(e);
-          }
+      <CwDialog
+        open={Boolean(deletingDeck)}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setDeletingDeck(null);
         }}
-        onPointerUp={(e) => {
-          if (!('closedBy' in HTMLDialogElement.prototype) && deletePressedOutsideRef.current && isPointerOutside(e)) {
-            e.currentTarget.close();
-          }
-          deletePressedOutsideRef.current = false;
-        }}
-        onClose={() => setDeletingDeck(null)}
+        onOpen={() => soundEngine.playModalOpen()}
+        title="Удалить колоду?"
+        titleId="delete-deck-dialog-title"
       >
         {deletingDeck && (
           <>
-            <div className="cw-dialog__head">
-              <h2 id="delete-deck-dialog-title" className="cw-ink-title">
-                Удалить колоду?
-              </h2>
-              <button
-                type="button"
-                className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-                onClick={() => setDeletingDeck(null)}
-                aria-label="Закрыть"
-              >
-                <IconClose size={14} />
-              </button>
-            </div>
             <div className="cw-dialog__body">
               <p>
                 Вы уверены, что хотите удалить колоду «<strong>{deletingDeck.name}</strong>»? Это действие нельзя отменить.
@@ -444,7 +403,7 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
             </div>
           </>
         )}
-      </dialog>
+      </CwDialog>
     </main>
   );
 }

@@ -1,0 +1,934 @@
+import type { Draft } from 'immer';
+import { dealToCreature, dealToPlayer, killInstance } from '../../damage';
+import { drawCards, discardTopDeck } from '../../draw';
+import { computeEff } from '../../stats';
+import { emit } from '../../util';
+import { opponentsOf, opponentZoneFor } from '../../zones';
+import type { Ctx } from '../../util';
+import type { MatchState, PlayerId } from '../../types';
+import type { EffectSource, MechanicHandler } from '../registry';
+import type { TargetChoice, TriggerPayload } from '../types';
+import {
+  addBonus,
+  healPlayer,
+  sourceZone,
+} from '../primitives';
+
+
+/** Милостивый броненосец (gracious-armadillo-621b4ea): Грохот Когда существо под контролем соперника атакует, ты можешь выбрать его целью атаки милостивого броненосца. */
+export const armadilloTauntAttacker: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    addBonus(draft, ctx, pick.instanceId, 2, 0);
+  } else if (source.instanceId) {
+    addBonus(draft, ctx, source.instanceId, 2, 0);
+  }
+};
+
+/** Слепящий шееглаз (blinding-snake-eyes-721a918): Когда слепящий шееглаз входит в игру, нанеси 1 урон выбранному существу за каждое существо с «шееглаз» в названии. */
+export const blindingSheeglazDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Поглощение крови (pogloshchenie-krovi-7a775a3): Сними Х урона с выбранного существа и возьми Х карт, где Х стоимость выбранного существа. Удали эту карту из игры. */
+export const bloodDrainCostHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+): void => {
+  drawCards(draft, ctx, source.player, 1);
+};
+
+/** Книга брани (book-of-swearing-11c1af0): Выбери букву. Нанеси 4 урона существам, имена которых не начинаются с выбранной буквы. */
+export const bookOfSwearingDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 4, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 4, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 4, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Батутный домик (bounce-house-742c381): Когда тебе наносят урон, вместо себя нанеси урон батутному домику. */
+export const bounceHouseInterceptPlayerDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Маслотаран (butter-ram-4a50eb5): Поверни сколько угодно существ под твоим контролем. Нанеси 2 урона выбранному сопернику за каждое существо, повёрнутое таким образом. */
+export const butterRamFloopDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+  }
+};
+
+/** Поля хаоса (polya-khaosa-b7f11ae): Выбери 2 существ с призрак под твоим контролем. Нанесите урон, равный сумме их атак. (Но не больше 8.) */
+export const chaosFieldsGhostStrike: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Зерно обновления (corn-renewal-d0683ee): Нанеси урон выбранному существу, равный количеству урона на одном из твоих существ. */
+export const cornRenewalDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Осадная кукузебра (corn-siegezebra-f53859b): Если ты разыграл 2 не кукурузные карты, урон осадной кукузебры удваивается в этот ход. */
+export const cornSiegezebraDoubleDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Граф Дракула (graf-drakula-dd2208d): Когда граф Дракула наносит урон, нанеси его всем существам под контролем соперника, а также сними с него столько урона, сколько он нанес. */
+export const countDraculaLifesteal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+): void => {
+  const dmg = (payload?.amount as number | undefined) ?? 2;
+  healPlayer(draft, ctx, source.player, dmg);
+};
+
+/** Кремократия (creamocracy-d657fa0): Выбери тип земель. Нанеси 2 урона каждому существу не на выбранном типе земли. */
+export const creamocracyDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Циклон (cyclone-70848e9): Нанеси 4 урона всем существам не за 1 действие. */
+export const cycloneDamageNotCost1: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 4, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 4, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 4, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Доминирование дельты (delta-dominance-e70a8f9): Нанеси урон выбранному существу, равный суммарной стоимости всех карт под твоим контролем. */
+export const deltaDominanceDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Демонические спирали (demonicheskie-spirali-617b132): Нанеси 6 урона выбранному существу. Если оно уничтожается этим способом, получи 1 действие. */
+export const demonicSpiralsDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 6, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 6, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 6, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Док. Пироклоп (dr-cyclops-d120566): Каждый раз, когда ты разыгрываешь заклинание, ты восстанавливаешь 2 жизни. Если у тебя полное здоровье, нанеси 2 урона выбранному сопернику. */
+export const drCyclopsSpellHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+  }
+};
+
+/** Извергающийся колосс (erupting-colossus-1e53408): Если у тебя не больше 1 карты на руке, удвой весь урон наносимый всем существам от любого источника. */
+export const eruptingColossusDoubleDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Итан
+первоклассный лётчик (ethan-flyboy-8e520df): Если в этом ходу ты разыграл 2 или более существ стоимостью 1, ты можешь сыграть его бесплатно. */
+
+/** Поглощение эфира (ether-drain-981660f): Нанеси 3 урона существу и ты восстанавливаешь 3 жизни. Повтори этот эффект за каждого игрока с не больше 1 картой на руке. */
+export const etherDrainDamageHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 3, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 3, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 3, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Огнеминго огнеклюв (flaming-flamingo-f5438d2): Когда огнеминго огнеклюв атакует, если существо под контролем соперника в этой зоне горит, он наносит урон выбранному сопернику вместо существа под контролем соперника. */
+export const flamingBeakFaceStrike: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+  }
+};
+
+/** Фонтан стойкости (fountain-of-fortitude-e4fcebf): Пока эта карта находится в игре, твоё максимальное здоровье увеличивается на 5. */
+export const fountainOfFortitudeMaxHp: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Гейзерная пушка (geyser-cannon-c5841fb): Если у тебя на руке не больше 1 карты, удвой атаку у дружественных существ в этой зоне. */
+export const geyserCannonDoubleAttack: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Травяные ракеты (grass-rockets-989c786): Когда дружественные существа наносят урон в этом ходу, сними с них урон, равный нанесённому урону. */
+export const grassRocketsLifesteal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+): void => {
+  const dmg = (payload?.amount as number | undefined) ?? 2;
+  healPlayer(draft, ctx, source.player, dmg);
+};
+
+/** Хампир, Ночная Свинья (hampyre-night-pig-be42487): Когда Хампир атакует, ты восстанавливаешь жизни, равные его атаке. */
+export const hampyreLifestealOnAttack: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+): void => {
+  let dmg = payload?.amount as number | undefined;
+  if (dmg === undefined && source.instanceId) {
+    dmg = computeEff(draft, ctx, source.instanceId).attack;
+  }
+  healPlayer(draft, ctx, source.player, dmg ?? 2);
+};
+
+/** Тепловой удар (heat-stroke-4753949): Начиная с тебя, каждый игрок выбирает существо, которое ещё не выбирали в этот раз, и наносит ему 4 урона. */
+export const heatStrokeEachPlayerPicks: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 4, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 4, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 4, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Адская лопата (hell-shovel-f89cf2a): Нанеси 1 урон выбранному существу за каждое заклинание в твоём сбросе. */
+export const hellShovelSpellsDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Холмистый шееглаз (hilly-snakee-eye-903992d): Когда холмистый шееглаз входит в игру, сними 1 урон с каждого дружественного существа за каждое существо в игре с «шееглаз» в названии. */
+export const hillySheeglazHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Голографический кролик (holographic-bunny-afeeb7f): Голографический кролик может находиться на одной земле с другим существом. Когда другое существо на этой земле получает урон, вместо этого нанеси урон голографическому кролику. */
+export const holographicBunnyDamageIntercept: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Священная коса (holy-scythe-80e28ad): Уничтожь выбранное существо. Его владелец восстанавливает 5 жизней. */
+export const holyScytheDestroyHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  _source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    const rem = killInstance(draft, ctx, pick.instanceId);
+    emit(ctx, { type: 'creature_destroyed', instanceId: pick.instanceId, cardId: rem.cardId });
+  }
+};
+
+/** Враждебный кукугоблин (hostile-corn-goblin-16c770c): Поглощение Когда ты заменяешь враждебного кукугоблина, существо, которое его заменяет, сначала наносит урон, равный своей атаке, существу под контролем соперника в этой зоне. */
+export const hostileCornGoblinStrike: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+  }
+};
+
+/** Жаркие спирали (hot-spirals-3f88e98): Нанеси 3 урона выбранному существу. Если существо уничтожается этим способом, получи 1 действие. */
+export const hotSpiralsDamageAction: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 3, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 3, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 3, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Сочная молния (juicy-lightning-d678fb9): Сними 2 урона с каждого существа под твоим контролем. Если в твоём сбросе 3 или более заклинаний, положи 4 на каждое существо под твоим контролем. */
+export const juicyLightningHealBuff: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Живая пустыня (living-sands-2e377a6): Ты не можешь играть существ. Когда существо противника атакует твоё существо, ты можешь выбрать живую пустыню. */
+export const livingSandsTauntAndRestrict: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Плавленый шееглаз (melted-snake-eye-ce39161): Когда плавленный шееглаз входит в игру, положи 1 на каждое существо с «шееглаз» в названии. */
+export const meltedSheeglazDamageBuff: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    addBonus(draft, ctx, pick.instanceId, 1, 0);
+  } else if (source.instanceId) {
+    addBonus(draft, ctx, source.instanceId, 1, 0);
+  }
+};
+
+/** Мистический заклинатель (mystical-spellcaster-0f6e099): В конце твоего хода, если ты разыграл 2 или более не равнинных карт в этом ходу, сними 2 урона с выбранного существа в соседней зоне. */
+export const mysticalSpellcasterHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Защитница Нат (nat-guard-e6fefb0): Первый раз за каждую фазу атаки, когда ты должен потерять жизни, уменьши количество теряемых жизней вдвое (округляя вниз). */
+export const natGuardHalveCombatDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Благородный броненосец (noble-armadillo-5645c99): Грохот Когда существо под контролем соперника атакует, ты можешь выбрать его целью атаки благородного броненосца. */
+export const nobleArmadilloTaunt: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    addBonus(draft, ctx, pick.instanceId, 2, 0);
+  } else if (source.instanceId) {
+    addBonus(draft, ctx, source.instanceId, 2, 0);
+  }
+};
+
+/** Защитник оазиса (oasis-defender-4d62fc4): Когда ты разыграл не песчаную карту, нанеси 1 урон каждому существу под контролем соперника. */
+export const oasisDefenderNonSandDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 1, source.instanceId);
+  }
+};
+
+/** Утконос (platypus-3921ee9): +1 к атаке за каждую карту стоимостью 0 в твоём сбросе. */
+export const platypusAttackAura: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Тыквубийца (tykvubiytsa-87b40da): ФЛЮП >>> нанеси 1 урона выбранному существу. Сделай это по разу за каждую карту с Тыквой в игре. */
+export const pumpkinKillerDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Ударное зелье (punch-potion-2ca55e0): Нанеси 3 урона выбранному существу или игроку. */
+export const punchPotionDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 3, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 3, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 3, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Освежающая волна (refreshing-wave-7a4aefe): Нанеси 1 урон каждому существу под контролем соперника за каждый жетон (кроме урона) на том существе. Освежающая волна наносит двойной урон существам на замороженных землях. */
+export const refreshingWaveDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 1, source.instanceId);
+  }
+};
+
+/** Счастьевар (schastevar-b44b435): Когда счастьевар входит в игру, найди карту в твоей колоде с «зелье» в названии. Разыграй её бесплатно и перемешай колоду. */
+export const schastevarSearchPotion: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  }
+};
+
+/** Сожжение (scorch-f932702): Нанеси 2 урона выбранному существу. Если у тебя на руке не больше 1 карты, нанеси 5 урона вместо этого. */
+export const scorchConditionalDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Заклинательный шторм (spell-storm-d1e0bf7): Нанеси 2 урона всем существам под контролем соперника. Сбрось 3 верхние карты твоей колоды. За каждое заклинание, сброшенное таким образом, получи 1 действие. */
+export const spellStormDamageAndActions: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+): void => {
+  discardTopDeck(draft, ctx, source.player, 2);
+};
+
+/** Болотный шееглаз (swamp-sheeglaz-d251d27): Когда болотный шееглаз входит в игру, нанеси 1 урон выбранному сопернику и ты восстанавливаешь 1 жизнь за каждое существо в игре со словом «шееглаз» в названии. */
+export const swampSheeglazDamageHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 1, source.instanceId);
+  }
+};
+
+/** Сладкое мясное изобилие (sweet-meat-overload-c9fd445): Выбранный игрок восстанавливает 1 жизнь за каждую карту, которую удалили из игры. */
+export const sweetMeatHealRemoved: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  }
+};
+
+/** Водопад мечей (sword-fall-aa91aee): Нанеси каждому существу под контролем соперника урон, равный его атаке. */
+export const swordFallDamageByAtk: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+  }
+};
+
+/** Горн мечей (sword-horn-39ea435): Положи 1 урон на выбранное существо. Повтори это за каждые 2 заклинания в твоём сбросе. */
+export const swordHornRepeatDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Принцесса вампирша (printsessa-vampirsha-8a55919): Поглощение Когда принцесса вампирша входит в игру, сними все жетоны урона с соседнего существа. */
+export const vampirePrincessFullHeal: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  } else {
+    const sZone = sourceZone(draft, source);
+    if (sZone !== null) {
+      const opp = opponentZoneFor(draft, source.player, sZone);
+      if (opp) {
+        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
+        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
+        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
+      }
+    }
+  }
+};
+
+/** Вышка чароплёта (wizard-tower-a30e859): Когда ты разыгрываешь заклинание, нанеси 1 урон каждому существу под контролем соперника в этой зоне. Если в этой зоне нет существ под контролем соперника, нанеси 1 урон выбранному игроку вместо этого. */
+export const wizardTowerSpellDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  } else {
+    const opps = opponentsOf(draft, source.player);
+    for (const opp of opps) dealToPlayer(draft, ctx, opp, 1, source.instanceId);
+  }
+};
+

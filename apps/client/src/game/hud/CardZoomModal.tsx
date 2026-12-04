@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { catalog, type CardData } from '@card-wars/content';
 import { setUi, useGame } from '../../store';
+import { CwDialog } from '../../components/CwDialog';
 import {
   IconBolt,
-  IconClose,
   IconHeart,
   IconRefresh,
   IconSearch,
@@ -34,22 +34,10 @@ const TYPE_NAMES: Record<string, string> = {
 export function CardZoomModal() {
   const zoomed = useGame((s) => s.ui.zoomedCard);
   const [imgError, setImgError] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const pointerDownOutsideRef = useRef(false);
 
   useEffect(() => {
     setImgError(false);
   }, [zoomed?.cardId]);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (zoomed) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [zoomed]);
 
   if (!zoomed) return null;
 
@@ -82,51 +70,19 @@ export function CardZoomModal() {
     setUi({ zoomedCard: null });
   };
 
-  const isOutsideDialog = (e: React.PointerEvent<HTMLDialogElement>) => {
-    const el = dialogRef.current;
-    if (!el) return false;
-    const rect = el.getBoundingClientRect();
-    return (
-      e.clientX < rect.left ||
-      e.clientX > rect.right ||
-      e.clientY < rect.top ||
-      e.clientY > rect.bottom
-    );
-  };
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="cw-dialog cw-dialog--card-zoom cw-felt-box"
-      aria-labelledby="card-zoom-title"
+    <CwDialog
+      open={Boolean(zoomed)}
       onClose={handleClose}
-      onPointerDown={(e) => {
-        pointerDownOutsideRef.current = e.target === dialogRef.current && isOutsideDialog(e);
-      }}
-      onPointerUp={(e) => {
-        if (pointerDownOutsideRef.current && e.target === dialogRef.current && isOutsideDialog(e)) {
-          handleClose();
-        }
-        pointerDownOutsideRef.current = false;
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
-    >
-      <div className="cw-dialog__head">
-        <div className="card-zoom-title-row">
+      className="cw-dialog--card-zoom cw-felt-box"
+      titleId="card-zoom-title"
+      title={
+        <span className="card-zoom-title-row">
           <IconSearch size={18} />
-          <h2 id="card-zoom-title" className="cw-ink-title">
-            {cardName}
-          </h2>
-        </div>
-        <button
-          type="button"
-          className="cw-dialog__close cw-btn-3d btn-dark btn-sm"
-          onClick={handleClose}
-          aria-label="Закрыть просмотр"
-        >
-          <IconClose size={14} />
-        </button>
-      </div>
+          <span>{cardName}</span>
+        </span>
+      }
+    >
 
       <div className="card-zoom-layout">
         <div className="card-zoom-art-wrap">
@@ -248,6 +204,6 @@ export function CardZoomModal() {
           )}
         </div>
       </div>
-    </dialog>
+    </CwDialog>
   );
 }

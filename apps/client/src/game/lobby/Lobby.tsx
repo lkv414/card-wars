@@ -19,6 +19,7 @@ import { DeckEditor, clearEditorDraft, loadEditorDraft } from '../../decks/DeckE
 import { DeckPreview } from '../../decks/DeckPreview';
 import { sendLobbyCommand, useGame } from '../../store';
 import { soundEngine } from '../../sound/SoundEngine';
+import { CwDialog } from '../../components/CwDialog';
 import {
   IconArrowLeft,
   IconBot,
@@ -48,25 +49,10 @@ export function Lobby({ code }: { code: string }) {
   const [previewSeat, setPreviewSeat] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const sent = useRef<string | null>(null);
-  const previewDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
     if (error) soundEngine.playError();
   }, [error]);
-
-  useEffect(() => {
-    const dialog = previewDialogRef.current;
-    if (!dialog) return;
-    if (previewSeat !== null && lobby?.slots[previewSeat]?.deck) {
-      if (!dialog.open) {
-        soundEngine.playModalOpen();
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      soundEngine.playModalClose();
-      dialog.close();
-    }
-  }, [previewSeat, lobby]);
 
   const validDecks = useMemo(() => decks.filter((deck) => validateSavedDeck(deck).length === 0), [decks]);
   const selected = validDecks.find((deck) => deck.id === selectedId) ?? validDecks[0] ?? null;
@@ -682,45 +668,33 @@ export function Lobby({ code }: { code: string }) {
         </aside>
       </div>
 
-      <dialog
-        ref={previewDialogRef}
-        className="cw-lobby-deck-dialog cw-felt-box"
-        aria-labelledby="cw-lobby-deck-title"
-        onCancel={(e) => {
-          e.preventDefault();
+      <CwDialog
+        open={previewSeat !== null && Boolean(lobby.slots[previewSeat]?.deck)}
+        onClose={() => {
+          soundEngine.playModalClose();
           setPreviewSeat(null);
         }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setPreviewSeat(null);
-        }}
+        onOpen={() => soundEngine.playModalOpen()}
+        className="cw-lobby-deck-dialog cw-felt-box"
+        titleId="cw-lobby-deck-title"
+        title={
+          previewSeat !== null && lobby.slots[previewSeat]?.deck ? (
+            <>
+              Колода: {lobby.slots[previewSeat]!.nickname}
+              <span className="cw-lobby-deck-sub" style={{ display: 'block', fontSize: 12, fontWeight: 500 }}>
+                {heroName(lobby.slots[previewSeat]!.deck!.heroId)} ·{' '}
+                {lobby.slots[previewSeat]!.deck!.cards.length}/{CONFIG.deckSize} карт
+              </span>
+            </>
+          ) : undefined
+        }
       >
         {previewSeat !== null && lobby.slots[previewSeat]?.deck && (
-          <>
-            <div className="cw-settings-head">
-              <div>
-                <h2 id="cw-lobby-deck-title" className="cw-ink-title">
-                  Колода: {lobby.slots[previewSeat]!.nickname}
-                </h2>
-                <span className="cw-lobby-deck-sub">
-                  {heroName(lobby.slots[previewSeat]!.deck!.heroId)} ·{' '}
-                  {lobby.slots[previewSeat]!.deck!.cards.length}/{CONFIG.deckSize} карт
-                </span>
-              </div>
-              <button
-                type="button"
-                className="cw-btn-3d btn-dark btn-sm"
-                aria-label="Закрыть просмотр колоды"
-                onClick={() => setPreviewSeat(null)}
-              >
-                <IconClose size={14} />
-              </button>
-            </div>
-            <div className="cw-lobby-deck-dialog__body cw-paper-box" data-zoom-bounds>
-              <DeckPreview deck={lobby.slots[previewSeat]!.deck!} />
-            </div>
-          </>
+          <div className="cw-lobby-deck-dialog__body cw-paper-box" data-zoom-bounds>
+            <DeckPreview deck={lobby.slots[previewSeat]!.deck!} />
+          </div>
         )}
-      </dialog>
+      </CwDialog>
     </main>
   );
 }

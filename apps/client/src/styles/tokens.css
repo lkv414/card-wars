@@ -1,0 +1,86 @@
+/* =========================================================================
+   1. DESIGN TOKENS (Craft Overhaul: Forest Felt, Craft Paper, Cartoon Ink)
+   ========================================================================= */
+@layer tokens {
+  :root {
+    color-scheme: dark;
+    accent-color: #45ad54;
+    --scrollbar-thumb: #5c7a59;
+    --scrollbar-track: #243326;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    font-family: 'Balsamiq Sans', cursive, 'Segoe UI', system-ui, sans-serif;
+
+    /* Core Craft Palette */
+    --cw-bg-canvas: #243326;
+    --cw-bg-felt-deep: #344a35;
+    --cw-felt: #456043;
+    --cw-felt-hover: #4f6d4c;
+    --cw-stitch: rgba(179, 204, 163, 0.88);
+
+    --cw-paper: #f5ebd1;
+    --cw-paper-dark: #dfd0ae;
+    --cw-ink: #3b2921;
+    --cw-ink-muted: #6b5344;
+    --cw-cream: #fff5dc;
+    --cw-sage-muted: #cfe0c8;
+
+    --cw-red: #b92b22;
+    --cw-blue: #1c5ba3;
+    --cw-green: #256e32;
+    --cw-orange: #a84b00;
+    --cw-purple: #8054bf;
+    --cw-gold: #ffd65c;
+    --cw-dark: #3f5244;
+
+    /* Spacing Scale */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 16px;
+    --space-4: 24px;
+    --space-5: 32px;
+
+    /* Semantic UI Aliases */
+    --ui-bg: var(--cw-bg-canvas);
+    --ui-bg-elevated: var(--cw-paper);
+    --ui-bg-muted: var(--cw-paper-dark);
+    --ui-border: rgba(59, 41, 33, 0.35);
+    --ui-border-strong: var(--cw-ink);
+    --ui-text: var(--cw-ink);
+    --ui-heading: var(--cw-ink);
+    --ui-muted: var(--cw-ink-muted);
+    --ui-accent: #45ad54;
+    --ui-accent-hover: #52be62;
+    --ui-accent-soft: rgba(92, 122, 89, 0.22);
+    --ui-accent-text: #243326;
+
+    --ui-primary: var(--cw-green);
+    --ui-primary-hover: #52be62;
+    --ui-primary-text: var(--cw-paper-bright);
+    --ui-success: #2f8540;
+    --ui-success-soft: rgba(69, 173, 84, 0.2);
+    --ui-success-text: #1c5728;
+    --ui-danger: var(--cw-red);
+    --ui-danger-hover: #c93327;
+    --ui-danger-soft: rgba(227, 69, 56, 0.16);
+    --ui-danger-text: #942018;
+    --ui-info: var(--cw-blue);
+    --ui-info-soft: rgba(46, 128, 224, 0.18);
+
+    --ui-shadow: 0 14px 32px rgba(14, 24, 16, 0.45);
+    --ui-shadow-sm: 0 4px 12px rgba(14, 24, 16, 0.28);
+    --ui-radius: 12px;
+    --ui-radius-lg: 18px;
+    --ui-radius-sm: 8px;
+
+    --hud-sidebar-w: 256px;
+
+    --cw-font-sans: 'Balsamiq Sans', cursive, 'Segoe UI', system-ui, sans-serif;
+    --cw-font-mono: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+    --cw-paper-bright: #faf5e6;
+    --cw-btn-green-bg: #256e32;
+    --cw-btn-blue-bg: #1c5ba3;
+    --cw-btn-red-bg: #b92b22;
+    --cw-btn-orange-bg: #e07b16;
+    --cw-btn-dark-bg: #28362c;
+  }
+}

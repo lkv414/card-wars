@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
+import type { HeroData } from '@card-wars/content';
 import { catalog } from '@card-wars/content';
 import {
   sendCommand,
@@ -12,7 +13,7 @@ import {
   useGame,
 } from '../../store';
 import { startForActive } from '../targeting';
-import { heroNameOf } from './names';
+import { heroImageOf, heroNameOf } from './names';
 import { soundEngine } from '../../sound/SoundEngine';
 import { CwDialog } from '../../components/CwDialog';
 import {
@@ -31,8 +32,9 @@ import {
   IconHome,
   IconRefresh,
   IconScroll,
+  IconSearch,
   IconSkull,
-  IconSnowflake,
+  IconSparkles,
   IconStar,
   IconSword,
   IconTarget,
@@ -76,6 +78,135 @@ export interface HudSidebarProps {
 
 function phaseRu(phase: string): string {
   return phase === 'main' ? 'Основная' : phase === 'combat' ? 'Бой' : 'Добор';
+}
+
+interface HeroAbilityStatus {
+  isActive: boolean;
+  canActivate: boolean;
+  tone: 'ready' | 'used' | 'no-actions' | 'wait' | 'passive';
+  label: string;
+  tooltip: string;
+}
+
+function getHeroAbilityStatus(params: {
+  hero: HeroData | undefined;
+  usesThisTurn: number;
+  oncePerGameUsed: boolean;
+  actions: number;
+  myMain: boolean;
+  battleReady: boolean;
+  hasPending: boolean;
+  matchRunning: boolean;
+  eliminated: boolean;
+}): HeroAbilityStatus {
+  const {
+    hero,
+    usesThisTurn,
+    oncePerGameUsed,
+    actions,
+    myMain,
+    battleReady,
+    hasPending,
+    matchRunning,
+    eliminated,
+  } = params;
+  const ability = hero?.ability;
+  if (!ability) {
+    return {
+      isActive: false,
+      canActivate: false,
+      tone: 'passive',
+      label: 'Герой',
+      tooltip: 'Нажмите для осмотра карты героя',
+    };
+  }
+
+  if (ability.kind !== 'active') {
+    const isUsed = Boolean(
+      (ability.oncePerGame && oncePerGameUsed) || (ability.oncePerTurn && usesThisTurn >= 1),
+    );
+    const baseLabel = ability.trigger ? 'Триггер' : 'Пассив';
+    return {
+      isActive: false,
+      canActivate: false,
+      tone: 'passive',
+      label: isUsed ? `${baseLabel} · Использовано` : baseLabel,
+      tooltip: ability.text
+        ? `${ability.text} — нажмите для осмотра карты героя`
+        : 'Нажмите для осмотра карты героя',
+    };
+  }
+
+  const cost = ability.cost ?? 0;
+  const costPart = cost > 0 ? `−${cost} д.` : '0 д.';
+  const exhausted = Boolean(
+    (ability.oncePerGame && oncePerGameUsed) ||
+      (ability.oncePerTurn && usesThisTurn >= 1) ||
+      (ability.maxUsesPerTurn !== undefined && usesThisTurn >= ability.maxUsesPerTurn),
+  );
+  if (exhausted) {
+    return {
+      isActive: true,
+      canActivate: false,
+      tone: 'used',
+      label: 'Использовано',
+      tooltip: ability.oncePerGame
+        ? 'Способность героя уже использована в этом матче'
+        : 'Способность героя уже использована в этом ходу',
+    };
+  }
+  if (!matchRunning || eliminated) {
+    return {
+      isActive: true,
+      canActivate: false,
+      tone: 'wait',
+      label: cost > 0 ? `Ожидание · ${costPart}` : 'Ожидание',
+      tooltip: 'Способность доступна во время основной фазы вашего хода',
+    };
+  }
+  if (hasPending) {
+    return {
+      isActive: true,
+      canActivate: false,
+      tone: 'wait',
+      label: 'Ожидание выбора',
+      tooltip: 'Сначала завершите текущий выбор',
+    };
+  }
+  if (!myMain || battleReady) {
+    return {
+      isActive: true,
+      canActivate: false,
+      tone: 'wait',
+      label: battleReady ? 'В бою' : cost > 0 ? `Ждите ход · ${costPart}` : 'Ждите ход',
+      tooltip: battleReady
+        ? 'Вы уже готовы к бою'
+        : 'Способность доступна только в основную фазу вашего хода',
+    };
+  }
+  if (actions < cost) {
+    return {
+      isActive: true,
+      canActivate: false,
+      tone: 'no-actions',
+      label: `Мало действий (${cost} д.)`,
+      tooltip: `Не хватает действий: требуется ${cost}`,
+    };
+  }
+
+  const usesSuffix =
+    ability.maxUsesPerTurn !== undefined && ability.maxUsesPerTurn > 1
+      ? ` (${usesThisTurn}/${ability.maxUsesPerTurn})`
+      : '';
+  return {
+    isActive: true,
+    canActivate: true,
+    tone: 'ready',
+    label: `Готово · ${costPart}${usesSuffix}`,
+    tooltip: ability.text
+      ? `Применить способность героя: ${ability.text}`
+      : 'Применить способность героя',
+  };
 }
 
 function TimerBadge({ remainingMs, isPulsing }: { remainingMs: number; isPulsing?: boolean }) {
@@ -168,8 +299,12 @@ export function HudSidebar({ code }: HudSidebarProps) {
   const [emotesOpen, setEmotesOpen] = useState(false);
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
-  const [unfreezeModalOpen, setUnfreezeModalOpen] = useState(false);
+  const [heroImgError, setHeroImgError] = useState(false);
   const tomatoMode = useGame((st) => st.ui.tomatoMode);
+
+  useEffect(() => {
+    setHeroImgError(false);
+  }, [me.heroId]);
 
   const toggleDesktopCollapse = () => {
     soundEngine.playButtonClick();
@@ -250,12 +385,41 @@ export function HudSidebar({ code }: HudSidebarProps) {
   const phaseLabel = phaseRu(view.phase);
   const actionsSpent = myMain && me.actions === 0 && (!is2v2 || !me.battleReady);
   const myHero = catalog.getHero(me.heroId);
-  const heroActive = myHero?.ability?.kind === 'active' ? myHero.ability : null;
-  const heroCost = heroActive?.cost ?? 0;
-  const canHeroAbility = Boolean(heroActive && myMain && me.actions >= heroCost);
-  const frozenZones = me.lands
-    .map((l, idx) => (l.frozen ? idx : -1))
-    .filter((idx) => idx >= 0);
+  const heroName = heroNameOf(me.heroId);
+  const heroImage = heroImageOf(me.heroId);
+  const heroAbilityText = myHero?.ability?.text ?? myHero?.text ?? '';
+  const heroStatus = getHeroAbilityStatus({
+    hero: myHero,
+    usesThisTurn: me.heroAbilityUsesThisTurn,
+    oncePerGameUsed: me.heroOncePerGameUsed,
+    actions: me.actions,
+    myMain,
+    battleReady: me.battleReady,
+    hasPending: Boolean(view.pending),
+    matchRunning: view.status === 'running',
+    eliminated: me.eliminated,
+  });
+
+  const openHeroZoom = () => {
+    soundEngine.playModalOpen();
+    setUi({ zoomedCard: { cardId: me.heroId, isHero: true } });
+  };
+
+  const handleHeroPortraitClick = () => {
+    if (!heroStatus.isActive) {
+      openHeroZoom();
+      return;
+    }
+    if (!heroStatus.canActivate) return;
+    soundEngine.playButtonClick();
+    const state = startForActive(view, 'hero_ability', null, me.heroId);
+    if (state) {
+      setUi({ targeting: state });
+    } else {
+      sendCommand({ type: 'hero_ability', player: view.me });
+    }
+    setMobileDrawerOpen(false);
+  };
 
   return (
     <>
@@ -442,12 +606,108 @@ export function HudSidebar({ code }: HudSidebarProps) {
             </div>
           )}
 
-          {/* Section 0: My Status (Lives, Actions, Hand) */}
+          {/* Section 0: Hero Portrait + My Status (Lives, Actions, Hand) */}
           <div className="hud-sidebar-section status-section">
+            <button
+              type="button"
+              className={`hud-hero-mini-btn ${
+                heroStatus.isActive
+                  ? heroStatus.canActivate
+                    ? 'is-ready'
+                    : 'is-inactive'
+                  : 'is-passive'
+              }`}
+              disabled={heroStatus.isActive && !heroStatus.canActivate}
+              onClick={handleHeroPortraitClick}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openHeroZoom();
+              }}
+              title={`${heroName} — ${heroStatus.label}. ${heroStatus.tooltip} (ПКМ — осмотр)`}
+              aria-label={`${heroName}: ${heroStatus.label}`}
+            >
+              {heroImage && !heroImgError ? (
+                <img
+                  src={heroImage}
+                  alt=""
+                  className="hud-hero-mini-img"
+                  onError={() => setHeroImgError(true)}
+                />
+              ) : (
+                <IconCrown size={18} />
+              )}
+              {heroStatus.isActive && heroStatus.canActivate && (
+                <span className="hud-hero-mini-dot" aria-hidden="true" />
+              )}
+            </button>
+
             <div className="hud-status-card cw-paper-box">
-              <div className="hud-status-header">
-                <span className="status-hero">{heroNameOf(me.heroId)}</span>
-                <span className="status-nick">{me.nickname} (вы)</span>
+              <div
+                className="hud-hero-card"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  openHeroZoom();
+                }}
+              >
+                <button
+                  type="button"
+                  className={`hud-hero-portrait-btn ${
+                    heroStatus.isActive && heroStatus.canActivate ? 'is-ready' : ''
+                  }`}
+                  disabled={heroStatus.isActive && !heroStatus.canActivate}
+                  onClick={handleHeroPortraitClick}
+                  title={heroStatus.tooltip}
+                  aria-label={
+                    heroStatus.isActive
+                      ? `Способность героя ${heroName}: ${heroStatus.label}`
+                      : `Осмотреть героя ${heroName}`
+                  }
+                >
+                  <div className="hud-hero-top-row">
+                    <div className="hud-hero-art-frame">
+                      {heroImage && !heroImgError ? (
+                        <img
+                          src={heroImage}
+                          alt=""
+                          className="hud-hero-art"
+                          onError={() => setHeroImgError(true)}
+                        />
+                      ) : (
+                        <span className="hud-hero-art-fallback" aria-hidden="true">
+                          <IconCrown size={22} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="hud-hero-meta">
+                      <span className="hud-hero-name">{heroName}</span>
+                      <span className="hud-hero-nick">{me.nickname} (вы)</span>
+                      <span className={`hud-hero-status-pill is-${heroStatus.tone}`}>
+                        {heroStatus.tone === 'ready' ? (
+                          <IconBolt size={11} />
+                        ) : heroStatus.tone === 'used' ? (
+                          <IconCheck size={11} />
+                        ) : heroStatus.tone === 'passive' ? (
+                          <IconSparkles size={11} />
+                        ) : (
+                          <IconCrown size={11} />
+                        )}
+                        <span>{heroStatus.label}</span>
+                      </span>
+                    </div>
+                  </div>
+                  {heroAbilityText && (
+                    <div className="hud-hero-ability-desc">{heroAbilityText}</div>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="hud-hero-inspect-btn"
+                  onClick={openHeroZoom}
+                  title="Осмотреть карту героя (ПКМ)"
+                  aria-label={`Осмотреть карту героя ${heroName}`}
+                >
+                  <IconSearch size={13} />
+                </button>
               </div>
               <div className="hud-status-metrics">
                 <div className="metric-pill metric-lives" title="Жизни">
@@ -496,6 +756,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 const p = view.players[pid]!;
                 const isCurrentMe = pid === view.me;
                 const isActive = view.activePlayers.includes(pid);
+                const isPending = view.pending?.player === pid;
                 const isFocused =
                   cameraSnap === `player_${pid}` ||
                   cameraSnap === `top_${pid}` ||
@@ -508,7 +769,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     type="button"
                     className={`hud-player-row ${p.eliminated ? 'eliminated' : ''} ${
                       isActive ? 'active-turn' : ''
-                    } ${isFocused ? 'focused' : ''}`}
+                    } ${isPending ? 'pending-decision' : ''} ${isFocused ? 'focused' : ''}`}
                     onClick={() => snapCameraPlayer(pid)}
                     title={`Вид от лица игрока ${p.nickname} (клик для фокуса камеры)`}
                   >
@@ -531,6 +792,15 @@ export function HudSidebar({ code }: HudSidebarProps) {
                         </span>
                       ) : !p.connected ? (
                         <span className="badge badge-offline" title="Отключён">офлайн</span>
+                      ) : isPending ? (
+                        <>
+                          {playerTimer && (
+                            <TimerBadge remainingMs={playerTimer.remainingMs} isPulsing={isHurryPulsing} />
+                          )}
+                          <span className="badge badge-pending" title="Ожидается решение игрока">
+                            Решает…
+                          </span>
+                        </>
                       ) : isActive ? (
                         playerTimer ? (
                           <TimerBadge remainingMs={playerTimer.remainingMs} isPulsing={isHurryPulsing} />
@@ -600,41 +870,6 @@ export function HudSidebar({ code }: HudSidebarProps) {
 
           {/* Section 3: Turn Actions */}
           <div className="hud-sidebar-section actions-section">
-            {heroActive && (
-              <button
-                className="hud-sidebar-action-btn cw-btn-3d btn-green btn-block"
-                disabled={!canHeroAbility}
-                onClick={() => {
-                  soundEngine.playButtonClick();
-                  const state = startForActive(view, 'hero_ability', null, me.heroId);
-                  if (state) {
-                    setUi({ targeting: state });
-                  } else {
-                    sendCommand({ type: 'hero_ability', player: view.me });
-                  }
-                }}
-                title={heroActive.text || 'Способность героя'}
-              >
-                <span className="btn-icon"><IconCrown size={15} /></span>
-                <span className="btn-label">Способность героя</span>
-                {heroCost > 0 && <span className="btn-badge">−{heroCost} д.</span>}
-              </button>
-            )}
-
-            {myMain && frozenZones.length > 0 && view.myHand.length > 0 && (
-              <button
-                className="hud-sidebar-action-btn cw-btn-3d btn-paper btn-block"
-                onClick={() => {
-                  soundEngine.playModalOpen();
-                  setUnfreezeModalOpen(true);
-                }}
-                title="Сбросить карту с руки, чтобы разморозить свою землю"
-              >
-                <span className="btn-icon"><IconSnowflake size={15} /></span>
-                <span className="btn-label">Разморозить ({frozenZones.length})</span>
-              </button>
-            )}
-
             <button
               className="hud-sidebar-action-btn draw-btn cw-btn-3d btn-blue btn-block"
               disabled={!myMain || me.actions < CONFIG.extraDrawCost}
@@ -818,18 +1053,6 @@ export function HudSidebar({ code }: HudSidebarProps) {
           }}
         />
       )}
-
-      {unfreezeModalOpen && frozenZones.length > 0 && (
-        <DirectUnfreezeDialog
-          frozenZones={frozenZones}
-          hand={view.myHand}
-          playerId={view.me}
-          onClose={() => {
-            soundEngine.playModalClose();
-            setUnfreezeModalOpen(false);
-          }}
-        />
-      )}
     </>
   );
 }
@@ -848,69 +1071,6 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <p><b>Просмотр карты / героя:</b> короткий клик или правая кнопка мыши (на телефоне — удержание).</p>
         <p><b>Сброс карты:</b> перетащите карту на стопку сброса (или в правый нижний угол на телефоне).</p>
         <p><b>Камера:</b> свайп, WASD или клик по игроку в списке. <b>H</b> — скрыть/показать руку.</p>
-      </div>
-    </CwDialog>
-  );
-}
-
-function DirectUnfreezeDialog({
-  frozenZones,
-  hand,
-  playerId,
-  onClose,
-}: {
-  frozenZones: number[];
-  hand: Array<{ instanceId: string; cardId: string }>;
-  playerId: string;
-  onClose: () => void;
-}) {
-  const [selectedZone, setSelectedZone] = useState(frozenZones[0]!);
-  return (
-    <CwDialog
-      open
-      onClose={onClose}
-      className="cw-felt-box unfreeze-dialog"
-      title={<><IconSnowflake size={18} /> Разморозить землю</>}
-      titleId="direct-unfreeze-title"
-    >
-      {frozenZones.length > 1 && (
-        <div className="row" style={{ gap: 6, marginBottom: 10 }}>
-          {frozenZones.map((z) => (
-            <button
-              key={z}
-              type="button"
-              className={`cw-btn-3d btn-sm ${selectedZone === z ? 'btn-blue' : 'btn-paper'}`}
-              onClick={() => setSelectedZone(z)}
-            >
-              Зона {z + 1}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="hint">Выберите карту из руки для сброса, чтобы разморозить зону {selectedZone + 1}:</p>
-      <div className="unfreeze-card-list">
-        {hand.map((card) => {
-          const meta = catalog.getCard(card.cardId);
-          return (
-            <button
-              key={card.instanceId}
-              className="unfreeze-card-btn cw-btn-3d btn-paper btn-sm btn-block"
-              onClick={() => {
-                soundEngine.playCardDiscard();
-                sendCommand({
-                  type: 'discard_from_hand',
-                  player: playerId,
-                  instanceId: card.instanceId,
-                  unfreezeZone: selectedZone,
-                });
-                onClose();
-              }}
-            >
-              <div className="unfreeze-card-title">{meta?.name ?? card.cardId}</div>
-              <div className="unfreeze-card-meta">Стоимость: {meta?.cost ?? 0}</div>
-            </button>
-          );
-        })}
       </div>
     </CwDialog>
   );

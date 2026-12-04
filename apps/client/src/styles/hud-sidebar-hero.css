@@ -1,1 +1,346 @@
-/* Styles for HudSidebar hero portrait card (implemented in M3). */
+/* =========================================================================
+   HudSidebar Hero Portrait Card, Collapsed Mini-Avatar & Pending Roster
+   ========================================================================= */
+@layer layout {
+  .hud-hero-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hud-hero-portrait-btn {
+    width: 100%;
+    padding: 8px;
+    border-radius: 10px;
+    border: 2px solid rgba(59, 41, 33, 0.35);
+    background: rgba(255, 250, 240, 0.55);
+    color: var(--cw-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      transform 0.14s ease,
+      border-color 0.14s ease,
+      box-shadow 0.14s ease,
+      background-color 0.14s ease;
+  }
+
+  .hud-hero-portrait-btn:hover:not(:disabled) {
+    background: var(--cw-cream);
+    border-color: var(--cw-ink);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(20, 14, 8, 0.18);
+  }
+
+  .hud-hero-portrait-btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .hud-hero-portrait-btn.is-ready {
+    background: linear-gradient(180deg, #f3fae8 0%, #e1f2d2 100%);
+    border-color: var(--cw-green);
+    box-shadow:
+      0 0 0 2px rgba(69, 173, 84, 0.28),
+      0 3px 8px rgba(37, 110, 50, 0.18);
+  }
+
+  .hud-hero-portrait-btn.is-ready:hover:not(:disabled) {
+    background: linear-gradient(180deg, #f8fdf0 0%, #e9f6dd 100%);
+    border-color: #1b5726;
+    box-shadow:
+      0 0 0 3px rgba(69, 173, 84, 0.42),
+      0 5px 12px rgba(37, 110, 50, 0.24);
+  }
+
+  /* Keep hero art and ability text crisp when ability is temporarily unavailable */
+  .hud-hero-portrait-btn:disabled {
+    opacity: 1;
+    cursor: default;
+    background: rgba(223, 208, 174, 0.45);
+    border-color: rgba(59, 41, 33, 0.28);
+  }
+
+  .hud-hero-top-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .hud-hero-art-frame {
+    width: 58px;
+    aspect-ratio: 1019 / 1365;
+    flex-shrink: 0;
+    border-radius: 8px;
+    border: 2px solid var(--cw-ink);
+    background: var(--cw-bg-felt-deep);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 5px rgba(20, 14, 8, 0.28);
+  }
+
+  .hud-hero-art {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+  }
+
+  .hud-hero-art-fallback {
+    color: var(--cw-gold);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .hud-hero-meta {
+    flex: 1;
+    min-width: 0;
+    padding-right: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .hud-hero-name {
+    font-size: 13px;
+    font-weight: 900;
+    line-height: 1.2;
+    color: var(--cw-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .hud-hero-nick {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--cw-ink-muted);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hud-hero-status-pill {
+    margin-top: 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 7px;
+    font-size: 10.5px;
+    font-weight: 800;
+    line-height: 1.25;
+    border: 1.5px solid var(--cw-ink);
+  }
+
+  .hud-hero-status-pill.is-ready {
+    background: var(--cw-green);
+    color: var(--cw-paper-bright);
+  }
+
+  .hud-hero-status-pill.is-used {
+    background: var(--cw-paper-dark);
+    color: var(--cw-ink-muted);
+    border-color: rgba(59, 41, 33, 0.35);
+  }
+
+  .hud-hero-status-pill.is-no-actions {
+    background: #fde8d0;
+    color: #8a3800;
+    border-color: #a84b00;
+  }
+
+  .hud-hero-status-pill.is-wait {
+    background: var(--cw-paper-dark);
+    color: var(--cw-ink);
+    border-color: rgba(59, 41, 33, 0.35);
+  }
+
+  .hud-hero-status-pill.is-passive {
+    background: #e2ecf7;
+    color: #154378;
+    border-color: rgba(28, 91, 163, 0.48);
+  }
+
+  .hud-hero-ability-desc {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: rgba(59, 41, 33, 0.07);
+    border: 1px solid rgba(59, 41, 33, 0.16);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--cw-ink);
+    white-space: pre-line;
+  }
+
+  .hud-hero-inspect-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1.5px solid var(--cw-ink);
+    background: var(--cw-paper-dark);
+    color: var(--cw-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease,
+      transform 0.14s ease;
+  }
+
+  .hud-hero-inspect-btn:hover {
+    background: var(--cw-cream);
+    border-color: var(--cw-green);
+    transform: scale(1.06);
+  }
+
+  /* Desktop Collapsed Mini-Avatar */
+  .hud-hero-mini-btn {
+    display: none;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .status-section {
+    display: flex;
+    align-items: center;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .hud-status-card {
+    display: none;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .hud-hero-mini-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 10px;
+    border: 2px solid var(--cw-ink);
+    background: var(--cw-felt);
+    color: var(--cw-cream);
+    overflow: hidden;
+    cursor: pointer;
+    transition:
+      transform 0.14s ease,
+      border-color 0.14s ease,
+      box-shadow 0.14s ease;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .hud-hero-mini-btn.is-ready {
+    border-color: var(--cw-gold);
+    box-shadow: 0 0 0 2px rgba(255, 214, 92, 0.42);
+  }
+
+  .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .hud-hero-mini-btn:hover:not(:disabled) {
+    transform: scale(1.06);
+    border-color: var(--cw-gold);
+  }
+
+  .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .hud-hero-mini-btn:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+
+  .hud-hero-mini-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+  }
+
+  .hud-hero-mini-dot {
+    position: absolute;
+    bottom: 2px;
+    right: 2px;
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: #52be62;
+    border: 1.5px solid var(--cw-ink);
+  }
+
+  /* Players Roster Pending Decision Highlight */
+  .hud-player-row.pending-decision {
+    border-color: #d7b8ff;
+    background: #3d5263;
+    box-shadow: 0 0 0 2px rgba(215, 184, 255, 0.35);
+  }
+
+  .player-row-right .badge-pending {
+    background: #5b3794;
+    color: var(--cw-paper-bright);
+    border: 1px solid var(--cw-ink);
+  }
+
+  .player-row-right .badge-offline {
+    background: var(--cw-paper-dark);
+    color: var(--cw-ink);
+    border: 1px solid var(--cw-ink);
+  }
+
+  /* Explicit Focus-Visible Outlines across Sidebar & Mobile Bar */
+  .hud-sidebar :is(button, a, [role='button'], [tabindex]):focus-visible,
+  .hud-mobile-bottom-bar button:focus-visible {
+    outline: 3px solid var(--cw-gold);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 768px) {
+    .game-sidebar.hud-sidebar.collapsed .status-section {
+      display: none;
+    }
+
+    .game-sidebar.hud-sidebar.collapsed.mobile-open .status-section {
+      display: flex;
+    }
+
+    .hud-hero-mini-btn {
+      display: none;
+    }
+
+    .hud-hero-meta {
+      padding-right: 46px;
+    }
+
+    .hud-hero-inspect-btn {
+      top: 2px;
+      right: 2px;
+      min-width: 44px;
+      min-height: 44px;
+      width: 44px;
+      height: 44px;
+    }
+
+    .hud-sidebar button,
+    .hud-mobile-bottom-bar button,
+    .hud-player-row {
+      min-height: 44px;
+    }
+
+    .hud-quality-toggle,
+    .hud-sidebar-mobile-close,
+    .emotes-close-btn,
+    .journal-dl-btn {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+}

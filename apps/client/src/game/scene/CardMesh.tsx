@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import type { CardView, PlayerView } from '@card-wars/protocol';
 import { catalog } from '@card-wars/content';
 import { CARD_H, CARD_T, CARD_W, FROST_D, NO_RAYCAST, TOKEN_D, TOKEN_T, slotLocalZ } from './layout';
-import { cardBackTexture, cardTexture, frostTexture, tokenTexture } from './textures';
+import { cardBackTexture, cardTexture, frostTexture, registerTextureDisposer, tokenTexture } from './textures';
 import { markCardPointerDown, sendCommand, setUi, showHint, useGame } from '../../store';
-import { activeAbilityOf, pick, startForActive, validTargets } from '../targeting';
+import { activeAbilityOf, pick, selectActiveAsk, startForActive, startForPending, validTargets } from '../targeting';
 import { DamagePile } from './DamagePile';
 import { StatusRibbon } from './StatusRibbon';
 import { triggerHapticVibration } from '../hud/useLongPress';
@@ -18,17 +18,31 @@ const DRAG_THRESHOLD_PX = 16; // protects against micro-jitter while still enter
 const DRAG_LIFT_Y = 34; // card lift height while dragging
 const sharedEdgeMat = new THREE.MeshLambertMaterial({ color: '#2a3545' });
 
+function findBoardCardDamage(view: PlayerView, instanceId: string): number {
+  for (const pid of view.order) {
+    const p = view.players[pid];
+    if (!p) continue;
+    for (const z of p.zones) {
+      if (z.creature?.instanceId === instanceId) return z.creature.damage;
+      if (z.building?.instanceId === instanceId) return z.building.damage;
+    }
+  }
+  return 0;
+}
+
 /** Field card: 63×89 box with scan and back; floop = 90° counter-clockwise rotation with 3D lift. */
 export function CardMesh({
   card,
   view,
   isMe,
   slot,
+  zone,
 }: {
   card: CardView;
   view: PlayerView;
   isMe: boolean;
   slot: 'creature' | 'building' | 'companion';
+  zone?: number;
 }) {
   const holder = useRef<THREE.Group>(null); // position: base slot or following drag
   const group = useRef<THREE.Group>(null); // floop rotation & 3D hop
@@ -100,6 +114,7 @@ export function CardMesh({
   }, [card.flipped, invalidate]);
 
   const longPressTimer = useRef<number | null>(null);
+  const didLongPressRef = useRef(false);
   const justTriggeredFloopRef = useRef(false);
   const tapStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -284,19 +299,129 @@ export function CardMesh({
     }
   });
 
-  // Target selection mode: clicking a valid creature, building, or visible card passes it to targeting.
+  // Target selection, Variant-2 unfreeze, and 3D damage_distribution modes.
   const targeting = useGame((st) => st.ui.targeting);
-  const currentAsk = targeting ? targeting.asks[targeting.askIndex] : undefined;
+  const unfreezeMode = useGame((st) => st.ui.unfreezeMode);
+  const damageDraft = useGame((st) => st.ui.damageDraft);
+  const damageInputStep = useGame((st) => st.ui.damageInputStep);
+
+  const currentAsk = selectActiveAsk(view, targeting);
   const isTarget =
-    targeting &&
     currentAsk &&
     (currentAsk.kind.includes('creature') ||
       currentAsk.kind.includes('building') ||
       currentAsk.kind === 'visible_card')
-      ? validTargets(view, currentAsk, targeting.sourceInstanceId, targeting.collected).some(
-          (c) => (c.kind === 'creature' || c.kind === 'card') && c.instanceId === card.instanceId,
-        )
+      ? validTargets(
+          view,
+          currentAsk,
+          targeting?.sourceInstanceId ?? view.pending?.instanceId ?? null,
+          targeting?.collected ?? [],
+        ).some((c) => (c.kind === 'creature' || c.kind === 'card') && c.instanceId === card.instanceId)
       : false;
+
+  const cardZone =
+    zone ??
+    (isMe
+      ? me.zones.findIndex(
+          (z) => z.creature?.instanceId === card.instanceId || z.building?.instanceId === card.instanceId,
+        )
+      : -1);
+  const isUnfreezeFieldTarget =
+    Boolean(unfreezeMode) &&
+    isMe &&
+    myMain &&
+    !view.pending &&
+    (slot === 'creature' || slot === 'building') &&
+    cardZone >= 0 &&
+    cardZone !== unfreezeMode!.zone;
+
+  const isDamageDistMode =
+    currentAsk?.kind === 'damage_distribution' && (!view.pending || view.pending.player === view.me);
+  const ddTargetIds = useMemo(() => {
+    if (!isDamageDistMode) return [] as string[];
+    if (view.pending?.damageDistribution?.targetIds) {
+      return view.pending.damageDistribution.targetIds;
+    }
+    return me.zones.flatMap((z) => (z.creature ? [z.creature.instanceId] : []));
+  }, [isDamageDistMode, view.pending?.damageDistribution?.targetIds, me.zones]);
+  const ddTargetIdsKey = ddTargetIds.join('|');
+  const ddMode = view.pending?.damageDistribution?.mode ?? currentAsk?.mode ?? 'reassign';
+  const ddAllowLethal = view.pending?.damageDistribution?.allowLethal ?? false;
+  const ddTotalToAdd = view.pending?.damageDistribution?.totalToAdd;
+  const isDamageTarget = isDamageDistMode && ddTargetIds.includes(card.instanceId);
+
+  // Sync/initialize damageDraft when damage_distribution starts, is reset, or ends.
+  useEffect(() => {
+    if (!isDamageDistMode) {
+      if (useGame.getState().ui.damageDraft !== null) {
+        setUi({ damageDraft: null });
+      }
+      return;
+    }
+    if (!isDamageTarget) return;
+    const cur = useGame.getState().ui.damageDraft;
+    const isStale =
+      !cur ||
+      Object.keys(cur).length !== ddTargetIds.length ||
+      ddTargetIds.some((id) => cur[id] === undefined);
+    if (isStale) {
+      const initial: Record<string, number> = {};
+      for (const id of ddTargetIds) {
+        initial[id] = findBoardCardDamage(view, id);
+      }
+      setUi({ damageDraft: initial });
+    }
+  }, [isDamageDistMode, isDamageTarget, ddTargetIdsKey, damageDraft, view]);
+
+  const applyDamageDelta = (delta: number) => {
+    if (!isDamageTarget) return;
+    const ui = useGame.getState().ui;
+    const currentDraft: Record<string, number> = { ...(ui.damageDraft ?? {}) };
+    for (const id of ddTargetIds) {
+      if (currentDraft[id] === undefined) {
+        currentDraft[id] = findBoardCardDamage(view, id);
+      }
+    }
+    const min = ddMode === 'add' ? card.damage : 0;
+    const max = ddAllowLethal ? 999 : Math.max(min, card.effDefense - 1);
+    const curVal = currentDraft[card.instanceId] ?? card.damage;
+
+    if (delta > 0) {
+      const currentSum = ddTargetIds.reduce((sum, id) => sum + (currentDraft[id] ?? 0), 0);
+      const baseSum = ddTargetIds.reduce((sum, id) => sum + findBoardCardDamage(view, id), 0);
+      const budgetSum =
+        ddMode === 'add'
+          ? ddTotalToAdd !== undefined
+            ? baseSum + ddTotalToAdd
+            : Infinity
+          : baseSum;
+      const remaining = budgetSum - currentSum;
+      if (remaining <= 0) {
+        showHint(
+          ddMode === 'add'
+            ? `Весь урон (${ddTotalToAdd ?? 0}) уже распределён`
+            : 'Сначала снимите урон с другого существа (ПКМ или −1)',
+        );
+        return;
+      }
+      if (curVal >= max) {
+        showHint('Нельзя добивать существо этим эффектом');
+        return;
+      }
+      const step = Math.min(delta, remaining, max - curVal);
+      if (step <= 0) return;
+      currentDraft[card.instanceId] = curVal + step;
+    } else if (delta < 0) {
+      const nextVal = Math.max(min, curVal + delta);
+      if (nextVal === curVal) return;
+      currentDraft[card.instanceId] = nextVal;
+    }
+    setUi({ damageDraft: currentDraft });
+    invalidate();
+  };
+
+  const draftDamage = isDamageTarget ? (damageDraft?.[card.instanceId] ?? card.damage) : card.damage;
+  const draftDelta = isDamageTarget ? draftDamage - card.damage : 0;
 
   const openZoom = () => {
     setUi({
@@ -322,13 +447,70 @@ export function CardMesh({
       event.stopPropagation();
       return;
     }
+    if (didLongPressRef.current) {
+      didLongPressRef.current = false;
+      tapStartRef.current = null;
+      event.stopPropagation();
+      return;
+    }
     if (event.nativeEvent.button !== 0) return;
-    if (targeting && isTarget) {
+
+    if (isDamageDistMode && isDamageTarget) {
+      tapStartRef.current = null;
+      event.stopPropagation();
+      applyDamageDelta(damageInputStep);
+      return;
+    }
+
+    if (isUnfreezeFieldTarget && unfreezeMode) {
+      tapStartRef.current = null;
+      event.stopPropagation();
+      if (!unfreezeMode.playInstanceId) {
+        sendCommand({
+          type: 'discard_from_field',
+          player: view.me,
+          instanceId: card.instanceId,
+          unfreezeZone: unfreezeMode.zone,
+        });
+        setUi({ unfreezeMode: null, selectedHand: null, hoveredHand: null });
+        return;
+      }
+      const played = view.myHand.find((c) => c.instanceId === unfreezeMode.playInstanceId);
+      if (!played) {
+        setUi({ unfreezeMode: null });
+        return;
+      }
+      const nextTargeting = startForActive(
+        view,
+        'play_card',
+        unfreezeMode.playInstanceId,
+        played.cardId,
+        unfreezeMode.zone,
+        card.instanceId,
+      );
+      if (nextTargeting) {
+        setUi({ targeting: nextTargeting, unfreezeMode: null, selectedHand: null, hoveredHand: null });
+      } else {
+        sendCommand({
+          type: 'play_card',
+          player: view.me,
+          instanceId: unfreezeMode.playInstanceId,
+          zone: unfreezeMode.zone,
+          unfreezeWith: card.instanceId,
+        });
+        setUi({ unfreezeMode: null, selectedHand: null, hoveredHand: null });
+      }
+      return;
+    }
+
+    if (currentAsk && isTarget) {
       tapStartRef.current = null;
       event.stopPropagation();
       const ui = useGame.getState().ui;
-      const pickKind = currentAsk?.kind === 'visible_card' ? 'card' : 'creature';
-      const result = pick(view, ui.targeting!, { kind: pickKind, instanceId: card.instanceId });
+      const activeTargeting = ui.targeting ?? (view.pending ? startForPending(view, view.pending) : null);
+      if (!activeTargeting) return;
+      const pickKind = currentAsk.kind === 'visible_card' ? 'card' : 'creature';
+      const result = pick(view, activeTargeting, { kind: pickKind, instanceId: card.instanceId });
       if (!result.accepted) return;
       if (result.command) {
         sendCommand(result.command);
@@ -340,7 +522,13 @@ export function CardMesh({
     }
     const start = tapStartRef.current;
     tapStartRef.current = null;
-    if (!targeting && start && Math.hypot(event.nativeEvent.clientX - start.x, event.nativeEvent.clientY - start.y) <= 10) {
+    if (
+      !targeting &&
+      !unfreezeMode &&
+      !isDamageDistMode &&
+      start &&
+      Math.hypot(event.nativeEvent.clientX - start.x, event.nativeEvent.clientY - start.y) <= 10
+    ) {
       event.stopPropagation();
       openZoom();
     }
@@ -350,9 +538,14 @@ export function CardMesh({
     if (event.nativeEvent.button !== 0) return;
     markCardPointerDown();
     clearLongPress();
+    didLongPressRef.current = false;
     tapStartRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY };
-    if (!canDrag) {
+    const ui = useGame.getState().ui;
+    const inPickMode = Boolean(ui.targeting || ui.unfreezeMode || isDamageDistMode);
+    if (!canDrag || inPickMode) {
+      // Keep 450ms touch long-press zoom active even during targeting / damage_distribution / unfreeze.
       longPressTimer.current = window.setTimeout(() => {
+        didLongPressRef.current = true;
         triggerHapticVibration(30);
         openZoom();
         longPressTimer.current = null;
@@ -360,7 +553,6 @@ export function CardMesh({
       return;
     }
 
-    if (useGame.getState().ui.targeting) return;
     event.stopPropagation();
     clearFloopTimer();
     pendingPress.current = { startX: event.nativeEvent.clientX, startY: event.nativeEvent.clientY };
@@ -405,6 +597,13 @@ export function CardMesh({
         ref={group}
         onClick={handleClick}
         onPointerDown={startHold}
+        onPointerMove={(e) => {
+          if (longPressTimer.current !== null && tapStartRef.current) {
+            if (Math.hypot(e.nativeEvent.clientX - tapStartRef.current.x, e.nativeEvent.clientY - tapStartRef.current.y) > 10) {
+              clearLongPress();
+            }
+          }
+        }}
         onPointerUp={cancelHold}
         onPointerCancel={cancelHold}
         onPointerOver={() => {
@@ -423,6 +622,10 @@ export function CardMesh({
         onContextMenu={(e) => {
           e.stopPropagation();
           e.nativeEvent.preventDefault();
+          if (isDamageDistMode && isDamageTarget) {
+            applyDamageDelta(-1);
+            return;
+          }
           openZoom();
         }}
       >
@@ -447,7 +650,7 @@ export function CardMesh({
         </mesh>
       )}
       {/* Аффорданс доступного флюпа (мягкое золотисто-зеленое свечение) */}
-      {canHold && !card.flipped && (
+      {canHold && !card.flipped && !isTarget && !isUnfreezeFieldTarget && !isDamageTarget && !targeting && !unfreezeMode && !isDamageDistMode && (
         <mesh position={[0, 1.4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
           <planeGeometry args={[CARD_W + 6, CARD_H + 6]} />
           <meshBasicMaterial color="#48d9a0" transparent opacity={0.22} />
@@ -459,16 +662,34 @@ export function CardMesh({
           <meshBasicMaterial color="#38bdf8" transparent opacity={0.45} />
         </mesh>
       )}
+      {isUnfreezeFieldTarget && (
+        <mesh position={[0, 2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W + 12, CARD_H + 12]} />
+          <meshBasicMaterial color="#22d3ee" transparent opacity={0.45} />
+        </mesh>
+      )}
+      {isDamageTarget && (
+        <mesh position={[0, 2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W + 12, CARD_H + 12]} />
+          <meshBasicMaterial
+            color={draftDelta !== 0 ? '#f59e0b' : '#fb923c'}
+            transparent
+            opacity={draftDelta !== 0 ? 0.55 : 0.35}
+          />
+        </mesh>
+      )}
       {card.damage > 0 && <DamagePile instanceId={card.instanceId} damage={card.damage} slotZ={slotZ} />}
       {card.shield > 0 && <ShieldBadge shield={card.shield} />}
-      {slot === 'creature' &&
-        (card.bonusAttack !== 0 || card.bonusDefense !== 0 || card.burnTokens > 0 || card.damage > 0) && (
-          <LiveStatsStrip
-            attack={card.effAttack}
-            defense={Math.max(0, card.effDefense - card.damage)}
-            burnTokens={card.burnTokens}
-          />
-        )}
+      {((slot === 'creature' &&
+        (card.bonusAttack !== 0 || card.bonusDefense !== 0 || card.burnTokens > 0 || card.damage > 0)) ||
+        isDamageTarget) && (
+        <LiveStatsStrip
+          attack={card.effAttack}
+          defense={Math.max(0, card.effDefense - draftDamage)}
+          burnTokens={card.burnTokens}
+          draftDelta={draftDelta}
+        />
+      )}
     </group>
   );
 }
@@ -484,13 +705,62 @@ function TokenMesh({ face, y }: { face: 1 | 3; y: number }) {
 }
 export { TokenMesh };
 
-/** Frost token on a land. */
-export function FrostToken() {
+/** Frost token on a frozen land corner; clickable by owner during main phase to enter unfreezeMode. */
+export function FrostToken({
+  canUnfreeze = false,
+  isSelected = false,
+  onSelect,
+  onBlockedClick,
+}: {
+  canUnfreeze?: boolean;
+  isSelected?: boolean;
+  onSelect?: () => void;
+  onBlockedClick?: () => void;
+}) {
+  const showHighlight = canUnfreeze || isSelected;
+  const interactive = Boolean(onSelect || onBlockedClick);
   return (
-    <mesh position={[0, 6, 0]} raycast={NO_RAYCAST}>
-      <cylinderGeometry args={[FROST_D / 2, FROST_D / 2, TOKEN_T, 20]} />
-      <meshLambertMaterial map={frostTexture()} />
-    </mesh>
+    <group>
+      <mesh position={[0, 0, 0]} raycast={NO_RAYCAST}>
+        <cylinderGeometry args={[FROST_D / 2, FROST_D / 2, TOKEN_T, 20]} />
+        <meshLambertMaterial
+          map={frostTexture()}
+          emissive={showHighlight ? '#0891b2' : '#000000'}
+          emissiveIntensity={isSelected ? 0.65 : canUnfreeze ? 0.35 : 0}
+        />
+      </mesh>
+      {showHighlight && (
+        <mesh position={[0, -2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <ringGeometry args={[FROST_D / 2 + 1.5, FROST_D / 2 + (isSelected ? 7.5 : 5.5), 24]} />
+          <meshBasicMaterial
+            color={isSelected ? '#67e8f9' : '#22d3ee'}
+            transparent
+            opacity={isSelected ? 0.95 : 0.72}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      )}
+      {interactive && (
+        <mesh
+          position={[0, 1, 0]}
+          onPointerDown={(e) => {
+            if (e.nativeEvent.button !== 0) return;
+            markCardPointerDown();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            if (e.nativeEvent.button !== 0) return;
+            markCardPointerDown();
+            e.stopPropagation();
+            if (canUnfreeze) onSelect?.();
+            else onBlockedClick?.();
+          }}
+        >
+          <cylinderGeometry args={[FROST_D / 2 + 10, FROST_D / 2 + 10, 12, 16]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+    </group>
   );
 }
 
@@ -532,20 +802,40 @@ function ShieldBadge({ shield }: { shield: number }) {
 }
 
 const liveStatsCache = new Map<string, THREE.CanvasTexture>();
-function liveStatsTexture(attack: number, defense: number, burnTokens: number): THREE.CanvasTexture {
-  const key = `${attack}/${defense}/${burnTokens}`;
+
+registerTextureDisposer(() => {
+  for (const tex of shieldBadgeCache.values()) tex.dispose();
+  shieldBadgeCache.clear();
+  for (const tex of liveStatsCache.values()) tex.dispose();
+  liveStatsCache.clear();
+});
+
+function liveStatsTexture(
+  attack: number,
+  defense: number,
+  burnTokens: number,
+  draftDelta: number = 0,
+): THREE.CanvasTexture {
+  const hasDelta = draftDelta !== 0;
+  const key = hasDelta ? `${attack}/${defense}/${burnTokens}/d${draftDelta}` : `${attack}/${defense}/${burnTokens}`;
   const existing = liveStatsCache.get(key);
   if (existing) return existing;
+  const W = hasDelta ? 236 : 192;
+  const H = 56;
   const c = document.createElement('canvas');
-  c.width = 192;
-  c.height = 56;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.fillStyle = hasDelta ? 'rgba(15, 23, 42, 0.94)' : 'rgba(15, 23, 42, 0.88)';
   ctx.beginPath();
-  ctx.roundRect(4, 4, 184, 48, 12);
+  ctx.roundRect(4, 4, W - 8, 48, 12);
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.25)';
+  ctx.lineWidth = hasDelta ? 4 : 3;
+  ctx.strokeStyle = hasDelta
+    ? draftDelta > 0
+      ? '#facc15'
+      : '#4ade80'
+    : 'rgba(248, 250, 252, 0.25)';
   ctx.stroke();
   ctx.font = 'bold 26px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
@@ -553,10 +843,17 @@ function liveStatsTexture(attack: number, defense: number, burnTokens: number): 
   ctx.fillStyle = '#f87171';
   ctx.fillText(`⚔${attack}`, 16, 29);
   ctx.fillStyle = '#60a5fa';
-  ctx.fillText(`♥${defense}`, 86, 29);
+  ctx.fillText(`♥${defense}`, hasDelta ? 78 : 86, 29);
   if (burnTokens > 0) {
     ctx.fillStyle = '#fb923c';
-    ctx.fillText(`🔥${burnTokens}`, 144, 29);
+    ctx.fillText(`🔥${burnTokens}`, hasDelta ? 134 : 144, 29);
+  }
+  if (hasDelta) {
+    const deltaLabel = draftDelta > 0 ? `+${draftDelta}` : String(draftDelta);
+    ctx.textAlign = 'right';
+    ctx.font = '900 28px system-ui, sans-serif';
+    ctx.fillStyle = draftDelta > 0 ? '#fde047' : '#4ade80';
+    ctx.fillText(deltaLabel, W - 14, 29);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -565,11 +862,25 @@ function liveStatsTexture(attack: number, defense: number, burnTokens: number): 
   return tex;
 }
 
-function LiveStatsStrip({ attack, defense, burnTokens }: { attack: number; defense: number; burnTokens: number }) {
-  const tex = useMemo(() => liveStatsTexture(attack, defense, burnTokens), [attack, defense, burnTokens]);
+function LiveStatsStrip({
+  attack,
+  defense,
+  burnTokens,
+  draftDelta = 0,
+}: {
+  attack: number;
+  defense: number;
+  burnTokens: number;
+  draftDelta?: number;
+}) {
+  const tex = useMemo(
+    () => liveStatsTexture(attack, defense, burnTokens, draftDelta),
+    [attack, defense, burnTokens, draftDelta],
+  );
+  const planeW = draftDelta !== 0 ? 62 : 52;
   return (
     <mesh position={[0, 7.2, CARD_H / 2 - 11]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-      <planeGeometry args={[52, 15]} />
+      <planeGeometry args={[planeW, 15]} />
       <meshBasicMaterial map={tex} transparent />
     </mesh>
   );

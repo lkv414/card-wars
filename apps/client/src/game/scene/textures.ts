@@ -16,6 +16,7 @@ const heroCache = new Map<string, THREE.CanvasTexture>();
 // Статус загрузки скана на cardId; завершение — сигнал подписчикам (invalidate).
 const scanStatus = new Map<string, 'loading' | 'done'>();
 const scanListeners = new Set<() => void>();
+const extraDisposers = new Set<() => void>();
 
 /** Подписка на завершение загрузок сканов — сцена перерисовывает кадр (frameloop="demand"). */
 export function subscribeImageLoads(cb: () => void): () => void {
@@ -23,6 +24,11 @@ export function subscribeImageLoads(cb: () => void): () => void {
   return () => {
     scanListeners.delete(cb);
   };
+}
+
+/** Регистрация внешнего очистителя кэша текстур (например, liveStatsCache и shieldBadgeCache). */
+export function registerTextureDisposer(disposer: () => void): void {
+  extraDisposers.add(disposer);
 }
 
 /** Выгрузка всех закэшированных текстур из VRAM (docs/UI-3D.md, threejs-textures). */
@@ -35,6 +41,7 @@ export function disposeAllTextures(): void {
   spriteCache.clear();
   for (const tex of heroCache.values()) tex.dispose();
   heroCache.clear();
+  for (const dispose of extraDisposers) dispose();
   scanStatus.clear();
 }
 

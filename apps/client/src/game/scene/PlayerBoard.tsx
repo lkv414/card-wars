@@ -7,11 +7,12 @@ import {
   CARD_T,
   CARD_W,
   CARD_H,
+  LAND_H,
+  LAND_W,
   NO_RAYCAST,
   boardTransform,
   deckWorldTransform,
   discardWorldTransform,
-  frostLocalZ,
   heroLocalFor,
   livesLocalFor,
   zoneWorldTransform,
@@ -20,8 +21,8 @@ import { DECK_CARD_GEO, OPPONENT_CARD_GEO, OPPONENT_EDGE_MAT } from './sharedRes
 import { cardBackTexture, cardTexture, heroTexture } from './textures';
 import { CardMesh, FrostToken, TokenMesh } from './CardMesh';
 import { Land } from './Land';
-import { pick, validTargets } from '../targeting';
-import { sendCommand, sendTomato, setUi, showHint, useGame } from '../../store';
+import { pick, selectActiveAsk, startForPending, validTargets } from '../targeting';
+import { markCardPointerDown, sendCommand, sendTomato, setUi, showHint, useGame } from '../../store';
 
 /** Игровое поле одного игрока: 4 земли (с их точными углами/позициями боя), колода, сброс, герой, жизни. */
 export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string; isMe: boolean }) {
@@ -30,6 +31,14 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
   const deckTr = deckWorldTransform(view, pid);
   const discardTr = discardWorldTransform(view, pid);
   const active = view.activePlayers.includes(pid) && view.status === 'running';
+  const unfreezeMode = useGame((s) => s.ui.unfreezeMode);
+  const myMain =
+    isMe &&
+    view.activePlayers.includes(view.me) &&
+    !p.battleReady &&
+    view.status === 'running' &&
+    view.phase === 'main' &&
+    !view.pending;
 
   if (!transform) return null;
 
@@ -40,16 +49,47 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
       {p.zones.map((zone, i) => {
         const lt = zoneWorldTransform(view, pid, i);
         if (!lt) return null;
+        const ownOtherFieldCount = isMe
+          ? p.zones.filter((z, zIdx) => zIdx !== i && (z.creature !== null || z.building !== null)).length
+          : 0;
+        const canUnfreezeZone = isMe && myMain && (view.myHand.length > 0 || ownOtherFieldCount > 0);
+        const isSelectedUnfreeze = isMe && unfreezeMode?.zone === i;
         return (
           <group key={i} position={[lt.x, 0, lt.z]} rotation={[0, lt.rotation, 0]}>
             <Land land={p.lands[i]!} zone={i} isMe={isMe} pid={pid} view={view} />
             {p.lands[i]!.frozen && (
-              <group position={[0, 0, frostLocalZ]}>
-                <FrostToken />
+              <group position={[-LAND_W / 2 + 18, 7, -LAND_H / 2 + 18]}>
+                <FrostToken
+                  canUnfreeze={canUnfreezeZone}
+                  isSelected={isSelectedUnfreeze}
+                  onSelect={
+                    isMe && myMain
+                      ? () => {
+                          setUi({
+                            unfreezeMode: { zone: i },
+                            handCollapsed: false,
+                            selectedHand: null,
+                            hoveredHand: null,
+                            dragging: null,
+                            draggingOverZone: null,
+                            draggingOverDiscard: false,
+                            dragPoint: null,
+                            holdingFloop: null,
+                            targeting: null,
+                          });
+                        }
+                      : undefined
+                  }
+                  onBlockedClick={
+                    isMe && myMain && !canUnfreezeZone
+                      ? () => showHint('Нет карт в руке или на других зонах для снятия мороза')
+                      : undefined
+                  }
+                />
               </group>
             )}
-            {zone.creature && <CardMesh card={zone.creature} view={view} isMe={isMe} slot="creature" />}
-            {zone.building && <CardMesh card={zone.building} view={view} isMe={isMe} slot="building" />}
+            {zone.creature && <CardMesh card={zone.creature} view={view} isMe={isMe} slot="creature" zone={i} />}
+            {zone.building && <CardMesh card={zone.building} view={view} isMe={isMe} slot="building" zone={i} />}
           </group>
         );
       })}
@@ -251,24 +291,36 @@ function HeroStand({
 }) {
   const p = view.players[pid]!;
   const [x, , z] = heroLocalFor(view);
-  const color = ready ? '#4c8ee8' : active ? '#48bb78' : '#3a4250';
+  const isThinking = view.pending?.player === pid && pid !== view.me;
+  const color = ready ? '#4c8ee8' : isThinking ? '#d97706' : active ? '#48bb78' : '#3a4250';
   const burnPart = p.burnTokens > 0 ? ` · 🔥${p.burnTokens}` : '';
-  const suffix = `${ready ? ' · готов' : active ? ' · ход' : ''}${teamLabel ? ` · ${teamLabel}` : ''}`;
+  const statusPart = isThinking
+    ? ' · Думает'
+    : ready
+      ? ' · готов'
+      : active
+        ? ' · ход'
+        : '';
+  const teamPart = teamLabel ? ` · ${teamLabel}` : '';
   const portrait = useMemo(() => heroTexture(heroId), [heroId]);
 
   const targeting = useGame((st) => st.ui.targeting);
   const tomatoMode = useGame((st) => st.ui.tomatoMode);
   const isTomatoTarget = tomatoMode && pid !== view.me;
-  const currentAsk = targeting ? targeting.asks[targeting.askIndex] : undefined;
+  const currentAsk = selectActiveAsk(view, targeting);
   const isTarget =
-    targeting && currentAsk && (currentAsk.kind === 'opponent_player' || currentAsk.kind === 'any_player')
-      ? validTargets(view, currentAsk, targeting.sourceInstanceId, targeting.collected).some(
-          (c) => c.kind === 'player' && c.playerId === pid,
-        )
+    currentAsk && (currentAsk.kind === 'opponent_player' || currentAsk.kind === 'any_player')
+      ? validTargets(
+          view,
+          currentAsk,
+          targeting?.sourceInstanceId ?? view.pending?.instanceId ?? null,
+          targeting?.collected ?? [],
+        ).some((c) => c.kind === 'player' && c.playerId === pid)
       : false;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.nativeEvent.button !== 0) return;
+    markCardPointerDown();
     if (isTomatoTarget) {
       e.stopPropagation();
       sendTomato(pid);
@@ -277,8 +329,9 @@ function HeroStand({
     if (!isTarget) return;
     e.stopPropagation();
     const ui = useGame.getState().ui;
-    if (!ui.targeting) return;
-    const result = pick(view, ui.targeting, { kind: 'player', playerId: pid });
+    const activeTargeting = ui.targeting ?? (view.pending ? startForPending(view, view.pending) : null);
+    if (!activeTargeting) return;
+    const result = pick(view, activeTargeting, { kind: 'player', playerId: pid });
     if (!result.accepted) return;
     if (result.command) {
       sendCommand(result.command);
@@ -289,34 +342,68 @@ function HeroStand({
   };
 
   const openHeroInspect = (e: ThreeEvent<MouseEvent>) => {
+    markCardPointerDown();
     e.stopPropagation();
     setUi({ zoomedCard: { cardId: heroId, isHero: true } });
   };
 
   return (
     <group position={[x, 0, z]}>
-      {/* Подставка */}
+      {/* Подставка (y = 0..22) */}
       <mesh
-        position={[0, 14, 0]}
+        position={[0, 11, 0]}
+        onPointerDown={(e) => {
+          if (e.nativeEvent.button === 0) {
+            markCardPointerDown();
+            e.stopPropagation();
+          }
+        }}
         onClick={isTarget || isTomatoTarget ? handleClick : openHeroInspect}
         onContextMenu={(e) => {
           e.nativeEvent.preventDefault();
           openHeroInspect(e);
         }}
       >
-        <boxGeometry args={[110, 28, 10]} />
-        <meshLambertMaterial color={isTarget ? '#dc2626' : color} />
+        <boxGeometry args={[112, 22, 12]} />
+        <meshLambertMaterial color={isTarget ? '#dc2626' : isTomatoTarget ? '#ea580c' : color} />
       </mesh>
-      {/* Кольцо подсветки цели при наведении/выборе */}
-      {isTarget && (
-        <mesh position={[0, 56, 7]} onClick={handleClick}>
-          <ringGeometry args={[44, 50, 32]} />
-          <meshBasicMaterial color="#ef4444" side={THREE.DoubleSide} />
-        </mesh>
+      {/* Мягкая статичная подсветка цели без 60fps-пульсации (frameloop="demand") */}
+      {(isTarget || isTomatoTarget) && (
+        <>
+          <mesh position={[0, 1.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <ringGeometry args={[58, 68, 36]} />
+            <meshBasicMaterial
+              color={isTarget ? '#f87171' : '#fb923c'}
+              transparent
+              opacity={0.55}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh position={[0, 66, 0.4]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[76, 92]} />
+            <meshBasicMaterial
+              color={isTarget ? '#fca5a5' : '#fdba74'}
+              transparent
+              opacity={0.34}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        </>
       )}
-      {/* портрет героя — скан из content/heroes/images (docs/UI-3D.md «Состав сцена») */}
+      {/* Задняя плашка портрета для объёма (y = 24..108) */}
+      <mesh position={[0, 66, 2]} raycast={NO_RAYCAST}>
+        <boxGeometry args={[68, 84, 3]} />
+        <meshLambertMaterial color={isTarget ? '#b91c1c' : '#1e293b'} />
+      </mesh>
+      {/* Портрет героя — скан из content/heroes/images (y = 26..106) */}
       <mesh
-        position={[0, 56, 6]}
+        position={[0, 66, 4.2]}
+        onPointerDown={(e) => {
+          if (e.nativeEvent.button === 0) {
+            markCardPointerDown();
+            e.stopPropagation();
+          }
+        }}
         onClick={isTarget || isTomatoTarget ? handleClick : openHeroInspect}
         onContextMenu={(e) => {
           e.nativeEvent.preventDefault();
@@ -326,7 +413,13 @@ function HeroStand({
         <planeGeometry args={[64, 80]} />
         <meshLambertMaterial map={portrait} />
       </mesh>
-      <FloatingLabel text={`${heroNameOf(heroId)} · ${nickname} · ♥${p.lives}${burnPart}${suffix}`} position={[0, 34, 0]} />
+      {/* Табличка строго над портретом (y = 132, без пересечений) */}
+      <FloatingLabel
+        text={`${heroNameOf(heroId)} · ${nickname}`}
+        subtext={`♥${p.lives}${burnPart}${statusPart}${teamPart}`}
+        subtextColor={isThinking ? '#fbbf24' : '#cbd5e1'}
+        position={[0, 132, 4]}
+      />
     </group>
   );
 }
@@ -427,47 +520,71 @@ function SpellGhost({ cardId, index }: { cardId: string; index: number }) {
 }
 
 /** Плоская текстовая плашка (canvas-спрайт) с персональным холстом и освобождением VRAM при размонтировании. */
-export function FloatingLabel({ text, position }: { text: string; position: [number, number, number] }) {
+export function FloatingLabel({
+  text,
+  subtext,
+  subtextColor = '#cbd5e1',
+  position,
+}: {
+  text: string;
+  subtext?: string;
+  subtextColor?: string;
+  position: [number, number, number];
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textureRef = useRef<THREE.CanvasTexture | null>(null);
+  const twoLine = Boolean(subtext);
 
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 72;
+    canvas.width = 384;
+    canvas.height = twoLine ? 104 : 72;
     canvasRef.current = canvas;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     textureRef.current = tex;
     return tex;
-  }, []);
+  }, [twoLine]);
 
   useEffect(() => {
     return () => {
-      textureRef.current?.dispose();
+      texture.dispose();
     };
-  }, []);
+  }, [texture]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.clearRect(0, 0, 256, 72);
-    ctx.fillStyle = 'rgba(16,20,28,0.75)';
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(16,20,28,0.82)';
     ctx.beginPath();
-    ctx.roundRect(2, 2, 252, 68, 14);
+    ctx.roundRect(2, 2, W - 4, H - 4, 16);
     ctx.fill();
-    ctx.fillStyle = '#e8edf4';
-    ctx.font = 'bold 30px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text.length > 22 ? `${text.slice(0, 21)}…` : text, 128, 38, 240);
+    const truncate = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+    if (twoLine && subtext) {
+      ctx.fillStyle = '#e8edf4';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(truncate(text, 32), W / 2, 32, W - 24);
+      ctx.fillStyle = subtextColor;
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText(truncate(subtext, 34), W / 2, 74, W - 24);
+    } else {
+      ctx.fillStyle = '#e8edf4';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(truncate(text, 32), W / 2, H / 2 + 1, W - 24);
+    }
     texture.needsUpdate = true;
-  }, [text, texture]);
+  }, [text, subtext, subtextColor, twoLine, texture]);
 
   return (
-    <sprite position={position} scale={[120, 34, 1]} raycast={NO_RAYCAST}>
+    <sprite position={position} scale={twoLine ? [156, 42, 1] : [148, 30, 1]} raycast={NO_RAYCAST}>
       <spriteMaterial map={texture} transparent />
     </sprite>
   );

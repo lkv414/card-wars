@@ -5,13 +5,43 @@ import type { PlayerView } from '@card-wars/protocol';
 import { catalog } from '@card-wars/content';
 import { CARD_H, CARD_T, CARD_W, HAND, NO_RAYCAST, overMyDiscardRay, zoneFromWorld } from './layout';
 import { cardBackTexture, cardTexture } from './textures';
-import { sendCommand, setUi, showHint, useGame } from '../../store';
-import { pick, startForActive } from '../targeting';
+import { markCardPointerDown, sendCommand, setUi, showHint, useGame } from '../../store';
+import { pick, selectActiveAsk, startForActive, startForPending, validTargets } from '../targeting';
 import { triggerHapticVibration } from '../hud/useLongPress';
 import { soundEngine } from '../../sound/SoundEngine';
 
 const DRAG_THRESHOLD_PX = 10;
 const sharedEdgeMat = new THREE.MeshBasicMaterial({ color: '#2a3545', fog: false });
+
+function pickHandCardForUnfreeze(view: PlayerView, chosenId: string): void {
+  const um = useGame.getState().ui.unfreezeMode;
+  if (!um || chosenId === um.playInstanceId) return;
+  if (!um.playInstanceId) {
+    soundEngine.playCardSelect();
+    sendCommand({ type: 'discard_from_hand', player: view.me, instanceId: chosenId, unfreezeZone: um.zone });
+    setUi({ unfreezeMode: null, selectedHand: null, hoveredHand: null });
+    return;
+  }
+  const played = view.myHand.find((c) => c.instanceId === um.playInstanceId);
+  if (!played) {
+    setUi({ unfreezeMode: null });
+    return;
+  }
+  soundEngine.playCardSelect();
+  const targetingState = startForActive(view, 'play_card', um.playInstanceId, played.cardId, um.zone, chosenId);
+  if (targetingState) {
+    setUi({ targeting: targetingState, unfreezeMode: null, selectedHand: null, hoveredHand: null });
+  } else {
+    sendCommand({
+      type: 'play_card',
+      player: view.me,
+      instanceId: um.playInstanceId,
+      zone: um.zone,
+      unfreezeWith: chosenId,
+    });
+    setUi({ unfreezeMode: null, selectedHand: null, hoveredHand: null });
+  }
+}
 
 /**
  * Hand — 3D fan attached to the camera at the bottom of the screen (docs/UI-3D.md «Рука»).
@@ -30,6 +60,9 @@ export function Hand({ view }: { view: PlayerView }) {
   const handCollapsed = useGame((s) => s.ui.handCollapsed);
   const dragging = useGame((s) => s.ui.dragging);
   const draggingFrom = useGame((s) => s.ui.draggingFrom);
+  const unfreezeMode = useGame((s) => s.ui.unfreezeMode);
+  const targeting = useGame((s) => s.ui.targeting);
+  const damageDraft = useGame((s) => s.ui.damageDraft);
   const group = useRef<THREE.Group>(null);
   const pendingDrag = useRef<{ id: string; x: number; y: number } | null>(null);
   const { camera, gl, size, invalidate } = useThree();
@@ -144,6 +177,16 @@ export function Hand({ view }: { view: PlayerView }) {
       const source = ui.draggingFrom;
       const instanceId = ui.dragging;
       setUi({ dragging: null, draggingOverZone: null, draggingOverDiscard: false, dragPoint: null });
+      if (ui.unfreezeMode && source === 'hand') {
+        if (overDiscard || inCorner || zone === ui.unfreezeMode.zone) {
+          pickHandCardForUnfreeze(view, instanceId);
+        } else {
+          setUi({ selectedHand: null, hoveredHand: null });
+        }
+        invalidate();
+        return;
+      }
+
       if (overDiscard || inCorner) {
         if (source === 'field') {
           sendCommand({ type: 'discard_from_field', player: view.me, instanceId });
@@ -162,14 +205,28 @@ export function Hand({ view }: { view: PlayerView }) {
           const targetLand = playerState?.lands[zone];
           const isSlotCard = cardMeta?.type === 'creature' || cardMeta?.type === 'building';
           const otherHandCards = view.myHand.filter((c) => c.instanceId !== instanceId);
+          const hasOtherZoneFieldCard = (playerState?.zones ?? []).some(
+            (z, zIdx) => zIdx !== zone && (z.creature !== null || z.building !== null),
+          );
 
           if (targetLand?.frozen && isSlotCard) {
-            if (otherHandCards.length > 0) {
-              setUi({ unfreezePrompt: { instanceId, zone }, selectedHand: null });
+            if (otherHandCards.length > 0 || hasOtherZoneFieldCard) {
+              setUi({
+                unfreezeMode: { zone, playInstanceId: instanceId },
+                handCollapsed: false,
+                selectedHand: null,
+                hoveredHand: null,
+                dragging: null,
+                draggingOverZone: null,
+                draggingOverDiscard: false,
+                dragPoint: null,
+                holdingFloop: null,
+                targeting: null,
+              });
               invalidate();
               return;
             } else {
-              showHint('Земля заморожена: нужна другая карта в руке для сброса');
+              showHint('Земля заморожена: нужна другая карта в руке или существо/строение в другой зоне для сброса');
               setUi({ selectedHand: null });
               invalidate();
               return;
@@ -203,8 +260,8 @@ export function Hand({ view }: { view: PlayerView }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         const ui = useGame.getState().ui;
-        if (ui.selectedHand || ui.hoveredHand) {
-          setUi({ selectedHand: null, hoveredHand: null });
+        if (ui.selectedHand || ui.hoveredHand || ui.unfreezeMode) {
+          setUi({ selectedHand: null, hoveredHand: null, unfreezeMode: null });
           invalidate();
         }
       }
@@ -232,27 +289,53 @@ export function Hand({ view }: { view: PlayerView }) {
     }
   }, [selected, hovered, view.myHand]);
 
-  // Clear hover/selection when a pending choice appears so it never blocks board picks.
+  // Clear hover/selection/unfreeze when a pending choice appears so it never blocks board picks.
   useEffect(() => {
     if (view.pending) {
-      setUi({ selectedHand: null, hoveredHand: null });
+      setUi({ selectedHand: null, hoveredHand: null, unfreezeMode: null });
     }
   }, [view.pending]);
 
-  // Outside own main phase, dragging/flooping is inactive — clear active drag/hold.
+  // Outside own main phase, dragging/flooping/unfreeze is inactive — clear active drag/hold/unfreeze.
   useEffect(() => {
     if (myMain) return;
     const ui = useGame.getState().ui;
-    if (ui.dragging || ui.holdingFloop) {
+    if (ui.dragging || ui.holdingFloop || ui.unfreezeMode) {
       setUi({
         dragging: null,
         draggingOverZone: null,
         draggingOverDiscard: false,
         dragPoint: null,
         holdingFloop: null,
+        unfreezeMode: null,
       });
     }
   }, [myMain]);
+
+  // Auto-exit unfreezeMode when target land becomes unfrozen or played card leaves hand.
+  useEffect(() => {
+    if (!unfreezeMode) return;
+    const landFrozen = me.lands[unfreezeMode.zone]?.frozen ?? false;
+    const playCardStillInHand =
+      !unfreezeMode.playInstanceId || view.myHand.some((c) => c.instanceId === unfreezeMode.playInstanceId);
+    if (!landFrozen || !playCardStillInHand) {
+      setUi({ unfreezeMode: null });
+    }
+  }, [unfreezeMode, me.lands, view.myHand]);
+
+  const activeAsk = selectActiveAsk(view, targeting);
+  const handTargetIds = useMemo(() => {
+    if (activeAsk?.kind !== 'own_hand_card') return new Set<string>();
+    const ids = validTargets(
+      view,
+      activeAsk,
+      targeting?.sourceInstanceId ?? view.pending?.instanceId ?? null,
+      targeting?.collected ?? [],
+    )
+      .filter((c): c is Extract<typeof c, { kind: 'card' }> => c.kind === 'card')
+      .map((c) => c.instanceId);
+    return new Set(ids);
+  }, [activeAsk, view, targeting]);
 
   const hoveredIndex = items.findIndex((c) => c.instanceId === hovered);
 
@@ -262,6 +345,18 @@ export function Hand({ view }: { view: PlayerView }) {
         {items.map((card, index) => {
           const offset = index - (items.length - 1) / 2;
           const isHovered = hovered === card.instanceId;
+          const unfreezeState: 'candidate' | 'play_source' | null =
+            unfreezeMode && myMain
+              ? unfreezeMode.playInstanceId === card.instanceId
+                ? 'play_source'
+                : 'candidate'
+              : null;
+          const canDragCard =
+            myMain &&
+            !targeting &&
+            !view.pending &&
+            !damageDraft &&
+            unfreezeState !== 'play_source';
           return (
             <HandCard
               key={card.instanceId}
@@ -279,7 +374,9 @@ export function Hand({ view }: { view: PlayerView }) {
               hovered={isHovered}
               hoveredIndex={hoveredIndex}
               handCollapsed={handCollapsed}
-              playable={myMain}
+              playable={canDragCard}
+              unfreezeState={unfreezeState}
+              isHandTarget={handTargetIds.has(card.instanceId)}
               view={view}
               pendingDrag={pendingDrag}
             />
@@ -344,6 +441,8 @@ function HandCard({
   hoveredIndex,
   handCollapsed,
   playable,
+  unfreezeState,
+  isHandTarget,
   view,
   pendingDrag,
 }: {
@@ -362,6 +461,8 @@ function HandCard({
   hoveredIndex: number;
   handCollapsed: boolean;
   playable: boolean;
+  unfreezeState: 'candidate' | 'play_source' | null;
+  isHandTarget: boolean;
   view: PlayerView;
   pendingDrag: MutableRefObject<{ id: string; x: number; y: number } | null>;
 }) {
@@ -411,7 +512,8 @@ function HandCard({
     // Zero-gap bottom alignment: card grows directly from the bottom edge of the screen upwards
     const elevatedY = -elevHalfH + (CARD_H * elevScale) / 2;
     const collapsedY = baseY - (CARD_H * baseScale) * 0.78;
-    const restY = handCollapsed ? collapsedY : baseY - arcDrop;
+    const liftOffset = unfreezeState === 'candidate' || isHandTarget ? 26 * baseScale : 0;
+    const restY = (handCollapsed ? collapsedY : baseY - arcDrop) + liftOffset;
 
     return {
       x: clampedX,
@@ -422,7 +524,22 @@ function HandCard({
       rotZ: elevated ? 0 : -offset * fanStepRad, // un-tilt on hover so card text is horizontal
       scale: elevated ? elevScale : baseScale,
     };
-  }, [offset, step, fanStepRad, index, elevated, hoveredIndex, handCollapsed, baseY, baseScale, halfH, halfW, elevHalfH]);
+  }, [
+    offset,
+    step,
+    fanStepRad,
+    index,
+    elevated,
+    hoveredIndex,
+    handCollapsed,
+    unfreezeState,
+    isHandTarget,
+    baseY,
+    baseScale,
+    halfH,
+    halfW,
+    elevHalfH,
+  ]);
 
   useFrame((_, delta) => {
     const g = mesh.current;
@@ -475,6 +592,7 @@ function HandCard({
 
   const handleDown = (event: ThreeEvent<PointerEvent>) => {
     if (event.nativeEvent.button !== 0) return;
+    markCardPointerDown();
     didLongPressRef.current = false;
     clearLongPress();
     longPressTimer.current = window.setTimeout(() => {
@@ -515,13 +633,26 @@ function HandCard({
       return;
     }
     if (event.nativeEvent.button !== 0) return;
+
+    if (unfreezeState === 'play_source') {
+      event.stopPropagation();
+      showHint('Выберите другую карту для сброса, чтобы снять мороз');
+      return;
+    }
+    if (unfreezeState === 'candidate') {
+      event.stopPropagation();
+      pickHandCardForUnfreeze(view, instanceId);
+      return;
+    }
+
     // Target selection mode: hand card is passed as own_hand_card.
-    const targeting = useGame.getState().ui.targeting;
-    if (targeting) {
-      const ask = targeting.asks[targeting.askIndex];
-      if (ask && ask.kind === 'own_hand_card') {
+    const ui = useGame.getState().ui;
+    const activeAsk = selectActiveAsk(view, ui.targeting);
+    if (activeAsk?.kind === 'own_hand_card') {
+      const activeTargeting = ui.targeting ?? (view.pending ? startForPending(view, view.pending) : null);
+      if (activeTargeting) {
         event.stopPropagation();
-        const result = pick(view, targeting, { kind: 'card', instanceId });
+        const result = pick(view, activeTargeting, { kind: 'card', instanceId });
         if (result.accepted && result.command) {
           soundEngine.playCardSelect();
           sendCommand(result.command);
@@ -563,6 +694,18 @@ function HandCard({
       <mesh material={materials}>
         <boxGeometry args={[CARD_W, CARD_T, CARD_H]} />
       </mesh>
+      {(unfreezeState === 'candidate' || isHandTarget) && (
+        <mesh position={[0, -0.4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W + 8, CARD_H + 8]} />
+          <meshBasicMaterial color="#22d3ee" transparent opacity={elevated ? 0.85 : 0.48} />
+        </mesh>
+      )}
+      {unfreezeState === 'play_source' && (
+        <mesh position={[0, CARD_T + 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W, CARD_H]} />
+          <meshBasicMaterial color="#0f172a" transparent opacity={0.45} />
+        </mesh>
+      )}
       {/* Transparent hitbox plane matching the exact card face for reliable UNO-fan hover */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, CARD_T + 0.2, 0]}>
         <planeGeometry args={[CARD_W, CARD_H]} />

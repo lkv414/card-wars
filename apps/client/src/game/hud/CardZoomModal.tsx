@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { catalog, type CardData } from '@card-wars/content';
 import { setUi, useGame } from '../../store';
+import { HAND_EFFECT_PALETTE, resolveHandCardVisual } from '../handEffects';
 import { CwDialog } from '../../components/CwDialog';
 import {
   IconBolt,
@@ -33,6 +34,7 @@ const TYPE_NAMES: Record<string, string> = {
 
 export function CardZoomModal() {
   const zoomed = useGame((s) => s.ui.zoomedCard);
+  const view = useGame((s) => s.view);
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
@@ -43,6 +45,11 @@ export function CardZoomModal() {
 
   const hero = zoomed.isHero ? catalog.getHero(zoomed.cardId) : undefined;
   const card: CardData | undefined = hero ? undefined : catalog.getCard(zoomed.cardId);
+  const handEntry =
+    zoomed.instanceId && !zoomed.isHero
+      ? view?.myHand.find((c) => c.instanceId === zoomed.instanceId)
+      : undefined;
+  const handVisual = handEntry ? resolveHandCardVisual(handEntry, card?.cost) : null;
   const cardName = hero?.name ?? card?.name ?? zoomed.cardId;
   const landType = card?.landType ?? 'rainbow';
   const landLabel = hero
@@ -106,8 +113,44 @@ export function CardZoomModal() {
           <div className="card-zoom-tags">
             <span className={`card-zoom-tag land-${landType}`}>{landLabel}</span>
             {!hero && <span className="card-zoom-tag type-tag">{typeLabel}</span>}
-            {!hero && <span className="card-zoom-tag cost-tag"><IconBolt size={13} /> {card?.cost ?? 0}</span>}
+            {!hero && (
+              handVisual &&
+              handVisual.baseCost !== undefined &&
+              handVisual.effectiveCost !== undefined &&
+              handVisual.effectiveCost !== handVisual.baseCost ? (
+                <span
+                  className={`card-zoom-tag cost-tag cost-modified is-${handVisual.costBadgeKind ?? 'discount'}`}
+                  title="Актуальная стоимость в руке"
+                >
+                  <IconBolt size={13} />{' '}
+                  <del className="cost-base">{handVisual.baseCost}</del>{' '}
+                  <span>{handVisual.effectiveCost}</span>
+                </span>
+              ) : (
+                <span className="card-zoom-tag cost-tag"><IconBolt size={13} /> {card?.cost ?? 0}</span>
+              )
+            )}
           </div>
+
+          {handVisual && (handVisual.reasons.length > 0 || (card?.rumble && handVisual.rumbleMinCost === null)) && (
+            <div className="card-zoom-hand-effects">
+              <div className="section-label">Эффекты в руке:</div>
+              {handVisual.reasons.map((r, idx) => (
+                <div key={idx} className={`card-zoom-hand-effect is-${r.kind}`}>
+                  <span className="hand-effect-pill">{HAND_EFFECT_PALETTE[r.kind].title}</span>
+                  <span className="hand-effect-text">{r.label}</span>
+                </div>
+              ))}
+              {card?.rumble && !handVisual.reasons.some((r) => r.kind === 'rumble') && (
+                <div className="card-zoom-hand-effect is-muted">
+                  <span className="hand-effect-pill">Грохот</span>
+                  <span className="hand-effect-text">
+                    При замене своего готового существа стоимость снижается на его цену.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {card?.type === 'creature' && (
             <div className="card-zoom-stats">

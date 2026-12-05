@@ -4,12 +4,12 @@ import { killInstance } from '../damage';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import { cardOf, clearZoneSlot, emit, instance, moveId, player } from '../util';
-import type { MatchState, PlayerId } from '../types';
+import type { CardData, MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
-import { conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, playRestricted, playedCardCostModifier } from '../mechanics/modifiers';
-import { costPicks, costPicksCount, floopCostPicks, sacrificePicks } from '../mechanics/costs';
+import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, playRestricted, playedCardCostModifier } from '../mechanics/modifiers';
+import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
 import type { TargetChoice } from '../mechanics/types';
 
@@ -32,6 +32,152 @@ export function matchingLandCount(draft: Draft<MatchState>, ctx: Ctx, playerId: 
     if (landType === 'rainbow' || land.type === 'rainbow' || land.type === landType) count++;
   }
   return count + landCountModifier(draft, ctx, playerId, landType);
+}
+
+export type HandCardEffectKind = 'free' | 'discount' | 'increase' | 'rumble' | 'frozen_bypass';
+
+export interface HandCardHints {
+  baseCost: number;
+  effectiveCost: number;
+  rumbleZones: Array<{ zone: number; cost: number }>;
+  frozenBypassZones: number[];
+  effectReasons: Array<{ kind: HandCardEffectKind; label: string }>;
+}
+
+function findMatchingArmedFreePlayIndex(
+  state: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+  card: CardData,
+): number {
+  return state.armedFreePlays.findIndex((a) => {
+    if (a.player !== playerId || a.expiresTurn < state.turn) return false;
+    if (a.landType !== undefined && a.landType !== card.landType) return false;
+    if (a.maxCost !== undefined && card.cost > a.maxCost) return false;
+    if (a.name === undefined) return true;
+    return state.order.some((pid) =>
+      state.players[pid]!.zones.some((z) => {
+        const bid = z.building;
+        const cid = z.creature;
+        return [bid, cid].some(
+          (id) => id && ctx.catalog.getCard(state.instances[id]!.cardId)?.name === a.name,
+        );
+      }),
+    );
+  });
+}
+
+function canPlayBypassingFrozenLand(
+  state: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+  card: CardData,
+  zone: number,
+): boolean {
+  const land = state.players[playerId]?.lands[zone];
+  if (!land?.frozen) return true;
+  const selfIcePermitted =
+    Boolean(card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land')) &&
+    (land.iceTokens ?? 0) > 0;
+  return selfIcePermitted || frozenPlayPermitted(state, ctx, playerId, zone);
+}
+
+/**
+ * Pure computation of live hand-card cost and special-play hints for `playerId`'s own hand card
+ * (docs/UI.md, docs/UI-3D.md). Never inspects opponent hands or leaks hidden information.
+ */
+export function handCardHints(
+  state: MatchState,
+  deps: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+  instanceId: string,
+): HandCardHints {
+  const inst = state.instances[instanceId];
+  const card = inst ? deps.catalog.getCard(inst.cardId) : undefined;
+  const p = state.players[playerId];
+  if (!inst || !card || !p) {
+    return { baseCost: 0, effectiveCost: 0, rumbleZones: [], frozenBypassZones: [], effectReasons: [] };
+  }
+
+  const baseCost = card.cost ?? 0;
+  const mod = analyzePlayedCardCostModifier(state, deps, playerId, card, instanceId);
+  let effectiveCost = Math.max(0, baseCost + mod.total);
+  const armIdx = findMatchingArmedFreePlayIndex(state, deps, playerId, card);
+  const effectReasons: Array<{ kind: HandCardEffectKind; label: string }> = [];
+
+  if (armIdx >= 0) {
+    const armed = state.armedFreePlays[armIdx]!;
+    effectiveCost = 0;
+    const sourceNote = armed.name ? ` («${armed.name}»)` : '';
+    effectReasons.push({ kind: 'free', label: `Бесплатный розыгрыш${sourceNote}` });
+  } else if (mod.total !== 0) {
+    const isFreeNow = baseCost > 0 && effectiveCost === 0;
+    const netKind: HandCardEffectKind = isFreeNow
+      ? 'free'
+      : effectiveCost < baseCost
+        ? 'discount'
+        : 'increase';
+    for (const r of mod.reasons) {
+      effectReasons.push({
+        kind: r.delta < 0 ? (isFreeNow ? 'free' : 'discount') : 'increase',
+        label: r.label,
+      });
+    }
+    if (effectReasons.length === 0 && effectiveCost !== baseCost) {
+      effectReasons.push({
+        kind: netKind,
+        label: isFreeNow ? 'Бесплатный розыгрыш' : `Изменение стоимости (${baseCost} → ${effectiveCost})`,
+      });
+    }
+  }
+
+  const rumbleZones: Array<{ zone: number; cost: number }> = [];
+  if (card.type === 'creature' && card.rumble) {
+    for (let z = 0; z < p.zones.length; z++) {
+      const existingId = p.zones[z]?.creature;
+      const existingInst = existingId ? state.instances[existingId] : undefined;
+      if (!existingInst || existingInst.flipped) continue;
+      const replacedCost = deps.catalog.getCard(existingInst.cardId)?.cost ?? 0;
+      const zoneCost = armIdx >= 0 ? 0 : Math.max(0, effectiveCost - replacedCost);
+      rumbleZones.push({ zone: z, cost: zoneCost });
+    }
+    if (rumbleZones.some((rz) => rz.cost < effectiveCost)) {
+      const minCost = Math.min(...rumbleZones.map((rz) => rz.cost));
+      effectReasons.push({
+        kind: 'rumble',
+        label:
+          minCost === 0
+            ? 'Грохот: замена своего существа снижает цену до 0 д.'
+            : `Грохот: замена своего существа снижает цену (от ${minCost} д.)`,
+      });
+    }
+  }
+
+  const frozenBypassZones: number[] = [];
+  if (card.type === 'creature' || card.type === 'building') {
+    for (let z = 0; z < p.lands.length; z++) {
+      if (p.lands[z]?.frozen && canPlayBypassingFrozenLand(state, deps, playerId, card, z)) {
+        frozenBypassZones.push(z);
+      }
+    }
+    if (frozenBypassZones.length > 0) {
+      const selfIce = Boolean(card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land'));
+      effectReasons.push({
+        kind: 'frozen_bypass',
+        label: selfIce
+          ? 'Можно сыграть на замороженную землю с жетоном мороза без сброса'
+          : 'Можно сыграть на замороженную землю без сброса карты',
+      });
+    }
+  }
+
+  return {
+    baseCost,
+    effectiveCost,
+    rumbleZones,
+    frozenBypassZones,
+    effectReasons,
+  };
 }
 
 /**
@@ -73,21 +219,7 @@ export function handlePlayCard(
     }
   }
   // Вооружённый бесплатный розыгрыш (docs §H16): jake_2v2_card_34 / grand_prix_card_6.
-  const armIdx = draft.armedFreePlays.findIndex((a) => {
-    if (a.player !== playerId || a.expiresTurn < draft.turn) return false;
-    if (a.landType !== undefined && a.landType !== card.landType) return false;
-    if (a.maxCost !== undefined && card.cost > a.maxCost) return false;
-    if (a.name === undefined) return true;
-    return draft.order.some((pid) =>
-      draft.players[pid]!.zones.some((z) => {
-        const bid = z.building;
-        const cid = z.creature;
-        return [bid, cid].some(
-          (id) => id && ctx.catalog.getCard(draft.instances[id]!.cardId)?.name === a.name,
-        );
-      }),
-    );
-  });
+  const armIdx = findMatchingArmedFreePlayIndex(draft, ctx, playerId, card);
   if (armIdx >= 0) {
     draft.armedFreePlays.splice(armIdx, 1);
     effectiveCost = 0;
@@ -178,9 +310,9 @@ export function handlePlayCard(
       if (Array.isArray(ability.effect) || ability.optional) continue;
       validateChoices(draft, ctx, { player: playerId, instanceId }, ability.targets, declared.slice(costCount));
     }
-    const handPicks = costPicks(declared, costSpec?.discardFromHand ?? 0, playerId, draft, ctx, costSpec);
-    const floopPicks = floopCostPicks(declared, costSpec?.discardFromHand ?? 0, costSpec, draft, playerId);
-    const killPicks = sacrificePicks(declared, costSpec?.discardFromHand ?? 0, costSpec, draft, ctx, playerId);
+    const handPicks = costPicks(declared, handCostPicksCount(costSpec), playerId, draft, ctx, costSpec);
+    const floopPicks = floopCostPicks(declared, handCostPicksCount(costSpec), costSpec, draft, playerId);
+    const killPicks = sacrificePicks(declared, handCostPicksCount(costSpec), costSpec, draft, ctx, playerId);
     p.actions -= effectiveCost;
     for (const pickId of handPicks) {
       const pickInst = instance(draft, pickId);
@@ -240,10 +372,7 @@ export function handlePlayCard(
   const slot = card.type === 'creature' ? 'creature' : 'building';
 
   // Frozen land: discard another card from hand or an own creature/building from another zone first (docs/RULES.md «Земли»).
-  const selfIcePermitted =
-    card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land') &&
-    (p.lands[zone]!.iceTokens ?? 0) > 0;
-  if (p.lands[zone]!.frozen && !selfIcePermitted && !frozenPlayPermitted(draft, ctx, playerId, zone)) {
+  if (p.lands[zone]!.frozen && !canPlayBypassingFrozenLand(draft, ctx, playerId, card, zone)) {
     if (!unfreezeWith) {
       throw new DomainError('land_frozen', `zone ${zone} is frozen; unfreezeWith required`);
     }

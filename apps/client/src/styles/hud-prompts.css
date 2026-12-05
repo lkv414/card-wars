@@ -113,7 +113,7 @@
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
-    bottom: 114px;
+    bottom: 198px;
     z-index: 36;
   }
 
@@ -232,6 +232,43 @@
     font-weight: 700;
     line-height: 1.35;
     color: var(--cw-cream);
+  }
+
+  .cw-prompt-instruction.is-warning {
+    color: #fca5a5;
+  }
+
+  .cw-revealed-inline-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cw-revealed-inline-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--cw-sage-muted);
+  }
+
+  .cw-revealed-inline-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    min-height: 30px;
+    border-radius: 9px;
+    border: 1.5px solid var(--cw-gold);
+    background: var(--cw-paper);
+    color: var(--cw-ink);
+    font-family: var(--cw-font-sans);
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .cw-revealed-inline-chip:hover {
+    background: var(--cw-paper-bright);
   }
 
   .cw-prompt-pills,
@@ -511,6 +548,7 @@
   }
 
   .cw-showcase-card-visual {
+    position: relative;
     width: 100%;
     aspect-ratio: 63 / 89;
     border-radius: 8px;
@@ -518,6 +556,40 @@
     border: 1.5px solid rgba(255, 245, 220, 0.18);
     background: var(--cw-bg-canvas);
   }
+
+  .cw-showcase-card--free          { border-color: #4ade80; box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.5), 0 0 14px rgba(74, 222, 128, 0.25); }
+  .cw-showcase-card--discount      { border-color: #facc15; box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.45), 0 0 12px rgba(250, 204, 21, 0.22); }
+  .cw-showcase-card--rumble        { border-color: #fb923c; box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.45), 0 0 12px rgba(251, 146, 60, 0.22); }
+  .cw-showcase-card--frozen_bypass { border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 12px rgba(56, 189, 248, 0.22); }
+  .cw-showcase-card--increase      { border-color: #f87171; }
+
+  .cw-showcase-hand-badges {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    pointer-events: none;
+  }
+
+  .cw-showcase-hand-badge {
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1.5px solid #fef08a;
+    font-size: 11px;
+    font-weight: 900;
+    line-height: 1.1;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  }
+
+  .cw-showcase-hand-badge.is-free          { background: #14532d; color: #fef08a; border-color: #86efac; }
+  .cw-showcase-hand-badge.is-discount      { background: #422006; color: #fef08a; border-color: #fde047; }
+  .cw-showcase-hand-badge.is-rumble        { background: #431407; color: #ffedd5; border-color: #fdba74; }
+  .cw-showcase-hand-badge.is-frozen_bypass { background: #0c4a6e; color: #e0f2fe; border-color: #bae6fd; }
+  .cw-showcase-hand-badge.is-increase      { background: #450a0a; color: #fecaca; border-color: #fca5a5; }
 
   .cw-showcase-card-visual img {
     width: 100%;

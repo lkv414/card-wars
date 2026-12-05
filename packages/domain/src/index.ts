@@ -14,7 +14,7 @@ export * from './zones';
 export { createMatch, type MatchSetup, type PlayerSetup } from './match/create';
 export { applyCommand } from './match/apply';
 export { computeEff } from './stats';
-export { matchingLandCount } from './match/play';
+export { handCardHints, matchingLandCount, type HandCardEffectKind, type HandCardHints } from './match/play';
 export { mirrorZoneIndex } from './zones';
 export { pendingDamageDistribution, type PendingDamageDistribution } from './mechanics/dispatch';
 export type {

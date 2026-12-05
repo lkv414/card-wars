@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { catalog as contentCatalog, cards as catalog } from '@card-wars/content';
 import type { CardData, LandType } from '@card-wars/content';
+import type { HandCardEffectKind } from '@card-wars/protocol';
+import { HAND_EFFECT_PALETTE } from '../handEffects';
 import { resolveLandImageUrl } from '../../decks/landImages';
 
 // Лицо карты — полный скан из content/cards/images (docs/UI-3D.md «Состав сцена»):
@@ -608,5 +610,110 @@ export function landTexture(
     requestLandScan(type, frozen, canvas, texture, artId);
   }
 
+  return texture;
+}
+
+/** Rounded border glow texture for hand cards with active play modifiers (disposed in disposeAllTextures). */
+export function handEffectFrameTexture(kind: HandCardEffectKind, elevated: boolean): THREE.CanvasTexture {
+  const key = `hand-frame-${kind}-${elevated ? 'hi' : 'rest'}`;
+  const cached = tokenCache.get(key);
+  if (cached) return cached;
+  const W = 256;
+  const H = 360;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  const palette = HAND_EFFECT_PALETTE[kind];
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  roundRect(ctx, 10, 10, W - 20, H - 20, 26);
+  ctx.lineWidth = elevated ? 16 : 12;
+  ctx.strokeStyle = palette.glow;
+  ctx.shadowColor = palette.border;
+  ctx.shadowBlur = elevated ? 18 : 12;
+  ctx.stroke();
+
+  roundRect(ctx, 14, 14, W - 28, H - 28, 22);
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = palette.border;
+  ctx.stroke();
+  ctx.restore();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  tokenCache.set(key, texture);
+  return texture;
+}
+
+/** Compact corner pill texture for modified cost or frozen-bypass badge on 3D hand cards. */
+export function handEffectBadgeTexture(text: string, kind: HandCardEffectKind): THREE.CanvasTexture {
+  const key = `hand-badge-${kind}-${text}`;
+  const cached = tokenCache.get(key);
+  if (cached) return cached;
+  const wide = text.length > 3;
+  const W = wide ? 176 : 120;
+  const H = 72;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  const palette = HAND_EFFECT_PALETTE[kind];
+
+  ctx.clearRect(0, 0, W, H);
+  roundRect(ctx, 4, 4, W - 8, H - 8, 20);
+  ctx.fillStyle = palette.badgeBg;
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = palette.badgeStroke;
+  ctx.stroke();
+
+  ctx.fillStyle = palette.badgeText;
+  ctx.font = `900 ${wide ? 32 : 36}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, W / 2, H / 2 + 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  tokenCache.set(key, texture);
+  return texture;
+}
+
+/** Floating status pill above a hovered zone while dragging Rumble / Frozen-bypass hand cards. */
+export function zoneActionBadgeTexture(text: string, kind: HandCardEffectKind): THREE.CanvasTexture {
+  const key = `zone-action-badge-${kind}-${text}`;
+  const cached = tokenCache.get(key);
+  if (cached) return cached;
+  const W = 280;
+  const H = 76;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  const palette = HAND_EFFECT_PALETTE[kind];
+
+  ctx.clearRect(0, 0, W, H);
+  roundRect(ctx, 4, 4, W - 8, H - 8, 18);
+  ctx.fillStyle = palette.badgeBg;
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = palette.badgeStroke;
+  ctx.stroke();
+
+  ctx.fillStyle = palette.badgeText;
+  ctx.font = '900 32px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, W / 2, H / 2 + 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  tokenCache.set(key, texture);
   return texture;
 }

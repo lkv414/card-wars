@@ -918,6 +918,153 @@ function targetMatchesFilter(
   return true;
 }
 
+export interface CardCostModifierBreakdown {
+  total: number;
+  reasons: Array<{ delta: number; label: string }>;
+}
+
+function sourceDisplayName(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'catalog'>,
+  source: EffectSource,
+): string {
+  if (source.instanceId) {
+    const cid = draft.instances[source.instanceId]?.cardId;
+    const card = cid ? ctx.catalog.getCard(cid) : undefined;
+    if (card?.name) return card.name;
+  }
+  const hero = ctx.catalog.getHero(draft.players[source.player]?.heroId ?? '');
+  return hero?.name ?? 'Эффект в игре';
+}
+
+/**
+ * Detailed cost modifier breakdown for playing `card` (docs/MECHANICS-V2.md §3 cost_mod).
+ * Shared by both `playedCardCostModifier` (play enforcement) and `handCardHints` (UI).
+ */
+export function analyzePlayedCardCostModifier(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: string,
+  card: CardData,
+  handInstanceId: string,
+): CardCostModifierBreakdown {
+  let total = 0;
+  const reasons: Array<{ delta: number; label: string }> = [];
+  const source: EffectSource = { player: playerId, instanceId: handInstanceId };
+  for (const ability of card.abilities ?? []) {
+    if (ability.kind !== 'passive' || ability.trigger !== undefined) continue;
+    if (ability.mechanic) {
+      const p = draft.players[playerId]!;
+      let delta = 0;
+      switch (ability.mechanic) {
+        case 'ethan_flyboy_cost': {
+          const cost1Count = draft.turnPlayedCardIds.filter((cid) => {
+            const c = ctx.catalog.getCard(cid);
+            return c?.type === 'creature' && c.cost === 1;
+          }).length;
+          if (cost1Count >= 2) delta = -card.cost;
+          break;
+        }
+        case 'fancy_armadillo_cost': {
+          const hasCost2 = draft.turnPlayedCardIds.some((cid) => {
+            const c = ctx.catalog.getCard(cid);
+            return c?.type === 'creature' && c.cost >= 2;
+          });
+          if (hasCost2) delta = -card.cost;
+          break;
+        }
+        case 'flamingo_chief_burn': {
+          let burns = 0;
+          for (const pid of draft.order) {
+            for (const z of draft.players[pid]!.zones) {
+              if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
+            }
+          }
+          delta = -burns;
+          break;
+        }
+        case 'sludge_of_liberty_discount':
+          if (p.hand.filter((id) => id !== handInstanceId).length === 0) delta = -2;
+          break;
+        case 'spiked_colossus_sacrifice': {
+          const maxIce = Math.max(
+            0,
+            ...draft.order.map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length),
+          );
+          delta = -maxIce;
+          break;
+        }
+        case 'volcano_head_burn': {
+          const maxOppBurn = Math.max(
+            0,
+            ...draft.order.filter((pid) => pid !== playerId).map((pid) => draft.players[pid]!.burnTokens ?? 0),
+          );
+          delta = -maxOppBurn;
+          break;
+        }
+        case 'pumpkin_leaf_guardian': {
+          const pumpkins = p.discard.filter((id) => /тыкв/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? '')).length;
+          if (pumpkins >= 10 || p.discard.length >= 10) delta = -2;
+          break;
+        }
+      }
+      if (delta !== 0) {
+        total += delta;
+        reasons.push({ delta, label: ability.text?.trim() || card.name });
+      }
+      continue;
+    }
+    const single = Array.isArray(ability.effect) ? ability.effect[0] : ability.effect;
+    const effect: EffectSpec | undefined = single;
+    if (!effect || effect.op !== 'cost_mod' || !conditionsHold(draft, ctx, source, ability.conditions, undefined)) continue;
+    const delta = resolveStatAmount(draft, ctx, source, effect.amount);
+    if (delta !== 0) {
+      total += delta;
+      reasons.push({ delta, label: ability.text?.trim() || card.name });
+    }
+  }
+  forSource(draft, ctx, (inPlaySource, ability) => {
+    if (inPlaySource.player !== playerId || ability.kind !== 'passive' || ability.trigger !== undefined) return;
+    let delta = 0;
+    if (ability.mechanic === 'quiet_scholar_second_spell_discount' && card.type === 'spell') {
+      const spellsPlayed = draft.turnCounters[`spell_cast:${playerId}`] ?? 0;
+      if (spellsPlayed === 1) delta = -1;
+    } else if (ability.mechanic === 'polished_armadillo_grokhot_discount' && card.type === 'creature' && card.rumble) {
+      delta = -1;
+    } else if (ability.mechanic === 'goose_goose_letter_discount') {
+      const chosen = draft.chosenWord?.[playerId]?.trim().toLowerCase();
+      if (chosen && card.name.toLowerCase().startsWith(chosen[0]!) && draft.turnPlayedCardIds.length === 0) {
+        delta = -1;
+      }
+    }
+    if (delta !== 0) {
+      total += delta;
+      const srcName = sourceDisplayName(draft, ctx, inPlaySource);
+      reasons.push({
+        delta,
+        label: `«${srcName}»: ${delta < 0 ? `${delta} к стоимости` : `+${delta} к стоимости`}`,
+      });
+    }
+  });
+  // Расходуемые скидки следующего розыгрыша (Призрак Джинни, Непустой гроб).
+  for (const discount of draft.discounts) {
+    if (discount.player !== playerId || discount.cardType !== card.type) continue;
+    if (discount.grantedOnTurn !== draft.turn) continue;
+    if (discount.amount !== 0) {
+      total += discount.amount;
+      reasons.push({
+        delta: discount.amount,
+        label:
+          discount.amount < 0
+            ? `Скидка на следующий розыгрыш (${discount.amount} д.)`
+            : `Удорожание следующего розыгрыша (+${discount.amount} д.)`,
+      });
+    }
+    break; // «следующее» — ровно одна скидка на розыгрыш
+  }
+  return { total, reasons };
+}
+
 /**
  * Cost modifier for playing `card` (docs/MECHANICS-V2.md §3 cost_mod). A
  * self-referencing discount (Остролист, Домик) is printed on the card being
@@ -931,93 +1078,7 @@ export function playedCardCostModifier(
   card: CardData,
   handInstanceId: string,
 ): number {
-  let total = 0;
-  const source: EffectSource = { player: playerId, instanceId: handInstanceId };
-  for (const ability of card.abilities ?? []) {
-    if (ability.kind !== 'passive' || ability.trigger !== undefined) continue;
-    if (ability.mechanic) {
-      const p = draft.players[playerId]!;
-      switch (ability.mechanic) {
-        case 'ethan_flyboy_cost': {
-          const cost1Count = draft.turnPlayedCardIds.filter((cid) => {
-            const c = ctx.catalog.getCard(cid);
-            return c?.type === 'creature' && c.cost === 1;
-          }).length;
-          if (cost1Count >= 2) total -= card.cost;
-          break;
-        }
-        case 'fancy_armadillo_cost': {
-          const hasCost2 = draft.turnPlayedCardIds.some((cid) => {
-            const c = ctx.catalog.getCard(cid);
-            return c?.type === 'creature' && c.cost >= 2;
-          });
-          if (hasCost2) total -= card.cost;
-          break;
-        }
-        case 'flamingo_chief_burn': {
-          let burns = 0;
-          for (const pid of draft.order) {
-            for (const z of draft.players[pid]!.zones) {
-              if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
-            }
-          }
-          total -= burns;
-          break;
-        }
-        case 'sludge_of_liberty_discount':
-          if (p.hand.filter((id) => id !== handInstanceId).length === 0) total -= 2;
-          break;
-        case 'spiked_colossus_sacrifice': {
-          const maxIce = Math.max(
-            0,
-            ...draft.order.map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length),
-          );
-          total -= maxIce;
-          break;
-        }
-        case 'volcano_head_burn': {
-          const maxOppBurn = Math.max(
-            0,
-            ...draft.order.filter((pid) => pid !== playerId).map((pid) => draft.players[pid]!.burnTokens ?? 0),
-          );
-          total -= maxOppBurn;
-          break;
-        }
-        case 'pumpkin_leaf_guardian': {
-          const pumpkins = p.discard.filter((id) => /тыкв/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? '')).length;
-          if (pumpkins >= 10 || p.discard.length >= 10) total -= 2;
-          break;
-        }
-      }
-      continue;
-    }
-    const single = Array.isArray(ability.effect) ? ability.effect[0] : ability.effect;
-    const effect: EffectSpec | undefined = single;
-    if (!effect || effect.op !== 'cost_mod' || !conditionsHold(draft, ctx, source, ability.conditions, undefined)) continue;
-    total += resolveStatAmount(draft, ctx, source, effect.amount);
-  }
-  forSource(draft, ctx, (inPlaySource, ability) => {
-    if (inPlaySource.player !== playerId || ability.kind !== 'passive' || ability.trigger !== undefined) return;
-    if (ability.mechanic === 'quiet_scholar_second_spell_discount' && card.type === 'spell') {
-      const spellsPlayed = draft.turnCounters[`spell_cast:${playerId}`] ?? 0;
-      if (spellsPlayed === 1) total -= 1;
-    } else if (ability.mechanic === 'polished_armadillo_grokhot_discount' && card.type === 'creature' && card.rumble) {
-      total -= 1;
-    } else if (ability.mechanic === 'goose_goose_letter_discount') {
-      const chosen = draft.chosenWord?.[playerId]?.trim().toLowerCase();
-      if (chosen && card.name.toLowerCase().startsWith(chosen[0]!) && draft.turnPlayedCardIds.length === 0) {
-        total -= 1;
-      }
-    }
-  });
-  // Расходуемые скидки следующего розыгрыша (Призрак Джинни, Непустой гроб).
-  for (const discount of draft.discounts) {
-    if (discount.player !== playerId || discount.cardType !== card.type) continue;
-    if (discount.grantedOnTurn !== draft.turn) continue;
-    total += discount.amount;
-    break; // «следующее» — ровно одна скидка на розыгрыш
-  }
-  return total;
+  return analyzePlayedCardCostModifier(draft, ctx, playerId, card, handInstanceId).total;
 }
 
 /** Consume the discount used by a successful play (docs/MECHANICS-V2.md §3, A10). */

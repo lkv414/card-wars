@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalog } from '@card-wars/content';
-import type { PlayerView, TargetChoice } from '@card-wars/protocol';
+import type { HandCardView, PlayerView, TargetChoice } from '@card-wars/protocol';
 import { sendCommand, setUi, useGame } from '../../store';
+import { resolveHandCardVisual } from '../handEffects';
 import { validTargets, type TargetAsk, type TargetingState } from '../targeting';
 import { soundEngine } from '../../sound/SoundEngine';
 import { createLongPressController } from './useLongPress';
@@ -11,6 +12,7 @@ import { IconBolt, IconClose, IconEye, IconSearch } from '../../components/Icons
 type ShowcaseCardItem = {
   instanceId: string;
   cardId: string;
+  handCard?: HandCardView;
   dimmed?: boolean;
   statusTag?: string;
 };
@@ -48,6 +50,11 @@ function CardArtworkTile({
   const meta = catalog.getCard(card.cardId);
   const name = meta?.name ?? card.cardId;
   const landType = meta?.landType && LAND_CLASS_SAFE.has(meta.landType) ? meta.landType : 'rainbow';
+  const handVisual = card.handCard ? resolveHandCardVisual(card.handCard, meta?.cost) : null;
+  const handTitle =
+    handVisual && handVisual.reasons.length > 0
+      ? handVisual.reasons.map((r) => r.label).join(' • ')
+      : undefined;
 
   const longPressRef = useRef<ReturnType<typeof createLongPressController> | null>(null);
   if (!longPressRef.current) {
@@ -85,7 +92,8 @@ function CardArtworkTile({
     <div className={`cw-showcase-card-slot ${card.dimmed ? 'is-dimmed' : ''}`}>
       <button
         type="button"
-        className={`cw-showcase-card ${card.dimmed ? 'is-dimmed' : ''} ${isReadOnly ? 'is-readonly' : ''}`}
+        className={`cw-showcase-card ${card.dimmed ? 'is-dimmed' : ''} ${isReadOnly ? 'is-readonly' : ''} ${handVisual?.primaryKind ? `cw-showcase-card--${handVisual.primaryKind}` : ''}`}
+        title={handTitle}
         disabled={Boolean(card.dimmed)}
         aria-disabled={card.dimmed ? 'true' : undefined}
         aria-label={
@@ -109,6 +117,20 @@ function CardArtworkTile({
         onClick={handleClick}
       >
         <div className={`cw-showcase-card-visual land-${landType}`}>
+          {handVisual && (handVisual.costBadgeText || handVisual.frozenBadgeText) && (
+            <div className="cw-showcase-hand-badges">
+              {handVisual.costBadgeText && handVisual.costBadgeKind && (
+                <span className={`cw-showcase-hand-badge is-${handVisual.costBadgeKind}`}>
+                  {handVisual.costBadgeText}
+                </span>
+              )}
+              {handVisual.frozenBadgeText && (
+                <span className="cw-showcase-hand-badge is-frozen_bypass">
+                  {handVisual.frozenBadgeText}
+                </span>
+              )}
+            </div>
+          )}
           {meta?.image && !imgError ? (
             <img
               src={meta.image}
@@ -274,6 +296,7 @@ export function CardShowcaseOverlay({
               return {
                 instanceId: c.instanceId,
                 cardId: c.cardId,
+                handCard: c,
                 dimmed: !eligible,
                 statusTag: alreadyPicked ? 'Выбрано' : !eligible ? 'Не подходит' : undefined,
               };
@@ -290,7 +313,7 @@ export function CardShowcaseOverlay({
           .filter((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card')
           .map((c) => c.instanceId),
       );
-      const pool = view.revealed[view.pending?.player ?? view.me] ?? [];
+      const pool = view.order.flatMap((pid) => view.revealed[pid] ?? []);
       return {
         mode: 'revealed_card' as const,
         title: sourceInfo ? `«${sourceInfo.name}»` : (targeting?.label ?? 'Открытые карты'),

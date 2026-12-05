@@ -4,7 +4,7 @@ import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import { killInstance } from '../damage';
 import { emit, instance, moveId, player } from '../util';
-import { costPicks, costPicksCount, sacrificePicks } from '../mechanics/costs';
+import { costPicks, costPicksCount, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { noteDiscard } from '../mechanics/effects';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
@@ -53,7 +53,7 @@ export function handleHeroAbility(
   }
 
   const interactiveArray = Array.isArray(ability.effect);
-  const discardCount = ability.additionalCost?.discardFromHand ?? 0;
+  const discardCount = handCostPicksCount(ability.additionalCost);
   const costCount = costPicksCount(ability.additionalCost);
   const declaredAsks = ability.targets ?? [];
   const expectedTargets = costCount + (interactiveArray ? 0 : declaredAsks.length);

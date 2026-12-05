@@ -5,7 +5,8 @@ import type { LandType } from '@card-wars/content';
 import type { LandView, PlayerView } from '@card-wars/protocol';
 import type { ThreeEvent } from '@react-three/fiber';
 import { CARD_H, CARD_W, HALF_H, HALF_W, LAND_H, LAND_W, NO_RAYCAST, slotLocalZ } from './layout';
-import { landTexture } from './textures';
+import { landTexture, zoneActionBadgeTexture } from './textures';
+import { HAND_EFFECT_PALETTE, resolveDragHoverVisual } from '../handEffects';
 import { markCardPointerDown, sendCommand, setUi, useGame } from '../../store';
 import { pick, selectActiveAsk, startForPending, validTargets } from '../targeting';
 
@@ -34,14 +35,19 @@ export function Land({
   const placeMode = dragging !== null && isMe;
 
   // Слот перетаскиваемой карты: подсвечивается соответствующая половина тайла.
+  const draggedHandCard = useMemo(
+    () => (dragging && draggingFrom === 'hand' ? view.myHand.find((c) => c.instanceId === dragging) : undefined),
+    [dragging, draggingFrom, view.myHand],
+  );
+  const draggedCardMeta = useMemo(
+    () => (draggedHandCard ? catalog.getCard(draggedHandCard.cardId) : undefined),
+    [draggedHandCard],
+  );
   const draggedSlot = useMemo<'creature' | 'building' | null>(() => {
-    if (!dragging || draggingFrom !== 'hand') return null;
-    const handCard = view.myHand.find((c) => c.instanceId === dragging);
-    const meta = handCard ? catalog.getCard(handCard.cardId) : undefined;
-    if (meta?.type === 'creature') return 'creature';
-    if (meta?.type === 'building') return 'building';
+    if (draggedCardMeta?.type === 'creature') return 'creature';
+    if (draggedCardMeta?.type === 'building') return 'building';
     return null;
-  }, [dragging, draggingFrom, view]);
+  }, [draggedCardMeta]);
 
   // Выбор земли как цели (docs/MECHANICS-V2.md §5) + подсветка размещения.
   const targeting = useGame((st) => st.ui.targeting);
@@ -57,6 +63,23 @@ export function Land({
 
   const isUnfreezeTargetZone = isMe && unfreezeMode?.zone === zone && land.frozen;
   const zoneHovered = placeMode && hovered === zone;
+  const dragHover = useMemo(
+    () =>
+      zoneHovered && draggingFrom === 'hand'
+        ? resolveDragHoverVisual(draggedHandCard, draggedCardMeta?.cost, zone, land.frozen)
+        : null,
+    [zoneHovered, draggingFrom, draggedHandCard, draggedCardMeta?.cost, zone, land.frozen],
+  );
+  const zoneBadgeTex = useMemo(
+    () =>
+      dragHover?.zoneLabel && dragHover.zoneLabelKind
+        ? zoneActionBadgeTexture(dragHover.zoneLabel, dragHover.zoneLabelKind)
+        : null,
+    [dragHover?.zoneLabel, dragHover?.zoneLabelKind],
+  );
+  const slotHighlightColor = dragHover?.zoneLabelKind
+    ? HAND_EFFECT_PALETTE[dragHover.zoneLabelKind].border
+    : '#48bb78';
   const highlightSlot = (slot: 'creature' | 'building'): boolean =>
     !unfreezeMode && zoneHovered && (draggedSlot === null || draggedSlot === slot);
 
@@ -96,10 +119,16 @@ export function Land({
         <meshLambertMaterial map={texture} />
       </mesh>
       {isLandTarget && (
-        <mesh position={[0, 1.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <planeGeometry args={[LAND_W + 8, LAND_H + 8]} />
-          <meshBasicMaterial color="#7fd1ff" transparent opacity={0.35} />
-        </mesh>
+        <group position={[0, 1.8, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[LAND_W + 10, LAND_H + 10]} />
+            <meshBasicMaterial color="#fde047" transparent opacity={0.42} />
+          </mesh>
+          <mesh position={[0, 0.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[LAND_W + 2, LAND_H + 2]} />
+            <meshBasicMaterial color="#38bdf8" transparent opacity={0.32} />
+          </mesh>
+        </group>
       )}
       {isUnfreezeTargetZone && (
         <mesh position={[0, 1.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
@@ -111,13 +140,23 @@ export function Land({
       {highlightSlot('creature') && (
         <mesh position={[0, 1.5, -HALF_H / 2]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
           <planeGeometry args={[HALF_W + 6, HALF_H + 4]} />
-          <meshBasicMaterial color="#48bb78" transparent opacity={0.35} />
+          <meshBasicMaterial color={slotHighlightColor} transparent opacity={dragHover?.zoneLabelKind ? 0.44 : 0.35} />
         </mesh>
       )}
       {highlightSlot('building') && (
         <mesh position={[0, 1.5, HALF_H / 2]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
           <planeGeometry args={[HALF_W + 6, HALF_H + 4]} />
-          <meshBasicMaterial color="#48bb78" transparent opacity={0.35} />
+          <meshBasicMaterial color={slotHighlightColor} transparent opacity={dragHover?.zoneLabelKind ? 0.44 : 0.35} />
+        </mesh>
+      )}
+      {zoneBadgeTex && (
+        <mesh
+          position={[0, 14, draggedSlot === 'building' ? HALF_H / 2 : -HALF_H / 2]}
+          rotation={[-Math.PI / 2 + 0.28, 0, 0]}
+          raycast={NO_RAYCAST}
+        >
+          <planeGeometry args={[76, 21]} />
+          <meshBasicMaterial map={zoneBadgeTex} transparent depthWrite={false} fog={false} />
         </mesh>
       )}
       {/* slot guides: карточное место в каждой половине (существо ближе к фронту) */}

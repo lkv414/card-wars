@@ -96,6 +96,12 @@ describe('golden: hero abilities (H7)', () => {
         type: type as 'rainbow', frozen: false, flipped: false, iceTokens: 0,
       }));
       d.players.p1!.actions = 10;
+      const oppId = d.players.p2!.deck.shift()!;
+      d.instances[oppId]!.cardId = 'bmo_card_12';
+      d.instances[oppId]!.location = 'field';
+      d.instances[oppId]!.zone = 0;
+      d.instances[oppId]!.slot = 'creature';
+      d.players.p2!.zones[0]!.creature = oppId;
     });
     const chosen = applyCommand(s, { type: 'choose_word', player: 'p1', word: 'Сирена' }, deps);
     expect(chosen.ok).toBe(true);

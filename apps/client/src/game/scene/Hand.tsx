@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { PlayerView } from '@card-wars/protocol';
+import type { HandCardView, PlayerView } from '@card-wars/protocol';
 import { catalog } from '@card-wars/content';
 import { CARD_H, CARD_T, CARD_W, HAND, NO_RAYCAST, overMyDiscardRay, zoneFromWorld } from './layout';
-import { cardBackTexture, cardTexture } from './textures';
+import { cardBackTexture, cardTexture, handEffectBadgeTexture, handEffectFrameTexture } from './textures';
+import { resolveDragHoverVisual, resolveHandCardVisual } from '../handEffects';
 import { markCardPointerDown, sendCommand, setUi, showHint, useGame } from '../../store';
 import { pick, selectActiveAsk, startForActive, startForPending, validTargets } from '../targeting';
 import { triggerHapticVibration } from '../hud/useLongPress';
@@ -209,7 +210,8 @@ export function Hand({ view }: { view: PlayerView }) {
             (z, zIdx) => zIdx !== zone && (z.creature !== null || z.building !== null),
           );
 
-          if (targetLand?.frozen && isSlotCard) {
+          const bypassesFrozen = Boolean(playedCard?.frozenBypassZones?.includes(zone));
+          if (targetLand?.frozen && isSlotCard && !bypassesFrozen) {
             if (otherHandCards.length > 0 || hasOtherZoneFieldCard) {
               setUi({
                 unfreezeMode: { zone, playInstanceId: instanceId },
@@ -362,6 +364,7 @@ export function Hand({ view }: { view: PlayerView }) {
               key={card.instanceId}
               instanceId={card.instanceId}
               cardId={card.cardId}
+              handCard={card}
               index={index}
               offset={offset}
               step={step}
@@ -392,8 +395,37 @@ export function Hand({ view }: { view: PlayerView }) {
 function DragGhost({ view, instanceId }: { view: PlayerView; instanceId: string }) {
   const ref = useRef<THREE.Group>(null);
   const initialized = useRef(false);
-  const cardId = view.myHand.find((c) => c.instanceId === instanceId)?.cardId ?? '';
+  const draggingOverZone = useGame((s) => s.ui.draggingOverZone);
+  const handCard = view.myHand.find((c) => c.instanceId === instanceId);
+  const cardId = handCard?.cardId ?? '';
+  const cardMeta = cardId ? catalog.getCard(cardId) : undefined;
   const texture = useMemo(() => cardTexture(cardId), [cardId]);
+  const landFrozen =
+    draggingOverZone !== null ? view.players[view.me]?.lands[draggingOverZone]?.frozen : undefined;
+  const dragVisual = useMemo(
+    () => resolveDragHoverVisual(handCard, cardMeta?.cost, draggingOverZone, landFrozen),
+    [handCard, cardMeta?.cost, draggingOverZone, landFrozen],
+  );
+  const frameTex = useMemo(
+    () => (dragVisual.borderKind ? handEffectFrameTexture(dragVisual.borderKind, true) : null),
+    [dragVisual.borderKind],
+  );
+  const badgeTex = useMemo(
+    () =>
+      dragVisual.badgeText && dragVisual.badgeKind
+        ? handEffectBadgeTexture(dragVisual.badgeText, dragVisual.badgeKind)
+        : null,
+    [dragVisual.badgeText, dragVisual.badgeKind],
+  );
+  const frozenBadgeTex = useMemo(
+    () => (dragVisual.frozenBadgeText ? handEffectBadgeTexture(dragVisual.frozenBadgeText, 'frozen_bypass') : null),
+    [dragVisual.frozenBadgeText],
+  );
+
+  const ghostW = CARD_W * 1.08;
+  const ghostH = CARD_H * 1.08;
+  const badgeW = dragVisual.badgeText && dragVisual.badgeText.length > 3 ? 29 : 21;
+  const badgeH = 13;
 
   useFrame((_, delta) => {
     const g = ref.current;
@@ -417,10 +449,31 @@ function DragGhost({ view, instanceId }: { view: PlayerView; instanceId: string 
 
   return (
     <group ref={ref} visible={false} position={[0, 42, 0]} rotation={[-Math.PI / 2 + 0.35, 0, 0]}>
+      {frameTex && (
+        <mesh position={[0, 0, -0.4]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[(CARD_W + 10) * 1.08, (CARD_H + 10) * 1.08]} />
+          <meshBasicMaterial map={frameTex} transparent opacity={0.95} depthWrite={false} fog={false} />
+        </mesh>
+      )}
       <mesh raycast={NO_RAYCAST}>
-        <planeGeometry args={[CARD_W * 1.08, CARD_H * 1.08]} />
+        <planeGeometry args={[ghostW, ghostH]} />
         <meshBasicMaterial map={texture} transparent opacity={0.92} />
       </mesh>
+      {badgeTex && (
+        <mesh
+          position={[-ghostW / 2 + badgeW / 2 + 2, ghostH / 2 - badgeH / 2 - 2, 0.5]}
+          raycast={NO_RAYCAST}
+        >
+          <planeGeometry args={[badgeW, badgeH]} />
+          <meshBasicMaterial map={badgeTex} transparent depthWrite={false} fog={false} />
+        </mesh>
+      )}
+      {frozenBadgeTex && (
+        <mesh position={[-ghostW / 2 + 11, ghostH / 2 - 22, 0.5]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[18, 11]} />
+          <meshBasicMaterial map={frozenBadgeTex} transparent depthWrite={false} fog={false} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -428,6 +481,7 @@ function DragGhost({ view, instanceId }: { view: PlayerView; instanceId: string 
 function HandCard({
   instanceId,
   cardId,
+  handCard,
   index,
   offset,
   step,
@@ -448,6 +502,7 @@ function HandCard({
 }: {
   instanceId: string;
   cardId: string;
+  handCard: HandCardView;
   index: number;
   offset: number;
   step: number;
@@ -491,6 +546,25 @@ function HandCard({
   const mesh = useRef<THREE.Group>(null);
   const invalidate = useThree((s) => s.invalidate);
   const elevated = hovered;
+  const cardMeta = useMemo(() => catalog.getCard(cardId), [cardId]);
+  const visual = useMemo(() => resolveHandCardVisual(handCard, cardMeta?.cost), [handCard, cardMeta?.cost]);
+  const effectFrameTex = useMemo(
+    () => (visual.primaryKind ? handEffectFrameTexture(visual.primaryKind, elevated) : null),
+    [visual.primaryKind, elevated],
+  );
+  const costBadgeTex = useMemo(
+    () =>
+      visual.costBadgeText && visual.costBadgeKind
+        ? handEffectBadgeTexture(visual.costBadgeText, visual.costBadgeKind)
+        : null,
+    [visual.costBadgeText, visual.costBadgeKind],
+  );
+  const frozenBadgeTex = useMemo(
+    () => (visual.frozenBadgeText ? handEffectBadgeTexture(visual.frozenBadgeText, 'frozen_bypass') : null),
+    [visual.frozenBadgeText],
+  );
+  const costBadgeW = visual.costBadgeText && visual.costBadgeText.length > 3 ? 27 : 20;
+  const costBadgeH = 12;
 
   const target = useMemo(() => {
     let rawX = offset * step;
@@ -694,6 +768,42 @@ function HandCard({
       <mesh material={materials}>
         <boxGeometry args={[CARD_W, CARD_T, CARD_H]} />
       </mesh>
+      {effectFrameTex && unfreezeState !== 'candidate' && !isHandTarget && (
+        <mesh position={[0, -0.35, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W + 10, CARD_H + 10]} />
+          <meshBasicMaterial
+            map={effectFrameTex}
+            transparent
+            opacity={elevated ? 0.96 : 0.82}
+            depthWrite={false}
+            fog={false}
+          />
+        </mesh>
+      )}
+      {costBadgeTex && (
+        <mesh
+          position={[-CARD_W / 2 + costBadgeW / 2 + 2, CARD_T / 2 + 0.35, -CARD_H / 2 + costBadgeH / 2 + 2]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          raycast={NO_RAYCAST}
+        >
+          <planeGeometry args={[costBadgeW, costBadgeH]} />
+          <meshBasicMaterial map={costBadgeTex} transparent depthWrite={false} fog={false} />
+        </mesh>
+      )}
+      {frozenBadgeTex && (
+        <mesh
+          position={[
+            -CARD_W / 2 + 11,
+            CARD_T / 2 + 0.35,
+            costBadgeTex ? -CARD_H / 2 + 21 : -CARD_H / 2 + 8,
+          ]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          raycast={NO_RAYCAST}
+        >
+          <planeGeometry args={[18, 11]} />
+          <meshBasicMaterial map={frozenBadgeTex} transparent depthWrite={false} fog={false} />
+        </mesh>
+      )}
       {(unfreezeState === 'candidate' || isHandTarget) && (
         <mesh position={[0, -0.4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
           <planeGeometry args={[CARD_W + 8, CARD_H + 8]} />

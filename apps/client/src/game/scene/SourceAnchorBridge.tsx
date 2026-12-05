@@ -108,7 +108,7 @@ export function SourceAnchorBridge() {
     const h = el.offsetHeight || 88;
 
     const isMobile = vw <= 768;
-    const bottomClearance = isMobile ? (handVisible ? 120 : 72) : (handVisible ? 112 : 52);
+    const bottomClearance = isMobile ? (handVisible ? 156 : 74) : (handVisible ? 205 : 64);
     const marginX = 12;
     const marginTop = 12;
     const maxTx = Math.max(marginX, vw - w - marginX);

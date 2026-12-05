@@ -20,16 +20,29 @@
       "kind": "passive",
       "trigger": "on_enters_play",
       "optional": true,
-      "effect": {
-        "op": "play_from_hand",
-        "maxCost": 1
-      },
+      "effect": [
+        {
+          "op": "play_from_hand",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "destination": {
+            "kind": "choice",
+            "index": 1
+          },
+          "maxCost": 1
+        }
+      ],
       "targets": [
         {
           "kind": "own_hand_card",
           "filter": {
             "maxCost": 1
           }
+        },
+        {
+          "kind": "own_landscape"
         }
       ],
       "text": "Когда краб перевозчик входит в игру, ты можешь разыграть бесплатно карту за 1 действие."

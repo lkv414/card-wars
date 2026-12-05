@@ -21,6 +21,14 @@
       "cost": 0,
       "effect": {
         "op": "play_from_discard",
+        "target": {
+          "kind": "choice",
+          "index": 0
+        },
+        "destination": {
+          "kind": "choice",
+          "index": 1
+        },
         "match": {
           "type": "creature",
           "maxCost": 1
@@ -33,6 +41,9 @@
             "cardType": "creature",
             "maxCost": 1
           }
+        },
+        {
+          "kind": "own_landscape"
         }
       ],
       "text": "ФЛЮП >>> Разыграй существо за 1 действие из твоего сброса."

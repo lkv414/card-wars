@@ -175,13 +175,23 @@ export function validTargets(
         .map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'landscape':
       return allLands(view).filter((l) => {
-        if (!ask.filter?.landType || l.kind !== 'landscape') return true;
-        return view.players[l.player]?.lands[l.zone]?.type === ask.filter.landType;
+        if (l.kind !== 'landscape') return false;
+        if (ask.filter?.landType && view.players[l.player]?.lands[l.zone]?.type !== ask.filter.landType) {
+          return false;
+        }
+        const freeSlot = freeSlotForLandAsk(view, collected);
+        if (freeSlot && view.players[l.player]?.zones[l.zone]?.[freeSlot] !== null) return false;
+        return true;
       });
     case 'own_landscape':
       return myLands(view).filter((l) => {
-        if (!ask.filter?.landType || l.kind !== 'landscape') return true;
-        return view.players[l.player]?.lands[l.zone]?.type === ask.filter.landType;
+        if (l.kind !== 'landscape') return false;
+        if (ask.filter?.landType && view.players[l.player]?.lands[l.zone]?.type !== ask.filter.landType) {
+          return false;
+        }
+        const freeSlot = freeSlotForLandAsk(view, collected);
+        if (freeSlot && view.players[l.player]?.zones[l.zone]?.[freeSlot] !== null) return false;
+        return true;
       });
     case 'adjacent_creature': {
       const lane = laneIndex(view, sourceInstanceId, collected);
@@ -297,8 +307,10 @@ export function validTargets(
       return [];
     case 'peek_card':
       return (view.myPeek ?? []).map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
-    case 'revealed_card':
-      return (view.revealed?.[view.me] ?? []).map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
+    case 'revealed_card': {
+      const pool = view.revealed?.[view.me] ?? Object.values(view.revealed ?? {}).flat();
+      return pool.map((c) => ({ kind: 'card' as const, instanceId: c.instanceId }));
+    }
     default:
       return [];
   }
@@ -314,6 +326,32 @@ function allLands(view: PlayerView): TargetChoice[] {
   );
 }
 
+function freeSlotForLandAsk(view: PlayerView, collected: TargetChoice[]): 'creature' | 'building' | null {
+  const pickedCard = collected.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  if (pickedCard) {
+    const cid = findCardId(view, pickedCard.instanceId);
+    const meta = cid ? catalog.getCard(cid) : undefined;
+    if (meta?.type === 'creature' || meta?.type === 'building') return meta.type;
+  }
+  if (!view.pending || view.pending.player !== view.me) return null;
+  const { ability } = pendingAbilityOf(view, view.pending);
+  if (!ability) return null;
+  const effs = Array.isArray(ability.effect) ? ability.effect : ability.effect ? [ability.effect] : [];
+  for (const eff of effs) {
+    if (eff.op === 'play_revealed') {
+      const rev = view.revealed?.[view.me] ?? [];
+      const last = rev[rev.length - 1];
+      const meta = last ? catalog.getCard(last.cardId) : undefined;
+      if (meta?.type === 'creature' || meta?.type === 'building') return meta.type;
+    }
+    if (eff.op === 'play_from_discard' || eff.op === 'play_from_hand') {
+      const t = eff.match?.type;
+      if (t === 'creature' || t === 'building') return t;
+    }
+  }
+  return null;
+}
+
 function findCardId(view: PlayerView, instanceId: string): string | undefined {
   for (const pid of view.order) {
     const p = view.players[pid]!;
@@ -322,6 +360,8 @@ function findCardId(view: PlayerView, instanceId: string): string | undefined {
       if (zone.building?.instanceId === instanceId) return zone.building.cardId;
     }
     if (p.companion?.instanceId === instanceId) return p.companion.cardId;
+    const disc = p.discard.find((c) => c.instanceId === instanceId);
+    if (disc) return disc.cardId;
   }
   return view.myHand.find((c) => c.instanceId === instanceId)?.cardId;
 }

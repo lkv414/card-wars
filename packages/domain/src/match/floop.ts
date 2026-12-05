@@ -4,7 +4,7 @@ import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import { killInstance } from '../damage';
 import { emit, instance, moveId, player } from '../util';
-import { costPicks, costPicksCount, floopCostPicks, sacrificePicks } from '../mechanics/costs';
+import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { runAbilityDirect } from '../mechanics/dispatch';
@@ -107,7 +107,7 @@ export function handleFloop(
   // Atomic validation: additional-cost picks first; interactive arrays collect
   // their ability choices during resolution (docs/MECHANICS-V2.md §6).
   const interactiveArray = Array.isArray(ability.effect);
-  const discardCount = ability.additionalCost?.discardFromHand ?? 0;
+  const discardCount = handCostPicksCount(ability.additionalCost);
   const costCount = costPicksCount(ability.additionalCost);
   const declaredAsks = ability.targets ?? [];
   const expectedTargets = costCount + (interactiveArray ? 0 : declaredAsks.length);

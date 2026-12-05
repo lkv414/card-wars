@@ -471,7 +471,66 @@
   .card-zoom-tag.land-rainbow { background: #8054bf; color: var(--cw-cream); }
   .card-zoom-tag.land-lava    { background: #9c251c; color: var(--cw-paper-bright); }
   .card-zoom-tag.type         { background: var(--cw-paper-dark); color: var(--cw-ink); }
-  .card-zoom-tag.cost         { background: var(--cw-gold); color: var(--cw-ink); }
+  .card-zoom-tag.cost,
+  .card-zoom-tag.cost-tag     { background: var(--cw-gold); color: var(--cw-ink); display: inline-flex; align-items: center; gap: 3px; }
+  .card-zoom-tag.cost-modified.is-free     { background: #14532d; color: #fef08a; border-color: #4ade80; }
+  .card-zoom-tag.cost-modified.is-discount { background: #422006; color: #fef08a; border-color: #facc15; }
+  .card-zoom-tag.cost-modified.is-increase { background: #450a0a; color: #fecaca; border-color: #f87171; }
+  .card-zoom-tag .cost-base { opacity: 0.72; font-weight: 700; }
+
+  .card-zoom-hand-effects {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--cw-paper);
+    border: 2px solid var(--cw-ink);
+    color: var(--cw-ink);
+  }
+
+  .card-zoom-hand-effects .section-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.75;
+  }
+
+  .card-zoom-hand-effect {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border-left: 4px solid var(--cw-ink);
+    background: rgba(255, 255, 255, 0.55);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .card-zoom-hand-effect.is-free          { border-left-color: #16a34a; }
+  .card-zoom-hand-effect.is-discount      { border-left-color: #ca8a04; }
+  .card-zoom-hand-effect.is-rumble        { border-left-color: #ea580c; }
+  .card-zoom-hand-effect.is-frozen_bypass { border-left-color: #0284c7; }
+  .card-zoom-hand-effect.is-increase      { border-left-color: #dc2626; }
+  .card-zoom-hand-effect.is-muted         { border-left-color: #9ca3af; opacity: 0.85; }
+
+  .card-zoom-hand-effect .hand-effect-pill {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 900;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: #14532d;
+    color: #fef08a;
+  }
+
+  .card-zoom-hand-effect.is-discount .hand-effect-pill      { background: #422006; color: #fef08a; }
+  .card-zoom-hand-effect.is-rumble .hand-effect-pill        { background: #431407; color: #ffedd5; }
+  .card-zoom-hand-effect.is-frozen_bypass .hand-effect-pill { background: #0c4a6e; color: #e0f2fe; }
+  .card-zoom-hand-effect.is-increase .hand-effect-pill      { background: #450a0a; color: #fecaca; }
+  .card-zoom-hand-effect.is-muted .hand-effect-pill         { background: #374151; color: #f3f4f6; }
 
   .card-zoom-stats {
     display: flex;

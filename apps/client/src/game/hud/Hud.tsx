@@ -38,7 +38,11 @@ export function Hud({ code }: { code: string }) {
     const fresh = eventsLog.slice(lastEventCountRef.current);
     lastEventCountRef.current = eventsLog.length;
     const interesting = fresh.find(
-      (ev) => ev.type === 'hero_ability_used' || ev.type === 'ability_triggered' || ev.type === 'spell_played',
+      (ev) =>
+        ev.type === 'hero_ability_used' ||
+        ev.type === 'ability_triggered' ||
+        ev.type === 'spell_played' ||
+        ev.type === 'cards_revealed',
     );
     if (!interesting) return;
     let label = '';
@@ -54,6 +58,13 @@ export function Hud({ code }: { code: string }) {
       const cid = String(interesting.cardId ?? '');
       const card = catalog.getCard(cid);
       label = `Сработала способность: ${card?.name ?? cid}`;
+    } else if (interesting.type === 'cards_revealed') {
+      const rawIds = interesting.cardIds;
+      const cardIds = Array.isArray(rawIds) ? rawIds.filter((x): x is string => typeof x === 'string') : [];
+      const names = cardIds.map((cid) => catalog.getCard(cid)?.name ?? cid).filter(Boolean);
+      if (names.length > 0) {
+        label = `Раскрыто: ${names.join(', ')}`;
+      }
     }
     if (!label) return;
     setTriggerToast(label);

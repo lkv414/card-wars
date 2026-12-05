@@ -6,9 +6,9 @@ import type { Ctx } from '../util';
 import type { MatchState } from '../types';
 import { teammatesOf } from '../zones';
 import { conditionsHold, forSource, isTriggerSuppressed, resolveStatAmount } from './modifiers';
-import { runEffect } from './effects';
+import { clearRevealedToDeck, findRevealedMatch, hasPlayableDestination, runEffect } from './effects';
 import { runMechanic } from './registry';
-import { resolveTarget, validateChoices, type ResolvedTarget } from './resolve';
+import { hasLegalChoice, resolveTarget, validateChoices, type ResolvedTarget } from './resolve';
 import type { EffectSource } from './source';
 import type { AbilitySpec, PlayerId, QueuedAbility, TargetChoice, Trigger, TriggerPayload, EffectSpec } from './types';
 
@@ -209,6 +209,130 @@ export function runAbilityEffect(
  * pauses with `effect_step` and the remaining tail (pure data) resumes on
  * resolve_choice.
  */
+function findPrevRevealUntil(
+  ability: AbilitySpec,
+  step: EffectSpec,
+): Extract<EffectSpec, { op: 'reveal_until' }> | undefined {
+  if (!Array.isArray(ability.effect)) return undefined;
+  const idx = ability.effect.indexOf(step);
+  const limit = idx >= 0 ? idx : ability.effect.length;
+  for (let j = limit - 1; j >= 0; j -= 1) {
+    const s = ability.effect[j];
+    if (s?.op === 'reveal_until') return s;
+  }
+  return undefined;
+}
+
+/**
+ * Check whether an array step can run immediately without asking for a land,
+ * or must be skipped cleanly because no valid match / destination exists.
+ */
+function checkStepPrecondition(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  ability: AbilitySpec,
+  source: EffectSource,
+  step: EffectSpec,
+  collected: TargetChoice[],
+  payload: TriggerPayload | undefined,
+): 'proceed' | 'run_now' | 'skip' {
+  const asks = ability.targets ?? [];
+
+  if (step.op === 'play_revealed') {
+    const prevReveal = findPrevRevealUntil(ability, step);
+    const window = draft.revealed[source.player] ?? [];
+    const matchedId = prevReveal?.match
+      ? findRevealedMatch(draft, ctx, source.player, prevReveal.match)
+      : (window[window.length - 1] ?? null);
+    if (!matchedId) {
+      clearRevealedToDeck(draft, source.player, { shuffleAll: (prevReveal?.max ?? 99) > 1 });
+      return 'skip';
+    }
+    const card = ctx.catalog.getCard(instance(draft, matchedId).cardId);
+    if (card && (card.type === 'spell' || card.type === 'companion')) {
+      return 'run_now';
+    }
+    if (step.destination?.kind === 'choice') {
+      const destAsk = asks[step.destination.index];
+      if (destAsk && !collected[step.destination.index]) {
+        if (!hasPlayableDestination(draft, source.player, card, destAsk.kind)) {
+          clearRevealedToDeck(draft, source.player, { shuffleAll: (prevReveal?.max ?? 99) > 1 });
+          return 'skip';
+        }
+      }
+    } else if (step.destination && card) {
+      const lands = resolveTarget(draft, ctx, step.destination, source, collected, payload).filter(
+        (t): t is Extract<ResolvedTarget, { kind: 'land' }> => t.kind === 'land',
+      );
+      const slot: 'creature' | 'building' = card.type === 'building' ? 'building' : 'creature';
+      const hasFree = lands.some((l) => !draft.players[l.playerId]?.zones[l.zone]?.[slot]);
+      if (!hasFree) {
+        clearRevealedToDeck(draft, source.player, { shuffleAll: (prevReveal?.max ?? 99) > 1 });
+        return 'skip';
+      }
+    }
+    return 'proceed';
+  }
+
+  if (step.op === 'resolve_revealed') {
+    const prevReveal = findPrevRevealUntil(ability, step);
+    const window = draft.revealed[source.player] ?? [];
+    if (window.length === 0 || (prevReveal?.match && !findRevealedMatch(draft, ctx, source.player, prevReveal.match))) {
+      clearRevealedToDeck(draft, source.player, { shuffleAll: (prevReveal?.max ?? 99) > 1 });
+      return 'skip';
+    }
+    return 'proceed';
+  }
+
+  if (step.op === 'play_from_hand' || step.op === 'play_from_discard') {
+    const picked = collected.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+    if (picked) {
+      const card = ctx.catalog.getCard(instance(draft, picked.instanceId).cardId);
+      if (card && (card.type === 'spell' || card.type === 'companion')) {
+        return 'run_now';
+      }
+      if (step.destination?.kind === 'choice' && !collected[step.destination.index]) {
+        const destAsk = asks[step.destination.index];
+        if (destAsk && !hasPlayableDestination(draft, source.player, card, destAsk.kind)) {
+          return 'skip';
+        }
+      }
+    }
+    return 'proceed';
+  }
+
+  if (step.op === 'discard_from_hand' && (draft.players[source.player]?.hand.length ?? 0) === 0) {
+    return 'skip';
+  }
+
+  return 'proceed';
+}
+
+function canExecuteStepChoice(
+  draft: MatchState,
+  ctx: Ctx,
+  ability: AbilitySpec,
+  source: EffectSource,
+  step: EffectSpec,
+  collected: TargetChoice[],
+  payload: TriggerPayload | undefined,
+): boolean {
+  const asks = ability.targets ?? [];
+  if (!hasLegalChoice(draft, ctx, source, asks, collected)) return false;
+  const nextAsk = asks[collected.length];
+  if (nextAsk?.kind === 'damage_distribution' && (step.op === 'distribute_damage' || step.op === 'redistribute_damage')) {
+    const targets = resolveTarget(draft, ctx, step.among, source, collected, payload).filter(
+      (t) => t.kind === 'creature' || t.kind === 'building',
+    );
+    if (targets.length === 0) {
+      if (step.op === 'redistribute_damage') return false;
+      const total = resolveStatAmount(draft, ctx, source, step.amount, payload, collected);
+      if (total > 0) return false;
+    }
+  }
+  return true;
+}
+
 function runSteps(
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -233,6 +357,14 @@ function runSteps(
     // Routed out by an already-collected answer: skip before the need check so
     // the unchosen branch's targets are never asked («skip»-style options).
     if (gate.length > 0 && !gateNeedsAnswer && !ifOptionHolds(step.conditions, collected)) continue;
+
+    const pre = checkStepPrecondition(draft, ctx, ability, source, step, collected, payload);
+    if (pre === 'skip') continue;
+    if (pre === 'run_now') {
+      runEffect(draft, ctx, step, source, collected, payload);
+      continue;
+    }
+
     const need = effectChoiceNeed(step);
     if (gateNeedsAnswer || need > collected.length) {
       const asks = ability.targets ?? [];
@@ -241,6 +373,11 @@ function runSteps(
         throw new DomainError('target_required', `step ${i + 1} needs more target(s)`);
       }
       if (origin) {
+        if (!canExecuteStepChoice(draft, ctx, ability, source, step, collected, payload)) {
+          delete draft.revealed[source.player];
+          delete draft.peeks[source.player];
+          return;
+        }
         draft.pending = {
           player: origin.beneficiary ?? source.player,
           ask: { kind: 'effect_step', askIndex: nextAskIndex, collected },
@@ -416,6 +553,13 @@ export function drainTriggers(draft: Draft<MatchState>, ctx: Ctx): void {
       continue;
     }
     if (ability.optional) {
+      if (
+        !Array.isArray(ability.effect) &&
+        (ability.targets?.length ?? 0) > 0 &&
+        !hasLegalChoice(draft, ctx, { player: qa.player, instanceId: qa.instanceId }, ability.targets!, [])
+      ) {
+        continue;
+      }
       pause(draft, ctx, qa, { kind: 'optional' });
       return;
     }
@@ -426,6 +570,9 @@ export function drainTriggers(draft: Draft<MatchState>, ctx: Ctx): void {
       continue;
     }
     if ((ability.targets?.length ?? 0) > 0) {
+      if (!hasLegalChoice(draft, ctx, { player: qa.player, instanceId: qa.instanceId }, ability.targets!, [])) {
+        continue;
+      }
       pause(draft, ctx, qa, { kind: 'target', askIndex: 0, collected: [] });
       return;
     }
@@ -523,6 +670,12 @@ export function resolvePending(
       return;
     }
     if ((ability.targets?.length ?? 0) > 0) {
+      if (!hasLegalChoice(draft, ctx, effectSourceOf(pending.current), ability.targets!, [])) {
+        finishPending(draft, ctx, pending);
+        drainTriggers(draft, ctx);
+        if (!draft.pending) afterEffects(draft, ctx);
+        return;
+      }
       pending.ask = { kind: 'target', askIndex: 0, collected: [] };
       emit(ctx, { type: 'choice_required', player: pending.player, kind: 'target', askIndex: 0, askCount: ability.targets!.length });
       return;
@@ -552,6 +705,14 @@ export function resolvePending(
       askIndex: pending.ask.askIndex,
     });
     if (pending.ask.askIndex + 1 < asks.length) {
+      if (!hasLegalChoice(draft, ctx, source, asks, pending.ask.collected)) {
+        delete draft.revealed[source.player];
+        delete draft.peeks[source.player];
+        finishPending(draft, ctx, pending);
+        drainTriggers(draft, ctx);
+        if (!draft.pending) afterEffects(draft, ctx);
+        return;
+      }
       pending.ask.askIndex += 1;
       emit(ctx, {
         type: 'choice_required',

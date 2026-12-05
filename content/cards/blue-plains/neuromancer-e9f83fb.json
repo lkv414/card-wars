@@ -19,18 +19,31 @@
     {
       "kind": "active",
       "cost": 0,
-      "effect": {
-        "op": "play_from_discard",
-        "match": {
-          "maxCost": 0
+      "effect": [
+        {
+          "op": "play_from_discard",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "destination": {
+            "kind": "choice",
+            "index": 1
+          },
+          "match": {
+            "maxCost": 0
+          }
         }
-      },
+      ],
       "targets": [
         {
           "kind": "own_discard_card",
           "filter": {
             "maxCost": 0
           }
+        },
+        {
+          "kind": "own_landscape"
         }
       ],
       "text": "ФЛЮП >>> Разыграй карту стоимостью 0 из твоего сброса. В конце хода, удали её из игры."

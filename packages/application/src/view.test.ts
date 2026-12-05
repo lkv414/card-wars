@@ -288,4 +288,30 @@ describe('journalLines', () => {
       }
     }
   });
+
+  it('передаёт effectiveCost и эффекты карт руки только владельцу (без утечки сопернику)', () => {
+    const s = newMatch();
+    const p1CardId = s.players.p1!.hand[0]!;
+    const p1Card = catalog.getCard(s.instances[p1CardId]!.cardId)!;
+    const withDiscount = {
+      ...s,
+      armedFreePlays: [
+        {
+          player: 'p1',
+          landType: p1Card.landType,
+          maxCost: p1Card.cost,
+          expiresTurn: s.turn,
+        },
+      ],
+    };
+    const p1View = viewFor(deps, withDiscount, 'p1');
+    const entry = p1View.myHand.find((h) => h.instanceId === p1CardId);
+    expect(entry?.effectiveCost).toBe(0);
+    expect(entry?.baseCost).toBe(p1Card.cost);
+    expect(entry?.effectReasons?.some((r) => r.kind === 'free')).toBe(true);
+
+    const p2View = viewFor(deps, withDiscount, 'p2');
+    const p2Json = JSON.stringify(p2View);
+    expect(p2Json).not.toContain(`"${p1CardId}"`);
+  });
 });

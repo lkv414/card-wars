@@ -8,7 +8,7 @@ import { pickRandom, rngInt } from '../rng';
 import { clearZoneSlot, emit, instance, moveId, player } from '../util';
 import { laneStrikeAllCore } from './handlers-h16';
 import type { Ctx } from '../util';
-import type { CardData, CardInstance, CardType, MatchState } from '../types';
+import type { CardData, CardInstance, CardType, LandType, MatchState, PlayerId } from '../types';
 import { opponentsOf, teamOf } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
 import { countsAsTypes, conditionsHold, landFlipProtected, resolveStatAmount } from './modifiers';
@@ -54,6 +54,69 @@ function resolveCardChoice(
   }
   const pick = (choices ?? []).find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
   return pick ?? null;
+}
+
+export type RevealMatch = { type?: CardType; landType?: LandType; cardIds?: string[] };
+
+export function cardMatchesRevealFilter(card: CardData | undefined, match: RevealMatch | undefined): boolean {
+  if (!card) return false;
+  if (!match) return true;
+  if (match.type && card.type !== match.type) return false;
+  if (match.landType && card.landType !== match.landType) return false;
+  if (match.cardIds && !match.cardIds.includes(card.id)) return false;
+  return true;
+}
+
+export function findRevealedMatch(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'catalog'>,
+  playerId: PlayerId,
+  match: RevealMatch | undefined,
+): string | null {
+  const window = draft.revealed[playerId] ?? [];
+  for (let i = window.length - 1; i >= 0; i -= 1) {
+    const id = window[i]!;
+    const card = ctx.catalog.getCard(draft.instances[id]?.cardId ?? '');
+    if (cardMatchesRevealFilter(card, match)) return id;
+  }
+  return null;
+}
+
+export function hasPlayableDestination(
+  draft: MatchState,
+  playerId: PlayerId,
+  card: CardData | undefined,
+  askKind: string | undefined,
+): boolean {
+  if (!card) return false;
+  if (card.type === 'spell' || card.type === 'companion') return true;
+  const slot: 'creature' | 'building' = card.type === 'building' ? 'building' : 'creature';
+  if (askKind === 'own_landscape') {
+    return draft.players[playerId]?.zones.some((z) => !z[slot]) ?? false;
+  }
+  return draft.order.some((pid) => {
+    const pl = draft.players[pid];
+    return Boolean(pl && !pl.eliminated && pl.zones.some((z) => !z[slot]));
+  });
+}
+
+export function clearRevealedToDeck(
+  draft: Draft<MatchState>,
+  playerId: PlayerId,
+  opts: { shuffleAll: boolean },
+): void {
+  const p = player(draft, playerId);
+  const window = draft.revealed[playerId] ?? [];
+  delete draft.revealed[playerId];
+  if (!opts.shuffleAll || window.length === 0) return;
+  const deckRest = window.filter((id) => p.deck.includes(id));
+  for (const id of deckRest) {
+    const idx = p.deck.indexOf(id);
+    if (idx >= 0) p.deck.splice(idx, 1);
+  }
+  for (const id of deckRest) {
+    p.deck.splice(rngInt(draft.rng, p.deck.length + 1), 0, id);
+  }
 }
 
 /** Shared free-play of a card (play_revealed / play_from_hand): spell → on_cast,
@@ -542,15 +605,7 @@ export function runEffect(
       const p = player(draft, source.player);
       const window = draft.revealed[source.player] ?? [];
       const match = effect.match;
-      const isMatch = (cardId: string): boolean => {
-        if (!match) return true;
-        const card = ctx.catalog.getCard(cardId);
-        if (!card) return false;
-        if (match.type && card.type !== match.type) return false;
-        if (match.landType && card.landType !== match.landType) return false;
-        if (match.cardIds && !match.cardIds.includes(card.id)) return false;
-        return true;
-      };
+      const isMatch = (cardId: string): boolean => cardMatchesRevealFilter(ctx.catalog.getCard(cardId), match);
       let cursor = window.length;
       let found = window.some((id) => isMatch(draft.instances[id]!.cardId));
       while (!found && cursor < effect.max && cursor < p.deck.length) {

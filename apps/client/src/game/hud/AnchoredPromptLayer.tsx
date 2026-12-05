@@ -232,6 +232,19 @@ export function AnchoredPromptLayer({
     [view, activeAsk, sourceInstanceId, collected],
   );
 
+  const myRevealedInline = useMemo(() => {
+    if (!isMyPending || activeAsk?.kind === 'revealed_card') return [];
+    return view.revealed[view.me] ?? [];
+  }, [isMyPending, activeAsk?.kind, view.revealed, view.me]);
+
+  const activeNoValidTargets = useMemo(() => {
+    if (!isMyActiveTargeting || !activeAsk) return false;
+    if (['amount', 'choose_option', 'heal_or_damage', 'damage_distribution'].includes(activeAsk.kind)) {
+      return false;
+    }
+    return validTargets(view, activeAsk, sourceInstanceId, collected).length === 0;
+  }, [isMyActiveTargeting, activeAsk, view, sourceInstanceId, collected]);
+
   // Damage distribution computation
   const distState = useMemo(() => {
     if (activeAsk?.kind !== 'damage_distribution') return null;
@@ -480,11 +493,43 @@ export function AnchoredPromptLayer({
     }
 
     const instruction =
-      activeAsk.label ?? ASK_DEFAULT_LABELS[activeAsk.kind] ?? 'Выберите цель на столе';
+      activeNoValidTargets
+        ? 'Нет подходящих целей на столе — нажмите «Отмена»'
+        : (activeAsk.label ?? ASK_DEFAULT_LABELS[activeAsk.kind] ?? 'Выберите цель на столе');
 
     return (
       <div className="cw-prompt-body">
-        <p className="cw-prompt-instruction">{instruction}</p>
+        {myRevealedInline.length > 0 && (
+          <div className="cw-revealed-inline-list">
+            <span className="cw-revealed-inline-label">Раскрыта карта:</span>
+            {myRevealedInline.map((rc) => {
+              const meta = catalog.getCard(rc.cardId);
+              return (
+                <button
+                  key={rc.instanceId}
+                  type="button"
+                  className="cw-revealed-inline-chip"
+                  onClick={() =>
+                    setUi({ zoomedCard: { cardId: rc.cardId, instanceId: rc.instanceId } })
+                  }
+                  title="Увеличить карту"
+                >
+                  {meta?.image && (
+                    <img
+                      src={meta.image}
+                      alt=""
+                      className="cw-spectator-thumb"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  )}
+                  <span>{meta?.name ?? rc.cardId}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <p className={`cw-prompt-instruction ${activeNoValidTargets ? 'is-warning' : ''}`}>{instruction}</p>
         {visibleDiscardAvailable && (
           <div className="cw-prompt-actions">
             <button

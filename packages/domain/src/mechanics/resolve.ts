@@ -39,6 +39,35 @@ function abilityKindOf(
   return 'creature';
 }
 
+function validateSingleChoice(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  source: EffectSource,
+  ask: TargetAsk,
+  choice: TargetChoice,
+  choices: TargetChoice[],
+  labelIndex: number,
+): void {
+  if (!choiceMatchesAsk(draft, source, ask, choice, choices)) {
+    throw new DomainError('invalid_choice', `target ${labelIndex} does not match ask ${ask.kind}`);
+  }
+  // Защищённое существо нельзя выбрать врагом (Пещера одиночества).
+  if (choice.kind === 'creature') {
+    const inst = instance(draft, choice.instanceId);
+    if (draft.protections.some((pr) => pr.instanceId === choice.instanceId) && inst.controller !== source.player) {
+      throw new DomainError('invalid_choice', 'target is protected');
+    }
+    // «Не может стать целью заклинаний/способностей существ противника»
+    // (Облачная башня, docs §H11).
+    if (targetingSuppressed(draft, ctx, choice.instanceId, source.player, abilityKindOf(draft, ctx, source))) {
+      throw new DomainError('invalid_choice', 'target is shielded from spells and abilities');
+    }
+  }
+  if (ask.filter && !askFilterPasses(draft, ctx, choice, ask.filter)) {
+    throw new DomainError('invalid_choice', `target ${labelIndex} violates the ask filter`);
+  }
+}
+
 export function validateChoices(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
@@ -52,26 +81,140 @@ export function validateChoices(
   }
   if (!asks) return;
   asks.forEach((ask, i) => {
-    const choice = choices![i]!;
-    if (!choiceMatchesAsk(draft, source, ask, choice, choices!)) {
-      throw new DomainError('invalid_choice', `target ${i + 1} does not match ask ${ask.kind}`);
-    }
-    // Защищённое существо нельзя выбрать врагом (Пещера одиночества).
-    if (choice.kind === 'creature') {
-      const inst = instance(draft, choice.instanceId);
-      if (draft.protections.some((pr) => pr.instanceId === choice.instanceId) && inst.controller !== source.player) {
-        throw new DomainError('invalid_choice', 'target is protected');
-      }
-      // «Не может стать целью заклинаний/способностей существ противника»
-      // (Облачная башня, docs §H11).
-      if (targetingSuppressed(draft, ctx, choice.instanceId, source.player, abilityKindOf(draft, ctx, source))) {
-        throw new DomainError('invalid_choice', 'target is shielded from spells and abilities');
-      }
-    }
-    if (ask.filter && !askFilterPasses(draft, ctx, choice, ask.filter)) {
-      throw new DomainError('invalid_choice', `target ${i + 1} violates the ask filter`);
-    }
+    validateSingleChoice(draft, ctx, source, ask, choices![i]!, choices!, i + 1);
   });
+}
+
+function canValidateCandidate(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  source: EffectSource,
+  ask: TargetAsk,
+  collected: TargetChoice[],
+  candidate: TargetChoice,
+): boolean {
+  try {
+    // Only validate the candidate against the current `ask` (earlier choices in
+    // `collected` may have already been consumed by previous array steps).
+    validateSingleChoice(draft, ctx, source, ask, candidate, [...collected, candidate], collected.length + 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pure check whether AT LEAST ONE legal choice exists for `asks[collected.length]`
+ * before pausing the transition into `MatchState.pending`. Prevents impossible
+ * pending soft-locks (e.g. empty discard/hand/lane/revealed pool).
+ */
+export function hasLegalChoice(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  source: EffectSource,
+  asks: TargetAsk[],
+  collected: TargetChoice[],
+): boolean {
+  const askIndex = collected.length;
+  const ask = asks[askIndex];
+  if (!ask) return false;
+  const candidates: TargetChoice[] = [];
+
+  switch (ask.kind) {
+    case 'heal_or_damage':
+      return true;
+    case 'amount':
+      return (ask.min ?? 0) <= (ask.max ?? 99);
+    case 'choose_option':
+      return (ask.options?.length ?? 0) > 0;
+    case 'damage_distribution':
+      return true;
+    case 'opponent_player':
+    case 'any_player':
+      for (const pid of alivePlayerIds(draft)) {
+        candidates.push({ kind: 'player', playerId: pid });
+      }
+      break;
+    case 'landscape':
+    case 'own_landscape':
+      for (const pid of draft.order) {
+        const p = draft.players[pid];
+        if (!p || p.eliminated) continue;
+        for (let z = 0; z < p.lands.length; z += 1) {
+          candidates.push({ kind: 'landscape', player: pid, zone: z });
+        }
+      }
+      break;
+    case 'own_creature':
+    case 'opponent_creature':
+    case 'any_creature':
+    case 'lane_creature':
+    case 'lane_opponent_creature':
+    case 'adjacent_creature':
+    case 'adjacent_any_creature':
+    case 'own_building':
+    case 'opponent_building':
+    case 'any_building':
+    case 'lane_building':
+      for (const pid of draft.order) {
+        const p = draft.players[pid];
+        if (!p) continue;
+        for (const z of p.zones) {
+          if (z.creature) candidates.push({ kind: 'creature', instanceId: z.creature });
+          if (z.building) candidates.push({ kind: 'creature', instanceId: z.building });
+        }
+      }
+      break;
+    case 'own_hand_card': {
+      const picked = new Set(
+        collected
+          .filter((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card')
+          .map((c) => c.instanceId),
+      );
+      for (const id of draft.players[source.player]?.hand ?? []) {
+        if (!picked.has(id)) candidates.push({ kind: 'card', instanceId: id });
+      }
+      break;
+    }
+    case 'own_discard_card':
+      for (const id of draft.players[source.player]?.discard ?? []) {
+        candidates.push({ kind: 'card', instanceId: id });
+      }
+      break;
+    case 'any_discard_card':
+      for (const pid of draft.order) {
+        for (const id of draft.players[pid]?.discard ?? []) {
+          candidates.push({ kind: 'card', instanceId: id });
+        }
+      }
+      break;
+    case 'visible_card':
+      for (const pid of draft.order) {
+        const p = draft.players[pid];
+        if (!p) continue;
+        for (const z of p.zones) {
+          if (z.creature) candidates.push({ kind: 'card', instanceId: z.creature });
+          if (z.building) candidates.push({ kind: 'card', instanceId: z.building });
+        }
+        if (p.companion) candidates.push({ kind: 'card', instanceId: p.companion });
+        for (const id of p.discard) {
+          candidates.push({ kind: 'card', instanceId: id });
+        }
+      }
+      break;
+    case 'revealed_card':
+      for (const id of draft.revealed[source.player] ?? []) {
+        candidates.push({ kind: 'card', instanceId: id });
+      }
+      break;
+    case 'peek_card':
+      for (const id of draft.peeks[source.player] ?? []) {
+        candidates.push({ kind: 'card', instanceId: id });
+      }
+      break;
+  }
+
+  return candidates.some((c) => canValidateCandidate(draft, ctx, source, ask, collected, c));
 }
 
 /** Ask-level filter (docs/MECHANICS-V2.md §5): ready / landType on the chosen card. */

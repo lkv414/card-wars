@@ -36,8 +36,7 @@
   .ui-v2 *,
   .hud-sidebar-scroll,
   .journal-panel-scroll,
-  .cw-dialog__body,
-  .unfreeze-card-list {
+  .cw-dialog__body {
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     scrollbar-width: auto;
   }

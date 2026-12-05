@@ -79,8 +79,6 @@ export interface UiState {
   damageDraft: Record<string, number> | null;
   damageInputStep: 1 | -1;
   showcaseMinimized: boolean;
-  /** @deprecated Replaced by unfreezeMode; kept temporarily until M1/M2 remove legacy callers. */
-  unfreezePrompt: { instanceId: string; zone: number } | null;
   handCollapsed: boolean;
   watchMode: boolean;
 }
@@ -151,7 +149,6 @@ export const useGame = create<GameStore>(() => ({
     damageDraft: null,
     damageInputStep: 1,
     showcaseMinimized: false,
-    unfreezePrompt: null,
     handCollapsed: false,
     watchMode: false,
     tomatoMode: false,

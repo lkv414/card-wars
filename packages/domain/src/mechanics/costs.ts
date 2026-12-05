@@ -12,6 +12,12 @@ export function costPicksCount(cost: AdditionalCost | undefined): number {
   return (cost.discardFromHand ?? 0) + (cost.destroyOwnCreature ?? 0) + (cost.destroyOwnBuilding ?? 0) + (cost.floopOwnCreature ?? 0) + (cost.discardFromHandName ? 1 : 0);
 }
 
+/** Number of hand-card discard picks in additionalCost (`discardFromHand` + optional `discardFromHandName`). */
+export function handCostPicksCount(cost: AdditionalCost | undefined): number {
+  if (!cost) return 0;
+  return (cost.discardFromHand ?? 0) + (cost.discardFromHandName ? 1 : 0);
+}
+
 /** Validate and collect the discard part of the additional cost. */
 export function costPicks(
   targets: TargetChoice[],

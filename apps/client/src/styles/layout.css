@@ -3667,51 +3667,6 @@
     border-color: var(--cw-cream);
   }
 
-  /* Unfreeze card list (shared with HudSidebar until M3 removes DirectUnfreezeDialog) */
-  .unfreeze-card-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin-top: 12px;
-    max-height: 260px;
-    overflow-y: auto;
-    padding-right: var(--space-1);
-  }
-
-  .unfreeze-card-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    text-align: left;
-    padding: 10px 14px;
-    background: var(--cw-paper-dark);
-    border: 2px solid var(--cw-ink);
-    border-radius: 10px;
-    color: var(--cw-ink);
-    cursor: pointer;
-    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
-    width: 100%;
-  }
-
-  .unfreeze-card-btn:hover,
-  .unfreeze-card-btn:focus-visible {
-    background: var(--cw-cream);
-    border-color: var(--cw-green);
-    transform: translateY(-1px);
-  }
-
-  .unfreeze-card-title {
-    font-weight: 800;
-    font-size: 14px;
-    color: var(--cw-ink);
-  }
-
-  .unfreeze-card-meta {
-    font-size: 12px;
-    color: var(--cw-ink-muted);
-    margin-top: 2px;
-  }
-
   /* Match Finish Overlay (Re-themed to Green Felt + Beige Paper) */
   .diegetic-finish-backdrop {
     position: fixed;

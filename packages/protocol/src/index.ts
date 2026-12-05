@@ -43,6 +43,26 @@ export const DiscardCardViewSchema = z.object({
   cardId: z.string(),
 });
 
+export const HandCardEffectKindSchema = z.enum(['free', 'discount', 'increase', 'rumble', 'frozen_bypass']);
+
+export const HandCardEffectReasonSchema = z.object({
+  kind: HandCardEffectKindSchema,
+  label: z.string(),
+});
+
+export const HandCardRumbleZoneSchema = z.object({
+  zone: z.number(),
+  cost: z.number(),
+});
+
+export const HandCardViewSchema = DiscardCardViewSchema.extend({
+  baseCost: z.number().optional(),
+  effectiveCost: z.number().optional(),
+  rumbleZones: z.array(HandCardRumbleZoneSchema).optional(),
+  frozenBypassZones: z.array(z.number()).optional(),
+  effectReasons: z.array(HandCardEffectReasonSchema).optional(),
+});
+
 export const SpellViewSchema = z.object({
   instanceId: z.string(),
   cardId: z.string(),
@@ -123,7 +143,7 @@ export const PlayerViewSchema = z.object({
   order: z.array(z.string()),
   me: z.string(),
   players: z.record(z.string(), PlayerPublicViewSchema),
-  myHand: z.array(DiscardCardViewSchema),
+  myHand: z.array(HandCardViewSchema),
   castSpells: z.array(SpellViewSchema),
   /** Public revealed deck windows, keyed by player id (e.g. Газы Огрa). */
   revealed: z.record(z.string(), z.array(RevealedCardViewSchema)),
@@ -141,6 +161,10 @@ export type LandView = z.infer<typeof LandViewSchema>;
 export type CardView = z.infer<typeof CardViewSchema>;
 export type ZoneView = z.infer<typeof ZoneViewSchema>;
 export type DiscardCardView = z.infer<typeof DiscardCardViewSchema>;
+export type HandCardEffectKind = z.infer<typeof HandCardEffectKindSchema>;
+export type HandCardEffectReason = z.infer<typeof HandCardEffectReasonSchema>;
+export type HandCardRumbleZone = z.infer<typeof HandCardRumbleZoneSchema>;
+export type HandCardView = z.infer<typeof HandCardViewSchema>;
 export type SpellView = z.infer<typeof SpellViewSchema>;
 export type RevealedCardView = z.infer<typeof RevealedCardViewSchema>;
 export type TeamView = z.infer<typeof TeamViewSchema>;

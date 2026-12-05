@@ -1251,7 +1251,7 @@
         ],
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ],
         "text": "Чтобы разыграть эту карту, поверни одно своё существо. Найди в своей колоде строение и положи его в игру. Затем перемешай свою колоду."
@@ -7728,16 +7728,29 @@
         "kind": "passive",
         "trigger": "on_enters_play",
         "optional": true,
-        "effect": {
-          "op": "play_from_hand",
-          "maxCost": 1
-        },
+        "effect": [
+          {
+            "op": "play_from_hand",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
+            "destination": {
+              "kind": "choice",
+              "index": 1
+            },
+            "maxCost": 1
+          }
+        ],
         "targets": [
           {
             "kind": "own_hand_card",
             "filter": {
               "maxCost": 1
             }
+          },
+          {
+            "kind": "own_landscape"
           }
         ],
         "text": "Когда краб перевозчик входит в игру, ты можешь разыграть бесплатно карту за 1 действие."
@@ -14077,6 +14090,14 @@
         "cost": 0,
         "effect": {
           "op": "play_from_discard",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "destination": {
+            "kind": "choice",
+            "index": 1
+          },
           "match": {
             "type": "creature",
             "maxCost": 1
@@ -14089,6 +14110,9 @@
               "cardType": "creature",
               "maxCost": 1
             }
+          },
+          {
+            "kind": "own_landscape"
           }
         ],
         "text": "ФЛЮП >>> Разыграй существо за 1 действие из твоего сброса."
@@ -14513,18 +14537,31 @@
       {
         "kind": "active",
         "cost": 0,
-        "effect": {
-          "op": "play_from_discard",
-          "match": {
-            "maxCost": 0
+        "effect": [
+          {
+            "op": "play_from_discard",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
+            "destination": {
+              "kind": "choice",
+              "index": 1
+            },
+            "match": {
+              "maxCost": 0
+            }
           }
-        },
+        ],
         "targets": [
           {
             "kind": "own_discard_card",
             "filter": {
               "maxCost": 0
             }
+          },
+          {
+            "kind": "own_landscape"
           }
         ],
         "text": "ФЛЮП >>> Разыграй карту стоимостью 0 из твоего сброса. В конце хода, удали её из игры."
@@ -18169,9 +18206,18 @@
           },
           {
             "op": "play_from_hand",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
             "destination": {
               "kind": "this_lane_land"
             }
+          }
+        ],
+        "targets": [
+          {
+            "kind": "own_hand_card"
           }
         ],
         "text": "Уничтожь песчаный замок >>> Верни твоё существо в этой зоне на руку, разыграй его бесплатно."

@@ -1,6 +1,6 @@
-import { computeEff, pendingDamageDistribution } from '@card-wars/domain';
+import { computeEff, handCardHints, pendingDamageDistribution } from '@card-wars/domain';
 import type { DomainDeps, MatchState, PlayerId } from '@card-wars/domain';
-import type { CardView, PendingChoiceView, PlayerPublicView, PlayerView, RevealedCardView, TeamView } from '@card-wars/protocol';
+import type { CardView, HandCardView, PendingChoiceView, PlayerPublicView, PlayerView, RevealedCardView, TeamView } from '@card-wars/protocol';
 
 export interface ViewOptions {
   /** Journal lines accumulated by the server (already time-stamped). */
@@ -165,7 +165,19 @@ export function viewFor(
     order: state.order,
     me,
     players,
-    myHand: myPlayer.hand.map((id) => ({ instanceId: id, cardId: state.instances[id]!.cardId })),
+    myHand: myPlayer.hand.map((id): HandCardView => {
+      const inst = state.instances[id]!;
+      const hints = handCardHints(state, deps, me, id);
+      return {
+        instanceId: id,
+        cardId: inst.cardId,
+        baseCost: hints.baseCost,
+        effectiveCost: hints.effectiveCost,
+        ...(hints.rumbleZones.length > 0 ? { rumbleZones: hints.rumbleZones } : {}),
+        ...(hints.frozenBypassZones.length > 0 ? { frozenBypassZones: hints.frozenBypassZones } : {}),
+        ...(hints.effectReasons.length > 0 ? { effectReasons: hints.effectReasons } : {}),
+      };
+    }),
     castSpells: state.castSpells.map((id) => ({
       instanceId: id,
       cardId: state.instances[id]!.cardId,

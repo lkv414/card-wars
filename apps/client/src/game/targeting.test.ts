@@ -243,4 +243,37 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
     const active = startForActive(view, 'floop', 'c1', 'tykvovik-peredovik-120493e')!;
     expect(selectActiveAsk(view, active)?.kind).toBe('own_hand_card');
   });
+
+  it('filters out occupied own zones for Abracadaniel play_revealed creature destination', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const rainbowCreature = cards.find((c) => c.type === 'creature' && c.landType === 'rainbow')!;
+    view.players.p1!.heroId = 'abracadaniel-8760145';
+    view.players.p1!.lands = [
+      { type: 'corn', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'corn', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'corn', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'corn', frozen: false, flipped: false, iceTokens: 0 },
+    ];
+    view.players.p1!.zones = [
+      { creature: { instanceId: 'c0', cardId: rainbowCreature.id, damage: 0, shield: 0, bonusAttack: 0, bonusDefense: 0, effAttack: 1, effDefense: 2, flipped: false, burnTokens: 0 }, building: null },
+      { creature: null, building: null },
+      { creature: null, building: null },
+      { creature: { instanceId: 'c3', cardId: rainbowCreature.id, damage: 0, shield: 0, bonusAttack: 0, bonusDefense: 0, effAttack: 1, effDefense: 2, flipped: false, burnTokens: 0 }, building: null },
+    ];
+    view.revealed = { p1: [{ instanceId: 'rev1', cardId: rainbowCreature.id }] };
+    view.pending = {
+      player: 'p1',
+      kind: 'effect_step',
+      askIndex: 0,
+      askCount: 1,
+      abilityIndex: 0,
+    };
+
+    const ask = selectActiveAsk(view, null)!;
+    const targets = validTargets(view, ask, null, []);
+    expect(targets).toEqual([
+      { kind: 'landscape', player: 'p1', zone: 1 },
+      { kind: 'landscape', player: 'p1', zone: 2 },
+    ]);
+  });
 });

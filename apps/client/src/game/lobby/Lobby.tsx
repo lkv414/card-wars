@@ -15,7 +15,7 @@ import {
 } from '../../decks';
 import { LAND_META, PLAYABLE_LAND_TYPES } from '../../decks/landImages';
 import { heroes } from '@card-wars/content';
-import { DeckEditor, clearEditorDraft, loadEditorDraft } from '../../decks/DeckEditor';
+import { DeckEditor, clearEditorDraft, countUnplayableCards, loadEditorDraft } from '../../decks/DeckEditor';
 import { DeckPreview } from '../../decks/DeckPreview';
 import { sendLobbyCommand, useGame } from '../../store';
 import { soundEngine } from '../../sound/SoundEngine';
@@ -48,7 +48,15 @@ export function Lobby({ code }: { code: string }) {
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
   const [previewSeat, setPreviewSeat] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const saveNoticeTimerRef = useRef<number | null>(null);
   const sent = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveNoticeTimerRef.current !== null) window.clearTimeout(saveNoticeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (error) soundEngine.playError();
@@ -150,6 +158,20 @@ export function Lobby({ code }: { code: string }) {
     chooseDeck(deck.id);
     clearEditorDraft(LOBBY_EDITOR_DRAFT_KEY);
     setEditing(null);
+    const unplayableCount = countUnplayableCards(deck.cards, deck.lands);
+    if (saveNoticeTimerRef.current !== null) {
+      window.clearTimeout(saveNoticeTimerRef.current);
+      saveNoticeTimerRef.current = null;
+    }
+    if (unplayableCount > 0) {
+      setSaveNotice(`Колода «${deck.name}» сохранена · Нет подходящей земли для ${unplayableCount} карт`);
+      saveNoticeTimerRef.current = window.setTimeout(() => {
+        setSaveNotice(null);
+        saveNoticeTimerRef.current = null;
+      }, 2200);
+    } else {
+      setSaveNotice(null);
+    }
   };
 
   const move = (playerId: string, seat: number) => {
@@ -214,6 +236,11 @@ export function Lobby({ code }: { code: string }) {
         {/* LEFT COLUMN: Mode-Aware Arena */}
         <div className="lobby-main-col">
           {error && <div className="lobby-error">{error.message}</div>}
+          {saveNotice && (
+            <div className="cw-editor-toast" role="status" aria-live="polite">
+              {saveNotice}
+            </div>
+          )}
 
           <section
             className={`lobby-arena cw-felt-box lobby-arena--${

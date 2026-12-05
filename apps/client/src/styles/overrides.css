@@ -473,6 +473,62 @@
     gap: 10px;
   }
 
+  /* Deck Editor Three-Column vs Tabbed Visibility (placed in @layer overrides to beat @layer kit) */
+  .ui-v2 .cw-tabbed-only {
+    display: none;
+  }
+
+  .ui-v2 .cw-editor-col[hidden] {
+    display: none;
+  }
+
+  .ui-v2 .cw-hero-split {
+    width: 100%;
+    padding: 8px;
+    text-align: left;
+  }
+
+  .ui-v2 .cw-hero-split.cw-hero-split--mobile {
+    padding: 12px;
+  }
+
+  @media (max-width: 680px), (max-width: 1200px) and (orientation: portrait) {
+    .ui-v2 .cw-three-col-only {
+      display: none;
+    }
+
+    .ui-v2 .cw-mobile-header.cw-tabbed-only {
+      display: flex;
+    }
+
+    .ui-v2 .cw-mobile-bottom-nav.cw-tabbed-only {
+      display: grid;
+    }
+
+    .ui-v2 .cw-mobile-hero-lands.cw-tabbed-only.is-mobile-tab-active {
+      display: flex;
+    }
+
+    .ui-v2 .cw-editor-col.is-mobile-tab-active {
+      display: flex;
+    }
+  }
+
+  @media (max-height: 540px) {
+    dialog:modal {
+      max-height: 96dvh;
+    }
+
+    .cw-dialog {
+      padding: 10px 14px;
+      gap: 8px;
+    }
+
+    .card-zoom-art-wrap {
+      max-width: 120px;
+    }
+  }
+
   @media (max-width: 960px) {
     .ui-v2 .lobby-shell {
       grid-template-columns: 1fr;

@@ -15,7 +15,7 @@ import {
 } from '../decks';
 import { heroes } from '@card-wars/content';
 import { PLAYABLE_LAND_TYPES } from './landImages';
-import { DeckEditor, clearEditorDraft, loadEditorDraft } from './DeckEditor';
+import { DeckEditor, clearEditorDraft, countUnplayableCards, loadEditorDraft } from './DeckEditor';
 import { DeckPreview } from './DeckPreview';
 import { soundEngine } from '../sound/SoundEngine';
 import { CwDialog } from '../components/CwDialog';
@@ -40,14 +40,14 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
   }, []);
 
   const showSuccess = useCallback(
-    (msg: string) => {
+    (msg: string, durationMs = 3000) => {
       clearToastTimer();
       setError(null);
       setMessage(msg);
       toastTimerRef.current = window.setTimeout(() => {
         setMessage(null);
         toastTimerRef.current = null;
-      }, 3000);
+      }, durationMs);
     },
     [clearToastTimer],
   );
@@ -83,7 +83,13 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
     clearEditorDraft();
     setEditing(null);
     soundEngine.playDeckSave();
-    showSuccess(`Колода «${deck.name}» сохранена`);
+    const unplayableCount = countUnplayableCards(deck.cards, deck.lands);
+    showSuccess(
+      unplayableCount > 0
+        ? `Колода «${deck.name}» сохранена · Нет подходящей земли для ${unplayableCount} карт`
+        : `Колода «${deck.name}» сохранена`,
+      unplayableCount > 0 ? 2200 : 3000,
+    );
   };
 
   const createDeck = () => {

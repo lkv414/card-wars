@@ -136,10 +136,10 @@
     box-shadow: 0 4px 0 var(--btn-shadow);
   }
 
-  .cw-btn-3d.btn-green  { --btn-bg: #45ad54; --btn-shadow: #22662b; }
+  .cw-btn-3d.btn-green  { --btn-bg: var(--cw-green); --btn-shadow: #174920; }
   .cw-btn-3d.btn-blue   { --btn-bg: #1b4d89; --btn-shadow: #174985; }
   .cw-btn-3d.btn-red    { --btn-bg: #9c251c; --btn-shadow: #801f17; }
-  .cw-btn-3d.btn-orange { --btn-bg: #f29429; --btn-shadow: #8f4e10; }
+  .cw-btn-3d.btn-orange { --btn-bg: var(--cw-orange); --btn-shadow: #6e3100; }
   .cw-btn-3d.btn-purple { --btn-bg: #8054bf; --btn-shadow: #44286e; }
   .cw-btn-3d.btn-dark   { --btn-bg: #3f5244; --btn-shadow: #26332a; color: var(--cw-cream); }
   .cw-btn-3d.btn-gold   { --btn-bg: var(--cw-gold); --btn-shadow: #a37d1c; color: var(--cw-ink); text-shadow: none; }
@@ -415,6 +415,12 @@
   /* Card Zoom Dialog */
   .cw-dialog--card-zoom {
     width: min(94vw, 760px);
+  }
+
+  /* Mobile Filters Bottom-Sheet / Dialog */
+  .cw-dialog--filters {
+    width: min(95vw, 520px);
+    max-height: min(88dvh, 720px);
   }
 
   /* Rules Reference Dialog */

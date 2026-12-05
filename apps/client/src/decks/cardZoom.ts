@@ -27,6 +27,17 @@ function getZoomBounds(el: HTMLElement): { left: number; right: number; top: num
   };
 }
 
+/** Clamp desired zoom scale so the scaled card fits inside its scroll/zoom container. */
+export function computeBoundedZoomScale(el: HTMLElement, targetScale: number): number {
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return targetScale;
+  const bounds = getZoomBounds(el);
+  const availW = Math.max(rect.width, bounds.right - bounds.left);
+  const availH = Math.max(rect.height, bounds.bottom - bounds.top);
+  const maxBySize = Math.min(availW / rect.width, availH / rect.height);
+  return Math.max(1, Math.min(targetScale, maxBySize));
+}
+
 /** Shifts transform-origin near container/viewport edges so the zoomed card is never clipped. */
 export function computeZoomOrigin(el: HTMLElement, scale: number): string {
   if (scale <= 1) return '50% 50%';

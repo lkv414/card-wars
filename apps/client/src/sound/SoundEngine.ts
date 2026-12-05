@@ -67,24 +67,55 @@ class SoundEngine {
   ];
 
   constructor() {
-    // AudioContext will be initialized or resumed on the first user interaction
+    // AudioContext is initialized only after genuine user activation to avoid browser autoplay warnings
     if (typeof window !== 'undefined') {
-      const unlock = () => {
-        this.ensureContext();
-        if (this.settings.musicEnabled) {
-          this.startMusic();
+      const unlockEvents = ['click', 'pointerup', 'touchend', 'keydown'] as const;
+      const cleanup = () => {
+        for (const ev of unlockEvents) {
+          window.removeEventListener(ev, unlock, true);
         }
-        window.removeEventListener('pointerdown', unlock);
-        window.removeEventListener('keydown', unlock);
       };
-      window.addEventListener('pointerdown', unlock, { once: true });
-      window.addEventListener('keydown', unlock, { once: true });
+      const unlock = () => {
+        if (!this.hasUserActivation()) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        if (ctx.state === 'running') {
+          if (this.settings.musicEnabled) {
+            this.startMusic();
+          }
+          cleanup();
+        } else {
+          ctx
+            .resume()
+            .then(() => {
+              if (this.settings.musicEnabled) {
+                this.startMusic();
+              }
+              cleanup();
+            })
+            .catch(() => {});
+        }
+      };
+      for (const ev of unlockEvents) {
+        window.addEventListener(ev, unlock, { capture: true, passive: true });
+      }
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && this.ctx && this.ctx.state !== 'running') {
+        if (
+          document.visibilityState === 'visible' &&
+          this.ctx &&
+          this.ctx.state !== 'running' &&
+          this.hasUserActivation()
+        ) {
           this.ctx.resume().catch(() => {});
         }
       });
     }
+  }
+
+  private hasUserActivation(): boolean {
+    if (typeof navigator === 'undefined') return true;
+    const ua = (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation;
+    return ua ? Boolean(ua.isActive) : true;
   }
 
   private cachedNoiseBuffer: AudioBuffer | null = null;
@@ -106,6 +137,7 @@ class SoundEngine {
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
+      if (!this.hasUserActivation()) return null;
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
@@ -127,9 +159,11 @@ class SoundEngine {
     }
 
     if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
-      this.ctx.resume().catch(() => {
-        // will resume on next user gesture
-      });
+      if (this.hasUserActivation()) {
+        this.ctx.resume().catch(() => {
+          // will resume on next user gesture
+        });
+      }
     }
 
     return this.ctx;

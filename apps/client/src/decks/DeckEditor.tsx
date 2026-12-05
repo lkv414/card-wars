@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -19,20 +20,33 @@ import {
   validateSavedDeck,
   type SavedDeck,
 } from '../decks';
-import { CATALOG_ZOOM_SCALE, DECK_ZOOM_SCALE, computeZoomOrigin } from './cardZoom';
+import {
+  CATALOG_ZOOM_SCALE,
+  DECK_ZOOM_SCALE,
+  computeBoundedZoomScale,
+  computeZoomOrigin,
+} from './cardZoom';
 import { LAND_META, getLandArts, resolveLandImageUrl } from './landImages';
 import { soundEngine } from '../sound/SoundEngine';
 import { CwDialog } from '../components/CwDialog';
 import {
+  IconArrowLeft,
+  IconCards,
   IconCheck,
-  IconClose,
+  IconChevronLeft,
+  IconChevronRight,
+  IconCrown,
   IconDice,
   IconGrid,
   IconLandscapeDot,
   IconList,
+  IconSearch,
   IconShield,
+  IconSliders,
   IconStar,
+  IconSwap,
   IconSword,
+  IconTrash,
 } from '../components/Icons';
 
 export type SortBy = 'default' | 'cost' | 'name' | 'type' | 'attack' | 'defense';
@@ -40,6 +54,11 @@ export type CostFilter = 'all' | '0' | '1' | '2' | '3+';
 export type AtkFilter = 'all' | '0-2' | '3-4' | '5+';
 export type DefFilter = 'all' | '1-3' | '4-6' | '7+';
 export type BaseCardType = 'creature' | 'building' | 'spell';
+type MobileTabId = 'catalog' | 'deck' | 'hero_lands';
+
+const TABBED_LAYOUT_MQ = '(max-width: 680px), (max-width: 1200px) and (orientation: portrait)';
+const SHORT_LANDSCAPE_MQ = '(min-width: 680.02px) and (orientation: landscape) and (max-height: 540px)';
+const COARSE_POINTER_MQ = '(hover: none), (pointer: coarse)';
 
 const BASE_TYPES: Array<{ value: BaseCardType; label: string }> = [
   { value: 'creature', label: 'Существа' },
@@ -69,7 +88,14 @@ const TYPE_RANK: Record<CardData['type'], number> = {
   companion: 3,
 };
 
-const HOLD_ZOOM_DELAY_MS = 180;
+const TYPE_LABELS: Record<CardData['type'], string> = {
+  creature: 'Существо',
+  building: 'Строение',
+  spell: 'Заклинание',
+  companion: 'Парная',
+};
+
+const HOLD_ZOOM_DELAY_MS = 400;
 const HOLD_MOVE_TOLERANCE_PX = 10;
 const INITIAL_CHUNK = 240;
 const CHUNK_SIZE = 120;
@@ -83,6 +109,43 @@ function hasFloop(card: CardData): boolean {
 const cardById = new Map(cards.map((c) => [c.id, c]));
 
 export const DEFAULT_EDITOR_DRAFT_KEY = 'cw-editor-draft';
+
+/** Count cards in deck that cannot be paid for by any of the 4 selected deck lands. */
+export function countUnplayableCards(cardsList: readonly string[], lands: readonly LandType[]): number {
+  const landSet = new Set(lands);
+  let count = 0;
+  for (const cid of cardsList) {
+    const c = catalog.getCard(cid);
+    if (c && c.landType !== 'rainbow' && !landSet.has(c.landType)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function normalizeDraftLands(deck: SavedDeck): SavedDeck {
+  const lands = deck.lands.map((l) => (l === 'rainbow' ? 'blue' : l));
+  const landIds = Array.from(
+    { length: Math.max(lands.length, CONFIG.landsPerPlayer) },
+    (_, i) => deck.landIds?.[i] ?? null,
+  );
+  return {
+    ...deck,
+    lands,
+    landIds,
+    cards: [...deck.cards],
+  };
+}
+
+function serializeDraft(d: SavedDeck): string {
+  return JSON.stringify({
+    name: d.name.trim(),
+    heroId: d.heroId,
+    lands: d.lands,
+    landIds: d.landIds ?? [],
+    cards: d.cards,
+  });
+}
 
 export function loadEditorDraft(storageKey = DEFAULT_EDITOR_DRAFT_KEY): SavedDeck | null {
   try {
@@ -137,16 +200,9 @@ export function DeckEditor({
   onClose: () => void;
   storageKey?: string;
 }) {
-  const [draft, setDraft] = useState<SavedDeck>(() => {
-    const lands = deck.lands.map((l) => (l === 'rainbow' ? 'blue' : l));
-    const landIds = Array.from({ length: Math.max(lands.length, CONFIG.landsPerPlayer) }, (_, i) => deck.landIds?.[i] ?? null);
-    return {
-      ...deck,
-      lands,
-      landIds,
-      cards: [...deck.cards],
-    };
-  });
+  const initialDraft = useMemo(() => normalizeDraftLands(deck), [deck]);
+  const [draft, setDraft] = useState<SavedDeck>(initialDraft);
+  const initialSignature = useMemo(() => serializeDraft(initialDraft), [initialDraft]);
 
   useEffect(() => {
     try {
@@ -155,6 +211,53 @@ export function DeckEditor({
       // ignore storage quota errors
     }
   }, [draft, storageKey]);
+
+  // Viewport & pointer capability state (synced with CSS @media queries)
+  const [isTabbedLayout, setIsTabbedLayout] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(TABBED_LAYOUT_MQ).matches
+      : false,
+  );
+  const [isShortLandscape, setIsShortLandscape] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(SHORT_LANDSCAPE_MQ).matches
+      : false,
+  );
+  const [isCoarsePointer, setIsCoarsePointer] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(COARSE_POINTER_MQ).matches
+      : false,
+  );
+  const [mobileTab, setMobileTab] = useState<MobileTabId>('catalog');
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mqTabbed = window.matchMedia(TABBED_LAYOUT_MQ);
+    const mqShortLandscape = window.matchMedia(SHORT_LANDSCAPE_MQ);
+    const mqCoarse = window.matchMedia(COARSE_POINTER_MQ);
+    const sync = () => {
+      // Avoid dismissing soft keyboard when virtual keyboard shrinks height during search input focus
+      const active = document.activeElement;
+      const editingInput = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+      if (!editingInput) {
+        setIsTabbedLayout(mqTabbed.matches);
+        setIsShortLandscape(mqShortLandscape.matches);
+      }
+      setIsCoarsePointer(mqCoarse.matches);
+      if (!mqTabbed.matches && !mqShortLandscape.matches) {
+        setFiltersModalOpen(false);
+      }
+    };
+    sync();
+    mqTabbed.addEventListener('change', sync);
+    mqShortLandscape.addEventListener('change', sync);
+    mqCoarse.addEventListener('change', sync);
+    return () => {
+      mqTabbed.removeEventListener('change', sync);
+      mqShortLandscape.removeEventListener('change', sync);
+      mqCoarse.removeEventListener('change', sync);
+    };
+  }, []);
 
   // Filters state
   const [search, setSearch] = useState('');
@@ -175,40 +278,39 @@ export function DeckEditor({
   // Infinite scroll pagination
   const [visibleCount, setVisibleCount] = useState(INITIAL_CHUNK);
 
-  // Deck view mode in right column: 'grid' (40 slots) vs 'list' (grouped by unique cards)
-  // Default to list view on mobile/tablets (< 768px) for readability & ergonomics
+  // Deck view mode in right column / deck tab: 'grid' vs 'list'
   const [deckViewMode, setDeckViewMode] = useState<'grid' | 'list'>(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      return 'list';
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia(TABBED_LAYOUT_MQ).matches ? 'list' : 'grid';
     }
     return 'grid';
   });
 
-  // UI modals and drawers
+  // UI modals
   const [heroPickerOpen, setHeroPickerOpen] = useState(false);
   const [heroSearch, setHeroSearch] = useState('');
   const [openLandSlot, setOpenLandSlot] = useState<number | null>(null);
   const [activeLandTab, setActiveLandTab] = useState<Exclude<LandType, 'rainbow'>>('blue');
   const [dragLandSlot, setDragLandSlot] = useState<number | null>(null);
   const [dragOverLandSlot, setDragOverLandSlot] = useState<number | null>(null);
-  const [drawerRightOpen, setDrawerRightOpen] = useState(false);
-  const [drawerLeftOpen, setDrawerLeftOpen] = useState(false);
-  const [landsMenuOpen, setLandsMenuOpen] = useState(false);
+  const [filtersModalOpen, setFiltersModalOpen] = useState(false);
+  const [inspectedCard, setInspectedCard] = useState<CardData | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmReroll, setConfirmReroll] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const catalogScrollRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, durationMs = 1800) => {
     setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 2200);
+    }, durationMs);
   }, []);
 
   useEffect(() => {
@@ -217,30 +319,18 @@ export function DeckEditor({
     };
   }, []);
 
-  // Keyboard navigation: Escape key closes active mobile drawers/menus (CwDialog handles its own Esc)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (drawerLeftOpen) {
-          setDrawerLeftOpen(false);
-          return;
-        }
-        if (drawerRightOpen) {
-          setDrawerRightOpen(false);
-          return;
-        }
-        if (landsMenuOpen) {
-          setLandsMenuOpen(false);
-          return;
-        }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [drawerLeftOpen, drawerRightOpen, landsMenuOpen]);
-
   const errors = validateSavedDeck(draft);
+  const isDirty = serializeDraft(draft) !== initialSignature;
   const hero = catalog.getHero(draft.heroId) ?? heroes[0];
+
+  const requestClose = useCallback(() => {
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    soundEngine.playModalOpen();
+    setConfirmLeave(true);
+  }, [isDirty, onClose]);
 
   const filteredHeroes = useMemo(() => {
     const q = heroSearch.trim().toLowerCase();
@@ -254,17 +344,18 @@ export function DeckEditor({
     return map;
   }, [draft.cards]);
 
-  const hasActiveFilters =
-    search.trim().length > 0 ||
-    selectedTypes.length > 0 ||
-    costFilter !== 'all' ||
-    selectedLands.length > 0 ||
-    onlyMyLands ||
-    atkFilter !== 'all' ||
-    defFilter !== 'all' ||
-    favoritesOnly ||
-    floopOnly ||
-    showCompanions;
+  const activeFilterCount =
+    selectedTypes.length +
+    (costFilter !== 'all' ? 1 : 0) +
+    selectedLands.length +
+    (onlyMyLands ? 1 : 0) +
+    (atkFilter !== 'all' ? 1 : 0) +
+    (defFilter !== 'all' ? 1 : 0) +
+    (favoritesOnly ? 1 : 0) +
+    (floopOnly ? 1 : 0) +
+    (showCompanions ? 1 : 0);
+
+  const hasActiveFilters = search.trim().length > 0 || activeFilterCount > 0;
 
   const resetFilters = useCallback(() => {
     setSearch('');
@@ -306,11 +397,9 @@ export function DeckEditor({
       if (costFilter === '2' && card.cost !== 2) return false;
       if (costFilter === '3+' && card.cost < 3) return false;
 
-      // Land filters
       if (myLandsSet && !myLandsSet.has(card.landType)) return false;
       if (selectedLands.length > 0 && !selectedLands.includes(card.landType)) return false;
 
-      // Creature stat filters
       if (atkFilter !== 'all') {
         if (card.type !== 'creature' || typeof card.attack !== 'number') return false;
         if (atkFilter === '0-2' && (card.attack < 0 || card.attack > 2)) return false;
@@ -357,7 +446,6 @@ export function DeckEditor({
         const bDef = b.defense ?? -1;
         return bDef - aDef || a.cost - b.cost || a.name.localeCompare(b.name, 'ru');
       }
-      // 'default': by landType order, then cost, then Russian name localeCompare
       const landDiff = (LAND_ORDER[a.landType] ?? 99) - (LAND_ORDER[b.landType] ?? 99);
       if (landDiff !== 0) return landDiff;
       const costDiff = a.cost - b.cost;
@@ -380,7 +468,6 @@ export function DeckEditor({
     favorites,
   ]);
 
-  // Reset infinite scroll pagination when filters, search, or sort change
   useEffect(() => {
     setVisibleCount(INITIAL_CHUNK);
   }, [
@@ -399,7 +486,6 @@ export function DeckEditor({
 
   const visibleCards = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
 
-  // Dual pagination trigger: direct scroll listener + IntersectionObserver
   useEffect(() => {
     const sentinel = sentinelRef.current;
     const scrollEl = catalogScrollRef.current;
@@ -435,8 +521,6 @@ export function DeckEditor({
     };
   }, [filtered.length, visibleCount]);
 
-  // Cleanup unused eager preloading — browser handles viewport lazy decoding via loading="lazy" decoding="async".
-
   const addCard = useCallback(
     (card: CardData) => {
       setDraft((d) => {
@@ -463,6 +547,17 @@ export function DeckEditor({
     });
   }, []);
 
+  const removeLastCopyOfCard = useCallback((cardId: string) => {
+    soundEngine.playCardDiscard();
+    setDraft((d) => {
+      const idx = d.cards.lastIndexOf(cardId);
+      if (idx < 0) return d;
+      const next = [...d.cards];
+      next.splice(idx, 1);
+      return { ...d, cards: next };
+    });
+  }, []);
+
   const toggleFavorite = useCallback((cardId: string) => {
     setFavorites((current) => {
       const next = new Set(current);
@@ -485,7 +580,7 @@ export function DeckEditor({
   }, []);
 
   const swapLands = useCallback((fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex) return;
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= CONFIG.landsPerPlayer) return;
     setDraft((d) => {
       const lands = [...d.lands];
       const tempLand = lands[fromIndex]!;
@@ -501,7 +596,6 @@ export function DeckEditor({
     });
   }, []);
 
-  // Random deck fill ("Случайный набор")
   const handleRandomFill = useCallback(() => {
     if (draft.cards.length >= CONFIG.deckSize) {
       setConfirmReroll(true);
@@ -521,15 +615,22 @@ export function DeckEditor({
     showToast(`Колода пересобрана (${newCards.length} карт)`);
   }, [draft.heroId, draft.lands, showToast]);
 
-  // Save button: click always provides clear toast feedback when errors exist
+  const unplayableCount = useMemo(
+    () => countUnplayableCards(draft.cards, draft.lands),
+    [draft.cards, draft.lands],
+  );
+
   const save = useCallback(() => {
     if (errors.length > 0) {
       soundEngine.playError();
-      if (draft.cards.length < CONFIG.deckSize) {
-        showToast(`Не хватает ${CONFIG.deckSize - draft.cards.length} карт до полной колоды`);
-      } else {
-        showToast(errors[0]!);
-      }
+      const baseError =
+        draft.cards.length < CONFIG.deckSize
+          ? `Не хватает ${CONFIG.deckSize - draft.cards.length} карт до минимума ${CONFIG.deckSize}`
+          : errors[0]!;
+      showToast(
+        unplayableCount > 0 ? `${baseError} · нет подходящей земли для ${unplayableCount} карт` : baseError,
+        2000,
+      );
       return;
     }
     soundEngine.playDeckSave();
@@ -540,9 +641,8 @@ export function DeckEditor({
       lands: [...draft.lands],
       landIds: Array.from({ length: draft.lands.length }, (_, i) => draft.landIds?.[i] ?? null),
     });
-  }, [draft, errors, onSave, showToast]);
+  }, [draft, errors, onSave, showToast, unplayableCount]);
 
-  // Compute land variant numbers (1..4) so duplicate land types show distinct artwork scans by default.
   const landVariants = useMemo(() => {
     const seen = new Map<LandType, number>();
     return draft.lands.map((type) => {
@@ -560,7 +660,6 @@ export function DeckEditor({
     });
   }, [draft.cards]);
 
-  // Grouped cards for List view mode
   const groupedDeck = useMemo(() => {
     const map = new Map<string, { card: CardData; count: number; indices: number[] }>();
     draft.cards.forEach((id, index) => {
@@ -580,376 +679,500 @@ export function DeckEditor({
     );
   }, [draft.cards]);
 
+  const isDeckValid = errors.length === 0;
   const isDeckFull = draft.cards.length >= CONFIG.deckSize;
   const landArtsForTab = useMemo(() => getLandArts(activeLandTab), [activeLandTab]);
 
+  const handleMobileTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
+    const order: MobileTabId[] = ['catalog', 'deck', 'hero_lands'];
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % order.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + order.length) % order.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = order.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const targetTab = order[nextIdx]!;
+    setMobileTab(targetTab);
+    document.getElementById(`cw-mobile-tab-${targetTab}`)?.focus();
+  };
+
+  const renderLandDots = () => (
+    <span className="cw-lands-dots" aria-hidden="true">
+      {Array.from({ length: CONFIG.landsPerPlayer }, (_, i) => {
+        const rawLand = draft.lands[i];
+        const landType: Exclude<LandType, 'rainbow'> =
+          rawLand && isPlayableLandType(rawLand) ? rawLand : 'blue';
+        return (
+          <span
+            key={i}
+            className={`cw-land-dot cw-land-dot--${landType}`}
+            title={LAND_META[landType].label}
+          />
+        );
+      })}
+    </span>
+  );
+
+  const renderLandSlots = (showReorderButtons: boolean) => (
+    <div className="cw-lands-slots">
+      {Array.from({ length: CONFIG.landsPerPlayer }, (_, i) => {
+        const rawLand = draft.lands[i];
+        const landType: Exclude<LandType, 'rainbow'> =
+          rawLand && isPlayableLandType(rawLand) ? rawLand : 'blue';
+        const variant = landVariants[i] ?? 1;
+        const imgUrl = resolveLandImageUrl(landType, draft.landIds?.[i], variant);
+        const isOpen = openLandSlot === i;
+        const isDragOver = dragOverLandSlot === i && dragLandSlot !== i;
+
+        return (
+          <div
+            key={i}
+            className={`cw-land-slot-wrap ${isDragOver ? 'is-drag-over' : ''}`}
+            draggable={!isCoarsePointer}
+            onDragStart={(e) => {
+              setDragLandSlot(i);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', String(i));
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (dragOverLandSlot !== i) setDragOverLandSlot(i);
+            }}
+            onDragLeave={() => {
+              if (dragOverLandSlot === i) setDragOverLandSlot(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const from = dragLandSlot ?? Number(e.dataTransfer.getData('text/plain'));
+              setDragLandSlot(null);
+              setDragOverLandSlot(null);
+              if (Number.isInteger(from) && from >= 0 && from < CONFIG.landsPerPlayer) {
+                swapLands(from, i);
+              }
+            }}
+            onDragEnd={() => {
+              setDragLandSlot(null);
+              setDragOverLandSlot(null);
+            }}
+          >
+            <button
+              type="button"
+              className={`cw-land-slot ${isOpen ? 'is-active' : ''} cw-land-slot--${landType}`}
+              onClick={() => {
+                setActiveLandTab(landType);
+                setOpenLandSlot(i);
+              }}
+              title={`Зона ${i + 1}: ${LAND_META[landType].label} — нажмите, чтобы выбрать землю и арт`}
+            >
+              {imgUrl && (
+                <img src={imgUrl} alt={LAND_META[landType].label} draggable={false} fetchPriority="high" />
+              )}
+              <span className="cw-land-slot-badge">
+                {i + 1}. {LAND_META[landType].shortLabel}
+              </span>
+            </button>
+
+            {showReorderButtons && (
+              <div className="cw-land-slot-reorder">
+                <button
+                  type="button"
+                  className="cw-land-step-btn cw-btn-3d btn-dark btn-sm"
+                  disabled={i === 0}
+                  onClick={() => swapLands(i, i - 1)}
+                  aria-label={`Сдвинуть землю ${i + 1} влево`}
+                  title="Сдвинуть влево"
+                >
+                  <IconChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="cw-land-step-btn cw-btn-3d btn-dark btn-sm"
+                  disabled={i >= CONFIG.landsPerPlayer - 1}
+                  onClick={() => swapLands(i, i + 1)}
+                  aria-label={`Сдвинуть землю ${i + 1} вправо`}
+                  title="Сдвинуть вправо"
+                >
+                  <IconChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderFilterControls = (includeSearch: boolean) => (
+    <div className="cw-filters-box">
+      {includeSearch && (
+        <div className="cw-search-wrap">
+          <IconSearch size={15} className="cw-search-icon" />
+          <input
+            type="search"
+            className="cw-control cw-search-input"
+            placeholder="Поиск карты…"
+            style={{ fontSize: '16px', borderRadius: '10px' }}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Поиск карты"
+          />
+        </div>
+      )}
+
+      <div className="cw-filter-selects-row">
+        <label className="cw-filter-field">
+          <span>Сортировка</span>
+          <select
+            className="cw-control"
+            style={{ borderRadius: '10px' }}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortBy)}
+          >
+            <option value="default">По умолчанию</option>
+            <option value="cost">По стоимости</option>
+            <option value="name">По алфавиту</option>
+            <option value="type">По типу</option>
+            <option value="attack">По атаке (убыв.)</option>
+            <option value="defense">По защите (убыв.)</option>
+          </select>
+        </label>
+
+        <label className="cw-filter-field">
+          <span>Стоимость</span>
+          <select
+            className="cw-control"
+            style={{ borderRadius: '10px' }}
+            value={costFilter}
+            onChange={(e) => setCostFilter(e.target.value as CostFilter)}
+          >
+            <option value="all">Любая</option>
+            <option value="0">0 действий</option>
+            <option value="1">1 действие</option>
+            <option value="2">2 действия</option>
+            <option value="3+">3+ действий</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="cw-land-filter" role="group" aria-label="Фильтры по землям">
+        <div className="cw-land-filter-head">
+          <span className="cw-land-filter-title">Земли</span>
+          <button
+            type="button"
+            className={`cw-filter-chip cw-my-lands-chip ${onlyMyLands ? 'is-active is-on' : ''}`}
+            aria-pressed={onlyMyLands}
+            onClick={() => setOnlyMyLands((v) => !v)}
+            title="Показывать только карты, подходящие под 4 земли колоды + радугу"
+          >
+            {onlyMyLands && <IconCheck size={12} />}
+            <span>Мои земли</span>
+            {renderLandDots()}
+          </button>
+        </div>
+        <div className="cw-filter-chips-grid">
+          {LAND_FILTER_BUTTONS.map(({ type, label, color }) => {
+            const active = selectedLands.includes(type);
+            return (
+              <button
+                key={type}
+                type="button"
+                className={`cw-filter-chip ${active ? 'is-active is-on' : ''}`}
+                aria-pressed={active}
+                onClick={() => toggleLandFilter(type)}
+                title={label}
+              >
+                <IconLandscapeDot color={color} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="cw-stat-filters" role="group" aria-label="Фильтры существ по характеристикам">
+        <div className="cw-stat-row">
+          <span className="cw-stat-label" title="Атака существ"><IconSword size={14} /></span>
+          <div className="cw-stat-chip-group" role="group" aria-label="Атака">
+            {(['all', '0-2', '3-4', '5+'] as const).map((range) => (
+              <button
+                key={range}
+                type="button"
+                className={`cw-stat-chip ${atkFilter === range ? 'is-active is-on' : ''}`}
+                onClick={() => setAtkFilter(range)}
+                aria-pressed={atkFilter === range}
+              >
+                {range === 'all' ? 'Все' : range}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="cw-stat-row">
+          <span className="cw-stat-label" title="Защита существ"><IconShield size={14} /></span>
+          <div className="cw-stat-chip-group" role="group" aria-label="Защита">
+            {(['all', '1-3', '4-6', '7+'] as const).map((range) => (
+              <button
+                key={range}
+                type="button"
+                className={`cw-stat-chip ${defFilter === range ? 'is-active is-on' : ''}`}
+                onClick={() => setDefFilter(range)}
+                aria-pressed={defFilter === range}
+              >
+                {range === 'all' ? 'Все' : range}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="cw-filter-stack" role="group" aria-label="Фильтры по типу и свойствам">
+        {BASE_TYPES.map((t) => {
+          const active = selectedTypes.includes(t.value);
+          return (
+            <button
+              key={t.value}
+              type="button"
+              className={`cw-pill ${active ? 'is-on' : ''}`}
+              aria-pressed={active}
+              onClick={() => toggleType(t.value)}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          className={`cw-pill ${favoritesOnly ? 'is-on' : ''}`}
+          aria-pressed={favoritesOnly}
+          onClick={() => setFavoritesOnly((v) => !v)}
+        >
+          <IconStar size={14} /> Избранные
+        </button>
+
+        <button
+          type="button"
+          className={`cw-pill ${floopOnly ? 'is-on' : ''}`}
+          aria-pressed={floopOnly}
+          onClick={() => setFloopOnly((v) => !v)}
+        >
+          С флюпом
+        </button>
+
+        <button
+          type="button"
+          className={`cw-pill ${showCompanions ? 'is-on' : ''}`}
+          aria-pressed={showCompanions}
+          onClick={() => setShowCompanions((v) => !v)}
+        >
+          Парные (2×2)
+        </button>
+      </div>
+
+      <div className="cw-filter-footer">
+        <span className="cw-filter-count">Найдено: {filtered.length}</span>
+        {hasActiveFilters && (
+          <button type="button" className="cw-reset-btn cw-btn-3d btn-paper btn-sm" onClick={resetFilters}>
+            Сбросить
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const inspectedCount = inspectedCard ? counts.get(inspectedCard.id) ?? 0 : 0;
+  const inspectedFav = inspectedCard ? favorites.has(inspectedCard.id) : false;
+
+  const renderHeroCard = (compactMobile: boolean) => (
+    <button
+      type="button"
+      className={`cw-hero-split cw-paper-box ${compactMobile ? 'cw-hero-split--mobile' : ''}`}
+      onClick={() => setHeroPickerOpen(true)}
+      title={`Сменить героя (сейчас: ${hero?.name ?? 'Герой'})`}
+      aria-label={`Сменить героя: ${hero?.name ?? 'Герой'}`}
+    >
+      <span className="cw-hero-thumb">
+        {hero?.image ? (
+          <img className="cw-hero-thumb-img" src={hero.image} alt="" draggable={false} fetchPriority="high" />
+        ) : (
+          <span className="cw-hero-thumb-fallback">{hero?.name ?? 'Герой'}</span>
+        )}
+      </span>
+      <span className="cw-hero-split-info">
+        <span className="cw-hero-split-head">
+          <strong className="cw-hero-split-name">{hero?.name ?? 'Герой'}</strong>
+          <span className="cw-hero-swap-cue" aria-hidden="true">
+            <IconSwap size={13} />
+          </span>
+        </span>
+        {hero?.text && (
+          <span
+            className={`cw-hero-split-text ${compactMobile ? 'cw-hero-split-text--full' : ''}`}
+            title={hero.text}
+          >
+            {hero.text}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+
   return (
-    <main className="cw-editor ui-v2">
+    <main className="cw-editor ui-v2" lang="ru">
       {toast && (
         <div className="cw-editor-toast" role="status" aria-live="polite">
           {toast}
         </div>
       )}
 
-      {(drawerLeftOpen || drawerRightOpen) && (
-        <div
-          className="cw-drawer-backdrop"
-          onClick={() => {
-            setDrawerLeftOpen(false);
-            setDrawerRightOpen(false);
-          }}
-        />
-      )}
+      {/* UNIFIED TABBED HEADER (hidden in 3-column desktop/landscape via @layer overrides) */}
+      <header className="cw-mobile-header cw-felt-box cw-tabbed-only">
+        <div className="cw-mobile-header-main">
+          <button
+            type="button"
+            className="cw-mobile-back-btn cw-btn-3d btn-dark btn-sm"
+            onClick={requestClose}
+            title="Назад к списку колод"
+            aria-label="Назад к списку колод"
+          >
+            <IconArrowLeft size={18} />
+          </button>
 
-      {/* LEFT COLUMN: Hero + Filters */}
-      <aside className={`cw-editor-col cw-editor-left ui-card cw-felt-box ${drawerLeftOpen ? 'is-drawer-open' : ''}`}>
+          <div className="cw-mobile-topbar-meta">
+            <span className="cw-mobile-topbar-title">{draft.name.trim() || 'Новая колода'}</span>
+            <span className={`cw-mobile-topbar-count ${isDeckValid ? 'is-ok' : ''}`}>
+              {draft.cards.length}/{CONFIG.deckSize}+
+            </span>
+          </div>
+
+          <button
+            type="button"
+            className={`cw-mobile-save-btn cw-btn-3d ${isDeckValid ? 'btn-green' : 'btn-dark is-invalid'} btn-sm`}
+            onClick={save}
+            title={
+              errors.length > 0
+                ? `Не хватает ${Math.max(0, CONFIG.deckSize - draft.cards.length)} карт до минимума ${CONFIG.deckSize}`
+                : 'Сохранить колоду'
+            }
+          >
+            <IconCheck size={15} />
+            <span>Сохранить</span>
+          </button>
+        </div>
+
+        {mobileTab === 'catalog' && (
+          <div className="cw-mobile-header-tools">
+            <div className="cw-search-wrap cw-mobile-search">
+              <IconSearch size={15} className="cw-search-icon" />
+              <input
+                type="search"
+                className="cw-control cw-search-input"
+                placeholder="Поиск карты…"
+                style={{ fontSize: '16px', borderRadius: '10px' }}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Поиск карты"
+              />
+            </div>
+
+            <button
+              type="button"
+              className={`cw-filter-chip cw-my-lands-chip cw-mobile-my-lands ${onlyMyLands ? 'is-active is-on' : ''}`}
+              aria-pressed={onlyMyLands}
+              onClick={() => setOnlyMyLands((v) => !v)}
+              aria-label="Только под мои земли"
+              title="Показывать только карты под 4 земли колоды + радугу"
+            >
+              {onlyMyLands && <IconCheck size={12} />}
+              <span className="cw-my-lands-label">Мои земли</span>
+              {renderLandDots()}
+            </button>
+
+            <button
+              type="button"
+              className={`cw-btn-3d ${activeFilterCount > 0 ? 'btn-green' : 'btn-dark'} btn-sm cw-mobile-filter-btn`}
+              onClick={() => setFiltersModalOpen(true)}
+              aria-label={activeFilterCount > 0 ? `Фильтры, активно ${activeFilterCount}` : 'Фильтры'}
+            >
+              <IconSliders size={15} />
+              <span className="cw-filter-btn-label">Фильтры</span>
+              {activeFilterCount > 0 && <span className="cw-filter-count-pill">{activeFilterCount}</span>}
+            </button>
+          </div>
+        )}
+      </header>
+
+      {/* 3-COLUMN LEFT RAIL: Back + Single Clickable Hero Card + Filters (or compact triggers on short landscape) */}
+      <aside className="cw-editor-col cw-editor-left ui-card cw-felt-box cw-three-col-only">
         <div className="cw-left-desktop-head">
           <button
             type="button"
-            className="cw-btn-3d btn-dark btn-sm"
-            onClick={onClose}
+            className="cw-btn-3d btn-dark btn-sm cw-left-back-btn"
+            onClick={requestClose}
             title="Назад к списку колод"
           >
-            ← Назад
-          </button>
-          <span className="cw-left-desktop-title">Редактор</span>
-        </div>
-        <div className="cw-drawer-head cw-drawer-head--left">
-          <b>Герой и фильтры</b>
-          <button
-            type="button"
-            className="cw-drawer-close cw-btn-3d btn-dark btn-sm"
-            onClick={() => setDrawerLeftOpen(false)}
-            aria-label="Закрыть фильтры"
-          >
-            <IconClose size={14} />
+            <IconArrowLeft size={15} /> <span>Назад</span>
           </button>
         </div>
 
         <div className="cw-hero-box">
-          <button
-            type="button"
-            className="cw-hero-preview cw-hero-preview-btn"
-            onClick={() => setHeroPickerOpen(true)}
-            title={`Сменить героя (сейчас: ${hero?.name ?? 'Герой'})`}
-            aria-label={`Сменить героя: ${hero?.name ?? 'Герой'}`}
-          >
-            {hero?.image ? (
-              <img className="cw-hero-img" src={hero.image} alt={hero.name} draggable={false} fetchPriority="high" />
-            ) : (
-              <div className="cw-hero-fallback">
-                <b>{hero?.name ?? 'Герой'}</b>
-                {hero?.text && <p>{hero.text}</p>}
-              </div>
-            )}
-            <span className="cw-hero-change-ribbon">Сменить героя</span>
-          </button>
+          {renderHeroCard(false)}
         </div>
 
-        <div className="cw-filters-box">
-          <input
-            type="search"
-            className="cw-control"
-            placeholder="Поиск карты…"
-            style={{ fontSize: '16px', borderRadius: '10px' }}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <label className="cw-filter-field">
-            <span>Сортировка</span>
-            <select
-              className="cw-control"
-              style={{ borderRadius: '10px' }}
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortBy)}
-            >
-              <option value="default">По умолчанию (земли)</option>
-              <option value="cost">По стоимости</option>
-              <option value="name">По алфавиту</option>
-              <option value="type">По типу карты</option>
-              <option value="attack">По атаке (убыв.)</option>
-              <option value="defense">По защите (убыв.)</option>
-            </select>
-          </label>
-
-          <label className="cw-filter-field">
-            <span>Стоимость</span>
-            <select
-              className="cw-control"
-              style={{ borderRadius: '10px' }}
-              value={costFilter}
-              onChange={(e) => setCostFilter(e.target.value as CostFilter)}
-            >
-              <option value="all">Любая стоимость</option>
-              <option value="0">0 действий</option>
-              <option value="1">1 действие</option>
-              <option value="2">2 действия</option>
-              <option value="3+">3 и более действий</option>
-            </select>
-          </label>
-
-          {/* Land Filters: 8 Lands + "Только мои земли" */}
-          <div className="cw-land-filter" role="group" aria-label="Фильтры по землям">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--ui-muted)' }}>Земли</span>
-              <button
-                type="button"
-                className={`cw-filter-chip ${onlyMyLands ? 'is-active is-on' : ''}`}
-                aria-pressed={onlyMyLands}
-                onClick={() => setOnlyMyLands((v) => !v)}
-                title="Показывать только карты, подходящие под 4 земли колоды + радугу"
-                style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '10px' }}
-              >
-                {onlyMyLands ? <><IconCheck size={12} /> Мои земли</> : 'Только мои земли'}
-              </button>
+        {isShortLandscape ? (
+          <div className="cw-left-compact-filters">
+            <div className="cw-search-wrap">
+              <IconSearch size={14} className="cw-search-icon" />
+              <input
+                type="search"
+                className="cw-control cw-search-input"
+                placeholder="Поиск…"
+                style={{ fontSize: '16px', borderRadius: '10px' }}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Поиск карты"
+              />
             </div>
-            <div className="cw-filter-chips-grid">
-              {LAND_FILTER_BUTTONS.map(({ type, label, color }) => {
-                const active = selectedLands.includes(type);
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    className={`cw-filter-chip ${active ? 'is-active is-on' : ''}`}
-                    style={{ borderRadius: '10px' }}
-                    aria-pressed={active}
-                    onClick={() => toggleLandFilter(type)}
-                    title={label}
-                  >
-                    <IconLandscapeDot color={color} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Creature Stat Filters (Attack & Defense) */}
-          <div className="cw-stat-filters" role="group" aria-label="Фильтры существ по характеристикам">
-            <div className="cw-stat-row">
-              <span className="cw-stat-label" title="Атака существ"><IconSword size={14} /></span>
-              <div className="cw-stat-chip-group" role="radiogroup" aria-label="Атака">
-                {(['all', '0-2', '3-4', '5+'] as const).map((range) => (
-                  <button
-                    key={range}
-                    type="button"
-                    className={`cw-stat-chip ${atkFilter === range ? 'is-active is-on' : ''}`}
-                    style={{ borderRadius: '10px' }}
-                    onClick={() => setAtkFilter(range)}
-                    aria-pressed={atkFilter === range}
-                  >
-                    {range === 'all' ? 'Все' : range}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="cw-stat-row">
-              <span className="cw-stat-label" title="Защита существ"><IconShield size={14} /></span>
-              <div className="cw-stat-chip-group" role="radiogroup" aria-label="Защита">
-                {(['all', '1-3', '4-6', '7+'] as const).map((range) => (
-                  <button
-                    key={range}
-                    type="button"
-                    className={`cw-stat-chip ${defFilter === range ? 'is-active is-on' : ''}`}
-                    style={{ borderRadius: '10px' }}
-                    onClick={() => setDefFilter(range)}
-                    aria-pressed={defFilter === range}
-                  >
-                    {range === 'all' ? 'Все' : range}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="cw-filter-stack" role="group" aria-label="Фильтры по типу и свойствам">
-            {BASE_TYPES.map((t) => {
-              const active = selectedTypes.includes(t.value);
-              return (
-                <button
-                  key={t.value}
-                  type="button"
-                  className={`cw-pill ${active ? 'is-on' : ''}`}
-                  style={{ borderRadius: '10px' }}
-                  aria-pressed={active}
-                  onClick={() => toggleType(t.value)}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
 
             <button
               type="button"
-              className={`cw-pill ${favoritesOnly ? 'is-on' : ''}`}
-              style={{ borderRadius: '10px' }}
-              aria-pressed={favoritesOnly}
-              onClick={() => setFavoritesOnly((v) => !v)}
+              className={`cw-btn-3d ${activeFilterCount > 0 ? 'btn-green' : 'btn-dark'} btn-sm cw-left-filter-btn`}
+              onClick={() => setFiltersModalOpen(true)}
             >
-              <IconStar size={14} /> Избранные
+              <IconSliders size={14} />
+              <span>Фильтры{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
             </button>
 
             <button
               type="button"
-              className={`cw-pill ${floopOnly ? 'is-on' : ''}`}
-              style={{ borderRadius: '10px' }}
-              aria-pressed={floopOnly}
-              onClick={() => setFloopOnly((v) => !v)}
+              className={`cw-filter-chip cw-my-lands-chip ${onlyMyLands ? 'is-active is-on' : ''}`}
+              aria-pressed={onlyMyLands}
+              onClick={() => setOnlyMyLands((v) => !v)}
+              title="Показывать только карты под 4 земли колоды"
             >
-              Только с флюпом
-            </button>
-
-            <button
-              type="button"
-              className={`cw-pill ${showCompanions ? 'is-on' : ''}`}
-              style={{ borderRadius: '10px' }}
-              aria-pressed={showCompanions}
-              onClick={() => setShowCompanions((v) => !v)}
-            >
-              Парные карты (2 на 2)
+              {onlyMyLands && <IconCheck size={12} />}
+              <span>Мои земли</span>
+              {renderLandDots()}
             </button>
           </div>
-
-          <div className="cw-filter-footer">
-            <span className="cw-filter-count">Найдено: {filtered.length}</span>
-            {hasActiveFilters && (
-              <button type="button" className="cw-reset-btn cw-btn-3d btn-paper btn-sm" onClick={resetFilters}>
-                Сбросить
-              </button>
-            )}
-          </div>
-        </div>
+        ) : (
+          renderFilterControls(true)
+        )}
       </aside>
 
-      {/* CENTER COLUMN: Top Header + Scrollable Catalog Grid */}
-      <section className="cw-editor-col cw-editor-center">
-        <div className="cw-lands-bar ui-card cw-felt-box">
-          <div className="cw-lands-bar-row">
-            <button
-              type="button"
-              className="cw-top-back-btn cw-btn-3d btn-dark btn-sm"
-              onClick={onClose}
-              title="Назад к списку колод"
-              aria-label="Назад к списку колод"
-            >
-              ←
-            </button>
-
-            {/* Left drawer toggle button (Hero & Filters) */}
-            <button
-              type="button"
-              className={`cw-header-toggle cw-header-toggle--left cw-btn-3d btn-dark btn-sm ${drawerLeftOpen ? 'is-open' : ''}`}
-              onClick={() => {
-                setDrawerRightOpen(false);
-                setDrawerLeftOpen((v) => !v);
-              }}
-            >
-              <span>Фильтры{hasActiveFilters ? ' •' : ''}</span>
-            </button>
-
-            {/* Center lands collapse toggle with 4 land indicators */}
-            <button
-              type="button"
-              className={`cw-header-toggle cw-header-toggle--lands cw-btn-3d btn-dark btn-sm ${landsMenuOpen ? 'is-open' : ''}`}
-              onClick={() => setLandsMenuOpen((v) => !v)}
-            >
-              <span>Земли</span>
-              <span className="cw-lands-dots" aria-hidden="true">
-                {Array.from({ length: CONFIG.landsPerPlayer }, (_, i) => {
-                  const rawLand = draft.lands[i];
-                  const landType: Exclude<LandType, 'rainbow'> =
-                    rawLand && isPlayableLandType(rawLand) ? rawLand : 'blue';
-                  return (
-                    <span
-                      key={i}
-                      className={`cw-land-dot cw-land-dot--${landType}`}
-                      title={LAND_META[landType].label}
-                    />
-                  );
-                })}
-              </span>
-            </button>
-
-            <div className={`cw-lands-slots ${landsMenuOpen ? 'is-mobile-open' : ''}`}>
-              {Array.from({ length: CONFIG.landsPerPlayer }, (_, i) => {
-                const rawLand = draft.lands[i];
-                const landType: Exclude<LandType, 'rainbow'> =
-                  rawLand && isPlayableLandType(rawLand) ? rawLand : 'blue';
-                const variant = landVariants[i] ?? 1;
-                const imgUrl = resolveLandImageUrl(landType, draft.landIds?.[i], variant);
-                const isOpen = openLandSlot === i;
-                const isDragOver = dragOverLandSlot === i && dragLandSlot !== i;
-
-                return (
-                  <div
-                    key={i}
-                    className={`cw-land-slot-wrap ${isDragOver ? 'is-drag-over' : ''}`}
-                    draggable
-                    onDragStart={(e) => {
-                      setDragLandSlot(i);
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', String(i));
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = 'move';
-                      if (dragOverLandSlot !== i) setDragOverLandSlot(i);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverLandSlot === i) setDragOverLandSlot(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const from = dragLandSlot ?? Number(e.dataTransfer.getData('text/plain'));
-                      setDragLandSlot(null);
-                      setDragOverLandSlot(null);
-                      if (Number.isInteger(from) && from >= 0 && from < CONFIG.landsPerPlayer) {
-                        swapLands(from, i);
-                      }
-                    }}
-                    onDragEnd={() => {
-                      setDragLandSlot(null);
-                      setDragOverLandSlot(null);
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className={`cw-land-slot ${isOpen ? 'is-active' : ''} cw-land-slot--${landType}`}
-                      onClick={() => {
-                        setActiveLandTab(landType);
-                        setOpenLandSlot(i);
-                      }}
-                      title={`Зона ${i + 1}: ${LAND_META[landType].label} — нажмите, чтобы выбрать землю и арт`}
-                    >
-                      {imgUrl && (
-                        <img src={imgUrl} alt={LAND_META[landType].label} draggable={false} fetchPriority="high" />
-                      )}
-                      <span className="cw-land-slot-badge">
-                        {i + 1}. {LAND_META[landType].shortLabel}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Right drawer toggle button (Deck preview) */}
-            <button
-              type="button"
-              className={`cw-header-toggle cw-header-toggle--right cw-btn-3d ${isDeckFull ? 'btn-green is-ok' : 'btn-dark'} btn-sm ${drawerRightOpen ? 'is-open' : ''}`}
-              onClick={() => {
-                setDrawerLeftOpen(false);
-                setDrawerRightOpen((v) => !v);
-              }}
-            >
-              <span className="cw-deck-toggle-label">Колода</span>
-              <span className="cw-deck-toggle-count">
-                {draft.cards.length}/{CONFIG.deckSize}+
-              </span>
-            </button>
-          </div>
+      {/* CENTER COLUMN: 3-Col Top Lands + Shared Scrollable Catalog */}
+      <section
+        id="cw-panel-catalog"
+        role={isTabbedLayout ? 'tabpanel' : undefined}
+        aria-labelledby={isTabbedLayout ? 'cw-mobile-tab-catalog' : undefined}
+        hidden={isTabbedLayout && mobileTab !== 'catalog'}
+        className={`cw-editor-col cw-editor-center ${mobileTab === 'catalog' ? 'is-mobile-tab-active' : ''}`}
+      >
+        {/* 3-column-only top bar containing ONLY the 4 Land tiles */}
+        <div className="cw-lands-bar ui-card cw-felt-box cw-three-col-only">
+          {renderLandSlots(false)}
         </div>
 
         <div className="cw-catalog-scroll ui-card cw-felt-box" data-zoom-bounds ref={catalogScrollRef}>
@@ -972,7 +1195,9 @@ export function DeckEditor({
                   inDeck={(counts.get(card.id) ?? 0) > 0}
                   count={counts.get(card.id) ?? 0}
                   favorite={favorites.has(card.id)}
+                  isCoarsePointer={isCoarsePointer}
                   onAdd={addCard}
+                  onInspect={setInspectedCard}
                   onToggleFavorite={toggleFavorite}
                 />
               ))}
@@ -989,87 +1214,17 @@ export function DeckEditor({
         </div>
       </section>
 
-      {/* RIGHT COLUMN: Controls + Name + All 40 Slots or Grouped List */}
+      {/* RIGHT COLUMN / TABBED DECK PANEL: Strict 2-Row Toolbar + Scrollable 40+ Cards / Grouped List */}
       <aside
-        className={`cw-editor-col cw-editor-right ui-card cw-felt-box ${drawerRightOpen ? 'is-drawer-open' : ''}`}
-        data-zoom-bounds
+        id="cw-panel-deck"
+        role={isTabbedLayout ? 'tabpanel' : undefined}
+        aria-labelledby={isTabbedLayout ? 'cw-mobile-tab-deck' : undefined}
+        hidden={isTabbedLayout && mobileTab !== 'deck'}
+        className={`cw-editor-col cw-editor-right ui-card cw-felt-box ${mobileTab === 'deck' ? 'is-mobile-tab-active' : ''}`}
       >
-        <div className="cw-drawer-head cw-drawer-head--right">
-          <b>Предпросмотр колоды</b>
-          <button
-            type="button"
-            className="cw-drawer-close cw-btn-3d btn-dark btn-sm"
-            onClick={() => setDrawerRightOpen(false)}
-            aria-label="Закрыть колоду"
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
         <div className="cw-right-top">
-          <div className="cw-right-actions">
-            <div className="cw-right-status-box">
-              <span className={`cw-deck-counter ${isDeckFull ? 'is-ok' : ''}`}>
-                {draft.cards.length} (мин. {CONFIG.deckSize})
-              </span>
-              <button
-                type="button"
-                className="cw-clear-btn cw-btn-3d btn-red btn-sm"
-                disabled={draft.cards.length === 0}
-                onClick={() => setConfirmClear(true)}
-                title="Очистить все карты из колоды"
-              >
-                Очистить
-              </button>
-            </div>
-
-            {/* Save Button */}
-            <button
-              type="button"
-              className={`cw-save-btn cw-btn-3d ${errors.length > 0 ? 'btn-dark is-invalid' : 'btn-green'} btn-sm`}
-              onClick={save}
-              title={
-                errors.length > 0
-                  ? `Не хватает ${CONFIG.deckSize - draft.cards.length} карт до полной колоды`
-                  : 'Сохранить колоду'
-              }
-            >
-              <IconCheck size={14} /> Сохранить
-            </button>
-
-            {/* Random Fill Button */}
-            <button
-              type="button"
-              className="cw-random-btn cw-btn-3d btn-orange btn-sm"
-              onClick={handleRandomFill}
-              title={isDeckFull ? 'Пересобрать колоду случайно' : 'Заполнить колоду случайными картами'}
-            >
-              <IconDice size={14} /> Случайный набор
-            </button>
-
-            {/* View mode toggle: Grid vs Grouped List */}
-            <div className="cw-view-mode-toggle" role="radiogroup" aria-label="Вид колоды">
-              <button
-                type="button"
-                className={`cw-view-mode-btn ${deckViewMode === 'grid' ? 'is-active' : ''}`}
-                onClick={() => setDeckViewMode('grid')}
-                title="Сетка из 40 слотов"
-                aria-label="Вид сеткой"
-              >
-                <IconGrid size={13} /> Сетка
-              </button>
-              <button
-                type="button"
-                className={`cw-view-mode-btn ${deckViewMode === 'list' ? 'is-active' : ''}`}
-                onClick={() => setDeckViewMode('list')}
-                title="Сгруппированный список карт"
-                aria-label="Вид списком"
-              >
-                <IconList size={13} /> Список
-              </button>
-            </div>
-          </div>
-
-          <div className="cw-right-name-row">
+          {/* Row 1: Deck name + Primary Save CTA */}
+          <div className="cw-right-primary-row">
             <input
               type="text"
               className="cw-control cw-deck-name-input"
@@ -1078,110 +1233,361 @@ export function DeckEditor({
               style={{ fontSize: '16px', borderRadius: '10px' }}
               value={draft.name}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              aria-label="Название колоды"
             />
-          </div>
-          {(() => {
-            const landSet = new Set(draft.lands);
-            let unplayable = 0;
-            for (const cid of draft.cards) {
-              const c = catalog.getCard(cid);
-              if (c && c.landType !== 'rainbow' && !landSet.has(c.landType)) {
-                unplayable++;
+            <button
+              type="button"
+              className={`cw-save-btn cw-btn-3d ${isDeckValid ? 'btn-green' : 'btn-dark is-invalid'} btn-sm cw-three-col-only`}
+              onClick={save}
+              title={
+                errors.length > 0
+                  ? `Не хватает ${Math.max(0, CONFIG.deckSize - draft.cards.length)} карт до минимума ${CONFIG.deckSize}`
+                  : 'Сохранить колоду'
               }
-            }
-            if (unplayable === 0) return null;
-            return (
-              <div
-                className="cw-land-diag-pill"
-                style={{
-                  marginTop: 6,
-                  padding: '4px 8px',
-                  borderRadius: 8,
-                  background: 'rgba(245, 158, 11, 0.18)',
-                  border: '1px solid rgba(245, 158, 11, 0.5)',
-                  color: '#fde68a',
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
-              >
-                Нет подходящей земли для {unplayable} карт
-              </div>
-            );
-          })()}
-        </div>
-
-        {deckViewMode === 'grid' ? (
-          <div className="cw-deck-slots-grid" aria-label="Карты в колоде">
-            {deckSlots.map((slot) =>
-              slot.card ? (
-                <DeckSlotCard
-                  key={`${slot.index}-${slot.cardId}`}
-                  card={slot.card}
-                  index={slot.index}
-                  onRemove={removeCardAtIndex}
-                />
-              ) : (
-                <div key={`empty-${slot.index}`} className="cw-deck-slot cw-deck-slot--empty">
-                  <span>{slot.index + 1}</span>
-                </div>
-              ),
-            )}
+            >
+              <IconCheck size={15} /> <span className="cw-save-btn-label">Сохранить</span>
+            </button>
           </div>
-        ) : (
-          <div className="cw-grouped-list" aria-label="Сгруппированные карты в колоде">
-            {groupedDeck.length === 0 ? (
-              <div className="cw-grouped-empty" style={{ padding: '24px', textAlign: 'center', color: 'var(--cw-muted)' }}>
-                <p>В колоде пока нет карт</p>
+
+          {/* Row 2: Compact aligned utility row */}
+          <div className="cw-right-utility-row">
+            <span className={`cw-deck-counter-pill ${isDeckValid ? 'is-ok' : ''}`}>
+              {isDeckValid && <IconCheck size={13} />}
+              <span>{draft.cards.length}/{CONFIG.deckSize}+</span>
+              {unplayableCount > 0 && (
                 <button
                   type="button"
-                  className="cw-btn-3d btn-orange btn-sm"
-                  onClick={handleRandomFill}
-                  style={{ marginTop: '8px' }}
+                  className="cw-land-warn-btn"
+                  onClick={() => showToast(`Нет подходящей земли для ${unplayableCount} карт`, 1800)}
+                  title={`Нет подходящей земли для ${unplayableCount} карт`}
+                  aria-label={`Предупреждение: нет подходящей земли для ${unplayableCount} карт`}
                 >
-                  <IconDice size={14} /> Заполнить случайно
+                  !
                 </button>
-              </div>
-            ) : (
-              groupedDeck.map((group) => (
-                <div key={group.card.id} className="cw-grouped-item">
-                  <span className="cw-grouped-cost" title={`Стоимость: ${group.card.cost} действий`}>
-                    {group.card.cost}
-                  </span>
-                  <span className="cw-grouped-name" title={group.card.name}>
-                    {group.card.name}
-                  </span>
-                  <div className="cw-grouped-controls">
+              )}
+            </span>
+
+            <div className="cw-view-mode-toggle" role="group" aria-label="Вид колоды">
+              <button
+                type="button"
+                className={`cw-view-mode-btn ${deckViewMode === 'grid' ? 'is-active' : ''}`}
+                onClick={() => setDeckViewMode('grid')}
+                aria-pressed={deckViewMode === 'grid'}
+                title="Сетка слотов"
+                aria-label="Вид сеткой"
+              >
+                <IconGrid size={13} /> <span className="cw-view-mode-label">Сетка</span>
+              </button>
+              <button
+                type="button"
+                className={`cw-view-mode-btn ${deckViewMode === 'list' ? 'is-active' : ''}`}
+                onClick={() => setDeckViewMode('list')}
+                aria-pressed={deckViewMode === 'list'}
+                title="Сгруппированный список карт"
+                aria-label="Вид списком"
+              >
+                <IconList size={13} /> <span className="cw-view-mode-label">Список</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="cw-random-btn cw-btn-3d btn-orange btn-sm"
+              onClick={handleRandomFill}
+              title={isDeckFull ? 'Пересобрать колоду случайно' : 'Заполнить колоду случайными картами'}
+              aria-label={isDeckFull ? 'Пересобрать колоду случайно' : 'Случайный набор'}
+            >
+              <IconDice size={14} /> <span className="cw-utility-btn-label">Случайный</span>
+            </button>
+
+            <button
+              type="button"
+              className="cw-clear-btn cw-btn-3d btn-red btn-sm"
+              disabled={draft.cards.length === 0}
+              onClick={() => setConfirmClear(true)}
+              title="Очистить все карты из колоды"
+              aria-label="Очистить колоду"
+            >
+              <IconTrash size={14} /> <span className="cw-utility-btn-label">Очистить</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="cw-deck-scroll" data-zoom-bounds>
+          {deckViewMode === 'grid' ? (
+            <div className="cw-deck-slots-grid" aria-label="Карты в колоде">
+              {deckSlots.map((slot) =>
+                slot.card ? (
+                  <DeckSlotCard
+                    key={`${slot.index}-${slot.cardId}`}
+                    card={slot.card}
+                    index={slot.index}
+                    isCoarsePointer={isCoarsePointer}
+                    onRemove={removeCardAtIndex}
+                    onInspect={setInspectedCard}
+                  />
+                ) : (
+                  <div key={`empty-${slot.index}`} className="cw-deck-slot cw-deck-slot--empty">
+                    <span>{slot.index + 1}</span>
+                  </div>
+                ),
+              )}
+            </div>
+          ) : (
+            <div className="cw-grouped-list" aria-label="Сгруппированные карты в колоде">
+              {groupedDeck.length === 0 ? (
+                <div className="cw-grouped-empty">
+                  <p>В колоде пока нет карт</p>
+                  <button
+                    type="button"
+                    className="cw-btn-3d btn-orange btn-sm"
+                    onClick={handleRandomFill}
+                  >
+                    <IconDice size={14} /> Заполнить случайно
+                  </button>
+                </div>
+              ) : (
+                groupedDeck.map((group) => (
+                  <div key={group.card.id} className="cw-grouped-item">
                     <button
                       type="button"
-                      className="cw-grouped-btn cw-grouped-minus cw-btn-3d btn-red btn-sm"
-                      onClick={() => removeCardAtIndex(group.indices[group.indices.length - 1]!)}
-                      aria-label={`Убрать копию ${group.card.name}`}
-                      title="Убрать копию"
+                      className="cw-grouped-inspect-btn"
+                      onClick={() => setInspectedCard(group.card)}
+                      title={`Осмотреть «${group.card.name}»`}
                     >
-                      −
+                      <span className="cw-grouped-cost" title={`Стоимость: ${group.card.cost} действий`}>
+                        {group.card.cost}
+                      </span>
+                      <span className="cw-grouped-name">{group.card.name}</span>
                     </button>
-                    <span className="cw-grouped-count">×{group.count}</span>
-                    <button
-                      type="button"
-                      className="cw-grouped-btn cw-grouped-plus cw-btn-3d btn-green btn-sm"
-                      disabled={group.count >= CONFIG.copyLimit}
-                      onClick={() => addCard(group.card)}
-                      aria-label={`Добавить копию ${group.card.name}`}
-                      title={
-                        group.count >= CONFIG.copyLimit
-                          ? `Максимум ${CONFIG.copyLimit} копии`
-                          : 'Добавить копию'
-                      }
-                    >
-                      +
-                    </button>
+                    <div className="cw-grouped-controls">
+                      <button
+                        type="button"
+                        className="cw-grouped-btn cw-grouped-minus cw-btn-3d btn-red btn-sm"
+                        onClick={() => removeCardAtIndex(group.indices[group.indices.length - 1]!)}
+                        aria-label={`Убрать копию ${group.card.name}`}
+                        title="Убрать копию"
+                      >
+                        −
+                      </button>
+                      <span className="cw-grouped-count">×{group.count}</span>
+                      <button
+                        type="button"
+                        className="cw-grouped-btn cw-grouped-plus cw-btn-3d btn-green btn-sm"
+                        disabled={group.count >= CONFIG.copyLimit}
+                        onClick={() => addCard(group.card)}
+                        aria-label={`Добавить копию ${group.card.name}`}
+                        title={
+                          group.count >= CONFIG.copyLimit
+                            ? `Максимум ${CONFIG.copyLimit} копии`
+                            : 'Добавить копию'
+                        }
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* TABBED HERO & LANDS PANEL */}
+      <section
+        id="cw-panel-hero_lands"
+        role={isTabbedLayout ? 'tabpanel' : undefined}
+        aria-labelledby={isTabbedLayout ? 'cw-mobile-tab-hero_lands' : undefined}
+        hidden={!isTabbedLayout || mobileTab !== 'hero_lands'}
+        className={`cw-editor-col cw-mobile-hero-lands ui-card cw-felt-box cw-tabbed-only ${
+          mobileTab === 'hero_lands' ? 'is-mobile-tab-active' : ''
+        }`}
+      >
+        <div className="cw-mobile-hl-scroll">
+          <div className="cw-mobile-hl-section">
+            <h2 className="cw-mobile-hl-heading">Герой колоды (нажмите для смены)</h2>
+            {renderHeroCard(true)}
+          </div>
+
+          <div className="cw-mobile-hl-section">
+            <h2 className="cw-mobile-hl-heading">4 земли колоды (порядок зон 1–4)</h2>
+            <p className="cw-mobile-hl-hint">Нажмите на землю, чтобы сменить стихию и арт, или двигайте стрелками.</p>
+            {renderLandSlots(true)}
+          </div>
+        </div>
+      </section>
+
+      {/* TABBED BOTTOM THUMB-ZONE TABS (hidden on 3-col desktop/landscape via @layer overrides) */}
+      <nav
+        className="cw-mobile-bottom-nav cw-felt-box cw-tabbed-only"
+        role="tablist"
+        aria-label="Разделы редактора"
+      >
+        <button
+          id="cw-mobile-tab-catalog"
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'catalog'}
+          aria-controls="cw-panel-catalog"
+          tabIndex={mobileTab === 'catalog' ? 0 : -1}
+          className={`cw-mobile-tab-btn ${mobileTab === 'catalog' ? 'is-active' : ''}`}
+          onClick={() => setMobileTab('catalog')}
+          onKeyDown={(e) => handleMobileTabKeyDown(e, 0)}
+        >
+          <IconSearch size={17} />
+          <span>Каталог</span>
+        </button>
+
+        <button
+          id="cw-mobile-tab-deck"
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'deck'}
+          aria-controls="cw-panel-deck"
+          tabIndex={mobileTab === 'deck' ? 0 : -1}
+          className={`cw-mobile-tab-btn ${mobileTab === 'deck' ? 'is-active' : ''}`}
+          onClick={() => setMobileTab('deck')}
+          onKeyDown={(e) => handleMobileTabKeyDown(e, 1)}
+        >
+          <IconCards size={17} />
+          <span>Колода ({draft.cards.length})</span>
+        </button>
+
+        <button
+          id="cw-mobile-tab-hero_lands"
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'hero_lands'}
+          aria-controls="cw-panel-hero_lands"
+          tabIndex={mobileTab === 'hero_lands' ? 0 : -1}
+          className={`cw-mobile-tab-btn ${mobileTab === 'hero_lands' ? 'is-active' : ''}`}
+          onClick={() => setMobileTab('hero_lands')}
+          onKeyDown={(e) => handleMobileTabKeyDown(e, 2)}
+        >
+          <IconCrown size={17} />
+          <span>Герой и земли</span>
+        </button>
+      </nav>
+
+      {/* Mobile Filter Sheet Modal (native <dialog> focus trap + Esc) */}
+      <CwDialog
+        open={filtersModalOpen}
+        onClose={() => setFiltersModalOpen(false)}
+        className="cw-felt-box cw-dialog--filters"
+        title="Фильтры каталога"
+        titleId="mobile-filters-dialog-title"
+      >
+        <div className="cw-dialog__body cw-dialog-filters-body">
+          {renderFilterControls(false)}
+        </div>
+        <div className="cw-dialog__actions">
+          {hasActiveFilters && (
+            <button type="button" className="cw-btn-3d btn-paper btn-sm" onClick={resetFilters}>
+              Сбросить все
+            </button>
+          )}
+          <button
+            type="button"
+            className="cw-btn-3d btn-green btn-sm"
+            onClick={() => setFiltersModalOpen(false)}
+          >
+            Показать ({filtered.length})
+          </button>
+        </div>
+      </CwDialog>
+
+      {/* Card Inspect Modal (Touch long-press / Right-click / List row tap) */}
+      <CwDialog
+        open={inspectedCard !== null}
+        onClose={() => setInspectedCard(null)}
+        className="cw-felt-box cw-dialog--card-zoom"
+        title={inspectedCard?.name}
+        titleId="editor-card-inspect-title"
+      >
+        {inspectedCard && (
+          <>
+            <div className="cw-dialog__body">
+              <div className="card-zoom-layout">
+                <div className="card-zoom-art-wrap">
+                  {inspectedCard.image ? (
+                    <img
+                      src={inspectedCard.image}
+                      alt={inspectedCard.name}
+                      className="card-zoom-art"
+                      draggable={false}
+                    />
+                  ) : (
+                    <div className="cw-card-fallback">{inspectedCard.name}</div>
+                  )}
+                </div>
+                <div className="card-zoom-info">
+                  <div className="card-zoom-tags">
+                    <span className={`card-zoom-tag land-${inspectedCard.landType}`}>
+                      {LAND_META[inspectedCard.landType]?.label ?? inspectedCard.landType}
+                    </span>
+                    <span className="card-zoom-tag type">
+                      {TYPE_LABELS[inspectedCard.type]}
+                    </span>
+                    <span className="card-zoom-tag cost">
+                      Стоимость: {inspectedCard.cost}
+                    </span>
+                  </div>
+
+                  {inspectedCard.type === 'creature' && (
+                    <div className="card-zoom-stats">
+                      <span className="card-zoom-stat-pill">
+                        <small>Атака</small>
+                        <b>{inspectedCard.attack ?? 0}</b>
+                      </span>
+                      <span className="card-zoom-stat-pill">
+                        <small>Защита</small>
+                        <b>{inspectedCard.defense ?? 0}</b>
+                      </span>
+                    </div>
+                  )}
+
+                  {inspectedCard.description && (
+                    <div className="card-zoom-abilities">
+                      <div className="card-zoom-ability">{inspectedCard.description}</div>
+                    </div>
+                  )}
+
+                  <div className="card-zoom-status">
+                    В колоде: <strong>{inspectedCount}</strong> / {CONFIG.copyLimit}
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+              </div>
+            </div>
+
+            <div className="cw-dialog__actions">
+              <button
+                type="button"
+                className={`cw-btn-3d ${inspectedFav ? 'btn-gold' : 'btn-dark'} btn-sm`}
+                onClick={() => toggleFavorite(inspectedCard.id)}
+              >
+                <IconStar size={14} /> {inspectedFav ? 'В избранном' : 'В избранное'}
+              </button>
+              <button
+                type="button"
+                className="cw-btn-3d btn-red btn-sm"
+                disabled={inspectedCount === 0}
+                onClick={() => removeLastCopyOfCard(inspectedCard.id)}
+              >
+                − Убрать
+              </button>
+              <button
+                type="button"
+                className="cw-btn-3d btn-green btn-sm"
+                disabled={inspectedCount >= CONFIG.copyLimit}
+                onClick={() => addCard(inspectedCard)}
+              >
+                + Добавить
+              </button>
+            </div>
+          </>
         )}
-      </aside>
+      </CwDialog>
 
       {/* Hero Visual Picker Dialog */}
       <CwDialog
@@ -1198,7 +1604,7 @@ export function DeckEditor({
         <div className="cw-dialog__body">
           <input
             type="search"
-            autoFocus
+            autoFocus={!isCoarsePointer}
             className="cw-hero-picker-search cw-control"
             placeholder="Поиск героя по имени или способности…"
             style={{ fontSize: '16px', borderRadius: '10px' }}
@@ -1328,6 +1734,54 @@ export function DeckEditor({
         )}
       </CwDialog>
 
+      {/* Dialog: Unsaved Changes Guard on Exit */}
+      <CwDialog
+        open={confirmLeave}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setConfirmLeave(false);
+        }}
+        title="Несохранённые изменения"
+        titleId="leave-editor-dialog-title"
+      >
+        <div className="cw-dialog__body">
+          <p className="hint">
+            В колоде есть несохранённые правки. Сохранить их перед выходом?
+          </p>
+        </div>
+        <div className="cw-dialog__actions">
+          <button
+            type="button"
+            className="cw-btn-3d btn-dark btn-sm"
+            onClick={() => setConfirmLeave(false)}
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            className="cw-btn-3d btn-red btn-sm"
+            onClick={() => {
+              setConfirmLeave(false);
+              onClose();
+            }}
+          >
+            Выйти без сохранения
+          </button>
+          {isDeckValid && (
+            <button
+              type="button"
+              className="cw-btn-3d btn-green btn-sm"
+              onClick={() => {
+                setConfirmLeave(false);
+                save();
+              }}
+            >
+              <IconCheck size={14} /> Сохранить
+            </button>
+          )}
+        </div>
+      </CwDialog>
+
       {/* Dialog: Confirm Clear Deck */}
       <CwDialog
         open={confirmClear}
@@ -1345,7 +1799,7 @@ export function DeckEditor({
         <div className="cw-dialog__actions">
           <button
             type="button"
-            autoFocus
+            autoFocus={!isCoarsePointer}
             className="cw-btn-3d btn-dark btn-sm"
             onClick={() => setConfirmClear(false)}
           >
@@ -1378,13 +1832,13 @@ export function DeckEditor({
       >
         <div className="cw-dialog__body">
           <p className="hint">
-            В колоде уже 40 карт. Все текущие карты будут заменены сбалансированным случайным набором под выбранные земли.
+            В колоде уже {draft.cards.length} карт. Все текущие карты будут заменены сбалансированным случайным набором под выбранные земли.
           </p>
         </div>
         <div className="cw-dialog__actions">
           <button
             type="button"
-            autoFocus
+            autoFocus={!isCoarsePointer}
             className="cw-btn-3d btn-dark btn-sm"
             onClick={() => setConfirmReroll(false)}
           >
@@ -1404,14 +1858,18 @@ export function DeckEditor({
 }
 
 /**
- * Shared hook for press-and-hold card zoom:
- * - Holding a pointer/finger still for HOLD_ZOOM_DELAY_MS zooms the card in (`holdZoomed = true`).
- * - Releasing the finger immediately shrinks the card (`holdZoomed = false`) and suppresses the click.
- * - Moving the finger before the timer fires cancels the hold so touch scrolling works smoothly.
+ * Hold-zoom & touch-inspect hook:
+ * - On fine pointers (desktop mouse): hover/hold smoothly zooms inside `[data-zoom-bounds]`.
+ * - On coarse pointers (touch): holding 400ms opens Card Inspect `<CwDialog>` so fingers never cover the zoomed card, while tapping <400ms executes the quick action (+1 / -1).
  */
-function useHoldZoom<T extends HTMLElement>(scale: number) {
+function useHoldZoom<T extends HTMLElement>(
+  targetScale: number,
+  isCoarsePointer: boolean,
+  onTouchInspect?: () => void,
+) {
   const elRef = useRef<T | null>(null);
   const [origin, setOrigin] = useState('50% 50%');
+  const [scale, setScale] = useState(targetScale);
   const [holdZoomed, setHoldZoomed] = useState(false);
   const timerRef = useRef<number | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -1428,15 +1886,17 @@ function useHoldZoom<T extends HTMLElement>(scale: number) {
     return () => clearHoldTimer();
   }, [clearHoldTimer]);
 
-  const updateOrigin = useCallback(() => {
-    if (elRef.current) {
-      setOrigin(computeZoomOrigin(elRef.current, scale));
-    }
-  }, [scale]);
+  const updateZoomGeometry = useCallback(() => {
+    const el = elRef.current;
+    if (!el) return;
+    const boundedScale = computeBoundedZoomScale(el, targetScale);
+    setScale(boundedScale);
+    setOrigin(computeZoomOrigin(el, boundedScale));
+  }, [targetScale]);
 
   const onMouseEnter = useCallback(() => {
-    updateOrigin();
-  }, [updateOrigin]);
+    if (!isCoarsePointer) updateZoomGeometry();
+  }, [isCoarsePointer, updateZoomGeometry]);
 
   const onPointerDown = useCallback(
     (e: ReactPointerEvent) => {
@@ -1447,11 +1907,15 @@ function useHoldZoom<T extends HTMLElement>(scale: number) {
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         didHoldRef.current = true;
-        updateOrigin();
+        if ((e.pointerType === 'touch' || isCoarsePointer) && onTouchInspect) {
+          onTouchInspect();
+          return;
+        }
+        updateZoomGeometry();
         setHoldZoomed(true);
       }, HOLD_ZOOM_DELAY_MS);
     },
-    [clearHoldTimer, updateOrigin],
+    [clearHoldTimer, isCoarsePointer, onTouchInspect, updateZoomGeometry],
   );
 
   const onPointerMove = useCallback(
@@ -1486,6 +1950,7 @@ function useHoldZoom<T extends HTMLElement>(scale: number) {
   return {
     elRef,
     origin,
+    scale,
     holdZoomed,
     onMouseEnter,
     onPointerDown,
@@ -1503,7 +1968,9 @@ interface CatalogCardTileProps {
   inDeck: boolean;
   count?: number;
   favorite: boolean;
+  isCoarsePointer: boolean;
   onAdd: (card: CardData) => void;
+  onInspect: (card: CardData) => void;
   onToggleFavorite: (cardId: string) => void;
 }
 
@@ -1514,12 +1981,16 @@ const CatalogCardTile = memo(
     inDeck,
     count = 0,
     favorite,
+    isCoarsePointer,
     onAdd,
+    onInspect,
     onToggleFavorite,
   }: CatalogCardTileProps) {
+    const inspectSelf = useCallback(() => onInspect(card), [card, onInspect]);
     const {
       elRef,
       origin,
+      scale,
       holdZoomed,
       onMouseEnter,
       onPointerDown,
@@ -1528,10 +1999,10 @@ const CatalogCardTile = memo(
       onPointerCancel,
       onPointerLeave,
       handleTapClick,
-    } = useHoldZoom<HTMLDivElement>(CATALOG_ZOOM_SCALE);
+    } = useHoldZoom<HTMLDivElement>(CATALOG_ZOOM_SCALE, isCoarsePointer, inspectSelf);
 
     const visualStyle = {
-      '--cw-zoom-scale': CATALOG_ZOOM_SCALE,
+      '--cw-zoom-scale': scale,
       '--cw-zoom-origin': origin,
     } as CSSProperties;
 
@@ -1573,23 +2044,34 @@ const CatalogCardTile = memo(
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           onPointerLeave={onPointerLeave}
-          onContextMenu={(e) => e.preventDefault()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onInspect(card);
+          }}
           onClick={(e) => handleTapClick(e, () => onAdd(card))}
           aria-label={`Добавить ${card.name}`}
         />
 
-        <button
-          type="button"
-          className={`cw-card-fav ${favorite ? 'is-fav' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(card.id);
-          }}
-          aria-label={favorite ? 'Убрать из избранного' : 'В избранное'}
-          title={favorite ? 'В избранном' : 'Добавить в избранное'}
-        >
-          <IconStar size={12} />
-        </button>
+        {!isCoarsePointer && (
+          <button
+            type="button"
+            className={`cw-card-fav ${favorite ? 'is-fav' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(card.id);
+            }}
+            aria-label={favorite ? 'Убрать из избранного' : 'В избранное'}
+            title={favorite ? 'В избранном' : 'Добавить в избранное'}
+          >
+            <IconStar size={12} />
+          </button>
+        )}
+
+        {isCoarsePointer && favorite && (
+          <span className="cw-card-fav cw-card-fav--indicator is-fav" aria-hidden="true">
+            <IconStar size={11} />
+          </span>
+        )}
       </div>
     );
   },
@@ -1598,21 +2080,27 @@ const CatalogCardTile = memo(
     prev.inDeck === next.inDeck &&
     prev.count === next.count &&
     prev.favorite === next.favorite &&
+    prev.isCoarsePointer === next.isCoarsePointer &&
     prev.onAdd === next.onAdd &&
+    prev.onInspect === next.onInspect &&
     prev.onToggleFavorite === next.onToggleFavorite,
 );
 
 interface DeckSlotCardProps {
   card: CardData;
   index: number;
+  isCoarsePointer: boolean;
   onRemove: (index: number) => void;
+  onInspect: (card: CardData) => void;
 }
 
 const DeckSlotCard = memo(
-  function DeckSlotCard({ card, index, onRemove }: DeckSlotCardProps) {
+  function DeckSlotCard({ card, index, isCoarsePointer, onRemove, onInspect }: DeckSlotCardProps) {
+    const inspectSelf = useCallback(() => onInspect(card), [card, onInspect]);
     const {
       elRef,
       origin,
+      scale,
       holdZoomed,
       onMouseEnter,
       onPointerDown,
@@ -1621,10 +2109,10 @@ const DeckSlotCard = memo(
       onPointerCancel,
       onPointerLeave,
       handleTapClick,
-    } = useHoldZoom<HTMLButtonElement>(DECK_ZOOM_SCALE);
+    } = useHoldZoom<HTMLButtonElement>(DECK_ZOOM_SCALE, isCoarsePointer, inspectSelf);
 
     const visualStyle = {
-      '--cw-zoom-scale': DECK_ZOOM_SCALE,
+      '--cw-zoom-scale': scale,
       '--cw-zoom-origin': origin,
     } as CSSProperties;
 
@@ -1639,7 +2127,10 @@ const DeckSlotCard = memo(
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onPointerLeave={onPointerLeave}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onInspect(card);
+        }}
         onClick={(e) => handleTapClick(e, () => onRemove(index))}
         aria-label={`Убрать ${card.name}`}
       >
@@ -1665,5 +2156,7 @@ const DeckSlotCard = memo(
   (prev, next) =>
     prev.card.id === next.card.id &&
     prev.index === next.index &&
-    prev.onRemove === next.onRemove,
+    prev.isCoarsePointer === next.isCoarsePointer &&
+    prev.onRemove === next.onRemove &&
+    prev.onInspect === next.onInspect,
 );

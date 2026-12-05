@@ -335,11 +335,15 @@ function landRequirementMet(view: PlayerView, landType: string, required: number
   return count >= required;
 }
 
-function emptyZone(view: PlayerView, slot: CardSlot): number | null {
+function emptyZone(
+  view: PlayerView,
+  slot: CardSlot,
+  frozenBypassZones?: number[],
+): number | null {
   const me = view.players[view.me]!;
   for (let i = 0; i < me.zones.length; i++) {
     if (me.zones[i]![slot] !== null) continue;
-    if (me.lands[i]?.frozen) continue; // играть можно только после разморозки
+    if (slot === 'creature' && me.lands[i]?.frozen && !frozenBypassZones?.includes(i)) continue;
     return i;
   }
   return null;
@@ -351,8 +355,13 @@ function findPlay(view: PlayerView, deps: BotDeps): Command | null {
 
   for (const card of view.myHand) {
     const meta = cardOf(deps, card.cardId);
-    if (!meta || meta.cost > me.actions) continue;
-    if (!view.anyLand && !landRequirementMet(view, meta.landType, deps.config.landRequirementPerCard)) continue;
+    const cost = card.effectiveCost ?? meta?.cost ?? 0;
+    if (!meta || cost > me.actions) continue;
+    const reqLands =
+      meta.landType === 'rainbow'
+        ? cost
+        : Math.max(deps.config.landRequirementPerCard, cost);
+    if (!view.anyLand && !landRequirementMet(view, meta.landType, reqLands)) continue;
 
     if (meta.type === 'companion') {
       if (view.mode !== 'teams') continue;
@@ -385,7 +394,7 @@ function findPlay(view: PlayerView, deps: BotDeps): Command | null {
     }
 
     const slot: CardSlot = meta.type === 'creature' ? 'creature' : 'building';
-    const zone = emptyZone(view, slot);
+    const zone = emptyZone(view, slot, card.frozenBypassZones);
     if (zone === null) continue;
     const score = (meta.attack ?? 0) + (meta.defense ?? 0) + meta.cost * 10 + (slot === 'creature' ? 5 : 0);
     if (!best || score > best.score) {

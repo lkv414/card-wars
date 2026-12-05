@@ -10,6 +10,7 @@ import type { Ctx } from '../util';
 import type { LandType, MatchState, PlayerId } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
 import { noteDiscard } from './effects';
+import { freezeLand, unfreezeLand } from './primitives';
 
 const land = (draft: MatchState, pid: PlayerId, zone: number) => draft.players[pid]!.lands[zone]!;
 
@@ -154,12 +155,7 @@ export const damageThenFreezeLand: MechanicHandler = (draft, ctx, source, params
   dealToCreature(draft, ctx, pick.instanceId, amount, source.instanceId);
   const inst = instance(draft, pick.instanceId);
   if (inst.location === 'discard' && targetZone !== null) {
-    const controller = inst.controller;
-    const l = land(draft, controller, targetZone);
-    if (!l.frozen) {
-      l.frozen = true;
-      emit(ctx, { type: 'land_changed', player: controller, zone: targetZone, change: 'frozen' });
-    }
+    freezeLand(draft, ctx, inst.controller, targetZone);
   }
 };
 
@@ -371,20 +367,27 @@ export const freezeAndSpreadTokens: MechanicHandler = (draft, ctx, source, _para
   const answer = choices?.[0];
   if (!answer || answer.kind !== 'landscape') throw new DomainError('invalid_choice', 'needs a landscape');
   const l = land(draft, answer.player, answer.zone);
+  let moving = l.iceTokens;
+  if (moving > 0) {
+    l.iceTokens = 0;
+    l.frozen = false;
+    emit(ctx, { type: 'token_changed', player: answer.player, zone: answer.zone, iceTokens: 0 });
+  }
   if (!l.frozen) {
     l.frozen = true;
+    l.iceTokens = Math.max(1, l.iceTokens);
     emit(ctx, { type: 'land_changed', player: answer.player, zone: answer.zone, change: 'frozen' });
+    emit(ctx, { type: 'token_changed', player: answer.player, zone: answer.zone, iceTokens: l.iceTokens });
   }
-  let moving = l.iceTokens;
-  l.iceTokens = 0;
-  emit(ctx, { type: 'token_changed', player: answer.player, zone: answer.zone, iceTokens: 0 });
   for (const z of draft.players[source.player]!.lands.keys()) {
     if (moving === 0) return;
     const tl = land(draft, source.player, z);
     if (tl.iceTokens > 0 || (answer.player === source.player && z === answer.zone)) continue;
     tl.iceTokens += 1;
+    tl.frozen = true;
     moving -= 1;
     emit(ctx, { type: 'token_changed', player: source.player, zone: z, iceTokens: tl.iceTokens });
+    emit(ctx, { type: 'land_changed', player: source.player, zone: z, change: 'frozen' });
   }
 };
 
@@ -616,9 +619,8 @@ export const swapLandsReserves: MechanicHandler = (draft, ctx, source, _params, 
     const l = p.lands[idx]!;
     if (l.type === typeAsk.option) continue;
     l.type = typeAsk.option as LandType;
-    l.frozen = false;
+    unfreezeLand(draft, ctx, source.player, idx);
     l.flipped = false;
-    l.iceTokens = l.iceTokens;
     emit(ctx, { type: 'land_changed', player: source.player, zone: idx, change: 'type_changed' });
   }
 };

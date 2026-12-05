@@ -18,7 +18,7 @@ export const CONFIG = {
   freeDrawsPerTurn: 1,
   extraDrawCost: 1,
   companionMaxInPlay: 1,
-  copyLimit: 4,
+  copyLimit: 3,
   // timers
   turnTimerSeconds: 90,
   hurrySpeedupFactor: 2,

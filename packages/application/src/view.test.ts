@@ -19,7 +19,7 @@ const deps = { config: {
   freeDrawsPerTurn: 1,
   extraDrawCost: 1,
   companionMaxInPlay: 1,
-  copyLimit: 4,
+  copyLimit: 3,
 }, catalog };
 
 function newMatch(): MatchState {
@@ -68,9 +68,11 @@ describe('viewFor', () => {
   });
 
   it('сброс и поле открыты, эффективные статы посчитаны', () => {
-    const s = newMatch();
+    const s = JSON.parse(JSON.stringify(newMatch())) as MatchState;
+    s.players.p1!.lands[0]!.frozen = true;
+    s.players.p1!.lands[0]!.iceTokens = 1;
     const handId = s.players.p1!.hand[0]!;
-    const play = applyCommand(s, { type: 'discard_from_hand', player: 'p1', instanceId: handId }, deps);
+    const play = applyCommand(s, { type: 'discard_from_hand', player: 'p1', instanceId: handId, unfreezeZone: 0 }, deps);
     expect(play.ok).toBe(true);
     if (!play.ok) return;
     const view = viewFor(deps, play.state, 'p2');

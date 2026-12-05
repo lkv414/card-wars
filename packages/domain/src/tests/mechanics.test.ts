@@ -40,6 +40,7 @@ describe('механики v2: каркас', () => {
     s = ok(s, { type: 'play_card', player: P1, instanceId: swampId, zone: 0 }).state;
     expect(computeEff(s, deps, swampId).attack).toBe(2 + 1);
     const fortressId = s.players[P1]!.zones[0]!.building!;
+    s = { ...s, simplifiedDiscard: true };
     s = ok(s, { type: 'discard_from_field', player: P1, instanceId: fortressId }).state;
     expect(computeEff(s, deps, swampId).attack).toBe(2);
   });

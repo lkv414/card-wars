@@ -6,6 +6,7 @@ import type { Ctx } from './util';
 import { computeEff } from './stats';
 import { drainTriggers, enqueueLeavePlay, enqueueTrigger } from './mechanics/dispatch';
 import { bumpCounter } from './mechanics/effects';
+import { mutedInstanceIds } from './mechanics/modifiers';
 import type { CardData, MatchState, PlayerId } from './types';
 
 /** Creatures on the field with damage >= effective defense. */
@@ -30,29 +31,36 @@ export function processDeaths(draft: Draft<MatchState>, ctx: Ctx): void {
   for (let guard = 0; guard < 200; guard++) {
     const dead = findDestroyed(draft, ctx);
     if (dead.length === 0) return;
+    const muted = mutedInstanceIds(draft, ctx);
     for (const id of dead) {
-      const prevZone = instance(draft, id).zone;
+      const pre = instance(draft, id);
+      const prevZone = pre.zone;
+      const prevController = pre.controller;
+      const prevBurns = pre.burnTokens ?? 0;
+      const wasFlipped = pre.flipped;
+      const wasMuted = muted.has(id);
       const inst = killInstance(draft, ctx, id);
       emit(ctx, { type: 'creature_destroyed', instanceId: id, cardId: inst.cardId });
-      bumpCounter(draft, 'creature_died', inst.controller);
-      enqueueLeavePlay(draft, ctx, id, inst.cardId, inst.controller, prevZone);
+      bumpCounter(draft, 'creature_died', prevController);
+      enqueueLeavePlay(draft, ctx, id, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
       // on_death enqueued directly: the source is already in the discard, so
       // the live-source scan cannot see it (docs/MECHANICS-V2.md §2B).
       const card = ctx.catalog.getCard(inst.cardId);
-      const abilityIndex = card?.abilities?.findIndex(
-        (a) => a.kind === 'passive' && a.trigger === 'on_death',
-      ) ?? -1;
+      const abilityIndex = !wasMuted
+        ? (card?.abilities?.findIndex((a) => a.kind === 'passive' && a.trigger === 'on_death') ?? -1)
+        : -1;
       const deathPayload = {
         instanceId: id,
         cardId: inst.cardId,
-        player: inst.controller,
+        player: prevController,
         killerInstanceId: draft.lastHits[id] ?? undefined,
         cost: ctx.catalog.getCard(inst.cardId)?.cost ?? 0,
         zone: prevZone,
+        burnTokens: prevBurns,
       };
       if (card && abilityIndex >= 0) {
         ctx.frame.queue.push({
-          player: inst.controller,
+          player: prevController,
           instanceId: id,
           cardId: inst.cardId,
           abilityIndex,
@@ -149,17 +157,12 @@ export function afterEffects(draft: Draft<MatchState>, ctx: Ctx): void {
     drainTriggers(draft, ctx);
     if (draft.pending || (draft as MatchState).status === 'finished') return;
 
-    const hasNewDead = draft.order.some((pid) => {
-      const p = draft.players[pid]!;
-      if (!p.eliminated && p.lives <= 0) return true;
-      return p.zones.some((z) => {
-        if (!z.creature) return false;
-        const inst = draft.instances[z.creature];
-        if (!inst) return false;
-        const baseDef = ctx.catalog.getCard(inst.cardId)?.defense ?? 0;
-        return inst.damage >= Math.max(0, baseDef + inst.bonusDefense);
+    const hasNewDead =
+      findDestroyed(draft, ctx).length > 0 ||
+      draft.order.some((pid) => {
+        const p = draft.players[pid]!;
+        return !p.eliminated && p.lives <= 0;
       });
-    });
     if (!hasNewDead && ctx.frame.queue.length === 0) return;
   }
 }

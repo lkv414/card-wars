@@ -231,8 +231,7 @@ export const flameCrawlerSpreadBurn: MechanicHandler = (
   payload: TriggerPayload | undefined,
 ): void => {
   if (!payload?.instanceId || payload.player === source.player) return;
-  const leftInst = draft.instances[payload.instanceId];
-  const burns = leftInst?.burnTokens ?? 0;
+  const burns = payload?.burnTokens ?? draft.instances[payload.instanceId]?.burnTokens ?? 0;
   if (burns <= 0) return;
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {

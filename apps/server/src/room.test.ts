@@ -95,6 +95,7 @@ describe('Room Durable Object', () => {
       mode: { kind: 'ffa' },
       hidden: false,
       anyLand: false,
+      simplifiedDiscard: false,
       match: null,
       journal: ['line1'],
       timers: {},

@@ -446,11 +446,6 @@ export function DeckEditor({
           showToast(`Максимум ${CONFIG.copyLimit} копии карты «${card.name}»`);
           return d;
         }
-        if (d.cards.length >= CONFIG.deckSize) {
-          soundEngine.playError();
-          showToast(`В колоде уже ${CONFIG.deckSize} из ${CONFIG.deckSize} карт`);
-          return d;
-        }
         soundEngine.playCardSelect();
         return { ...d, cards: [...d.cards, card.id] };
       });
@@ -558,7 +553,8 @@ export function DeckEditor({
   }, [draft.lands]);
 
   const deckSlots = useMemo(() => {
-    return Array.from({ length: CONFIG.deckSize }, (_, index) => {
+    const slotCount = Math.max(CONFIG.deckSize, draft.cards.length);
+    return Array.from({ length: slotCount }, (_, index) => {
       const cardId = draft.cards[index];
       return cardId ? { index, card: cardById.get(cardId) ?? null, cardId } : { index, card: null, cardId: null };
     });
@@ -584,7 +580,7 @@ export function DeckEditor({
     );
   }, [draft.cards]);
 
-  const isDeckFull = draft.cards.length === CONFIG.deckSize;
+  const isDeckFull = draft.cards.length >= CONFIG.deckSize;
   const landArtsForTab = useMemo(() => getLandArts(activeLandTab), [activeLandTab]);
 
   return (
@@ -950,7 +946,7 @@ export function DeckEditor({
             >
               <span className="cw-deck-toggle-label">Колода</span>
               <span className="cw-deck-toggle-count">
-                {draft.cards.length}/{CONFIG.deckSize}
+                {draft.cards.length}/{CONFIG.deckSize}+
               </span>
             </button>
           </div>
@@ -1013,7 +1009,7 @@ export function DeckEditor({
           <div className="cw-right-actions">
             <div className="cw-right-status-box">
               <span className={`cw-deck-counter ${isDeckFull ? 'is-ok' : ''}`}>
-                {draft.cards.length} / {CONFIG.deckSize}
+                {draft.cards.length} (мин. {CONFIG.deckSize})
               </span>
               <button
                 type="button"
@@ -1168,17 +1164,13 @@ export function DeckEditor({
                     <button
                       type="button"
                       className="cw-grouped-btn cw-grouped-plus cw-btn-3d btn-green btn-sm"
-                      disabled={
-                        draft.cards.length >= CONFIG.deckSize || group.count >= CONFIG.copyLimit
-                      }
+                      disabled={group.count >= CONFIG.copyLimit}
                       onClick={() => addCard(group.card)}
                       aria-label={`Добавить копию ${group.card.name}`}
                       title={
                         group.count >= CONFIG.copyLimit
                           ? `Максимум ${CONFIG.copyLimit} копии`
-                          : draft.cards.length >= CONFIG.deckSize
-                            ? 'Колода полна'
-                            : 'Добавить копию'
+                          : 'Добавить копию'
                       }
                     >
                       +

@@ -27,8 +27,8 @@ export function validateDeck(
     if (!LAND_TYPES.includes(land)) return { ok: false, error: `Неизвестный тип земли: ${land}` };
   }
 
-  if (deck.cards.length !== config.deckSize) {
-    return { ok: false, error: `В колоде ${deck.cards.length} карт, нужно ${config.deckSize}` };
+  if (deck.cards.length < config.deckSize) {
+    return { ok: false, error: `В колоде ${deck.cards.length} карт, нужно не менее ${config.deckSize}` };
   }
   const copies = new Map<string, number>();
   for (const cardId of deck.cards) {

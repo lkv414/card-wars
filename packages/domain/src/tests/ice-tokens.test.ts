@@ -43,17 +43,27 @@ function startedIcy(): MatchState {
   return s;
 }
 
+function freezeZones(s: MatchState, zones: Array<[string, number]>): MatchState {
+  return edit(s, (d) => {
+    for (const [player, zone] of zones) {
+      d.players[player]!.lands[zone]!.frozen = true;
+      d.players[player]!.lands[zone]!.iceTokens = 1;
+    }
+  });
+}
+
 describe('ледяные жетоны: состояние', () => {
-  it('ледяные земли входят в игру с одним жетоном', () => {
+  it('ледяные земли входят в игру без жетонов мороза; заморозка ставит 1 жетон', () => {
     const s = startedIcy();
-    expect(s.players[P1]!.lands.map((l) => l.iceTokens)).toEqual([1, 1, 0, 0]);
+    expect(s.players[P1]!.lands.map((l) => l.iceTokens)).toEqual([0, 0, 0, 0]);
+    expect(s.players[P1]!.lands.map((l) => l.frozen)).toEqual([false, false, false, false]);
     expect(s.players[P2]!.lands.map((l) => l.iceTokens)).toEqual([0, 0, 0, 0]);
   });
 });
 
 describe('ледяные жетоны: операции', () => {
   it('transfer_token (Коктейль): жетон переезжает между своими землями', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0], [P1, 1]]);
     s = forceToHand(s, P1, 'transfer-token'); // фиксгура Коктейля
     const id = handCardId(s, P1, 'transfer-token');
     s = turn(s, { type: 'play_card', player: P1, instanceId: id, zone: 2 });
@@ -63,6 +73,7 @@ describe('ледяные жетоны: операции', () => {
       { kind: 'landscape', player: P1, zone: 2 },
     ] });
     expect(s.players[P1]!.lands.map((l) => l.iceTokens)).toEqual([0, 1, 1, 0]);
+    expect(s.players[P1]!.lands.map((l) => l.frozen)).toEqual([false, true, true, false]);
   });
 
   it('remove_token без жетона отклоняет команду', () => {
@@ -78,50 +89,49 @@ describe('ледяные жетоны: операции', () => {
     if (!res.ok) expect(res.rejected.code).toBe('no_ice_token');
   });
 
-  it('remove_token (Снежок): жетон снимается, урон наносится', () => {
+  it('remove_token (Снежок): жетон снимается, урон наносится, мороз спадает', () => {
     let s = round2(startedIcy());
     s = forceToHand(s, P1, 'snowball');
-    s = placeInZone(s, P1, 0, 'snowball'); // линия с жетоном (ледяная земля)
     const snowId = handCardId(s, P1, 'snowball');
     s = turn(s, { type: 'play_card', player: P1, instanceId: snowId, zone: 0 });
+    s = freezeZones(s, [[P1, 0]]);
     const snowballId = s.players[P1]!.zones[0]!.creature!;
     const victim = s.players[P1]!.zones[0]!.creature!;
     s = turn(s, { type: 'floop', player: P1, instanceId: snowballId });
     expect(s.pending?.ask.kind).toBe('effect_step'); // массив целей спрашивает лениво
     const res = turn(s, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'creature', instanceId: victim }] } });
     expect(res.players[P1]!.lands[0]!.iceTokens).toBe(0);
+    expect(res.players[P1]!.lands[0]!.frozen).toBe(false);
     expect(res.instances[victim]!.damage).toBe(3);
   });
 });
 
 describe('ледяные жетоны: условия и величины', () => {
   it('while_lane_ice_token: аура гонщика включается на линии из двух жетонов', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0]]);
     s = forceToHand(s, P1, 'racer'); // фиксгура гонщика: +4 ATK, обе земли линии с жетонами
     s = placeInZone(s, P1, 0, 'racer');
     const racerId = s.players[P1]!.zones[0]!.creature!;
-    // Линия 0: своя земля ледяная (1 жетон); зеркальная земля противника (зона 3) — нет.
+    // Линия 0: своя земля с жетоном; зеркальная земля противника (зона 3) — нет.
     expect(computeEff(s, deps, racerId).attack).toBe(1);
     // Кладём жетон и на зеркальную землю противника.
-    s = edit(s, (d) => {
-      d.players[P2]!.lands[3]!.iceTokens = 1;
-    });
+    s = freezeZones(s, [[P2, 3]]);
     expect(computeEff(s, deps, racerId).attack).toBe(1 + 4);
   });
 
   it('per_lands.token: диверсант считает жетоны своих земель', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0], [P1, 1]]);
     s = forceToHand(s, P1, 'sapper'); // фиксгура диверсанта: +1 ATK за землю с жетоном
     s = placeInZone(s, P1, 0, 'sapper');
     const sapperId = s.players[P1]!.zones[0]!.creature!;
-    expect(computeEff(s, deps, sapperId).attack).toBe(1 + 2); // две ледяные земли
+    expect(computeEff(s, deps, sapperId).attack).toBe(1 + 2); // две земли с жетонами
   });
 
   it('zoneToken-фильтр: аура пингвина бьёт только существ на жетонных землях', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0]]);
     s = forceToHand(s, P1, 'penguin'); // фиксгура пингвина: −1 ATK существам на жетонных землях
-    s = placeInZone(s, P1, 0, 'penguin'); // на ледяной земле
-    s = placeInZone(s, P1, 2, 'vanilla-swamp'); // на болоте
+    s = placeInZone(s, P1, 0, 'penguin'); // на земле с жетоном
+    s = placeInZone(s, P1, 2, 'vanilla-swamp'); // на болоте без жетона
     const onIce = s.players[P1]!.zones[0]!.creature!;
     const onSwamp = s.players[P1]!.zones[2]!.creature!;
     expect(computeEff(s, deps, onIce).attack).toBe(1 - 1);
@@ -131,7 +141,7 @@ describe('ледяные жетоны: условия и величины', () =
 
 describe('ледяные жетоны: хвост (A7.1)', () => {
   it('play-gate: существо входит в игру только на жетонную землю', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0]]);
     s = forceToHand(s, P1, 'gate-creature');
     const id = handCardId(s, P1, 'gate-creature');
     const denied = applyCommand(s, { type: 'play_card', player: P1, instanceId: id, zone: 2 }, deps);
@@ -142,14 +152,10 @@ describe('ледяные жетоны: хвост (A7.1)', () => {
   });
 
   it('suppress attacks: существо на жетонной земле линии камеры не атакует', () => {
-    let s = round2(startedIcy());
-    // Линия 0 P1 (ледяная земля) ↔ зеркальная зона 3 P2: ставим камеру и жертву на жетонную землю противника.
+    let s = freezeZones(round2(startedIcy()), [[P1, 0], [P2, 3]]);
+    // Линия 0 P1 (жетон) ↔ зеркальная зона 3 P2 (жетон): ставим камеру и жертву на жетонную землю противника.
     s = placeInZone(s, P2, 3, 'vanilla-swamp');
     const victimId = s.players[P2]!.zones[3]!.creature!;
-    // Даём земле противника жетон.
-    s = edit(s, (d) => {
-      d.players[P2]!.lands[3]!.iceTokens = 1;
-    });
     s = forceToHand(s, P1, 'freezer-building');
     s = turn(s, { type: 'play_card', player: P1, instanceId: handCardId(s, P1, 'freezer-building'), zone: 0 });
     // Своё существо P1 на обычной земле (зона 2) — атакует нормально.
@@ -165,8 +171,8 @@ describe('ледяные жетоны: хвост (A7.1)', () => {
   });
 
   it('each_creature_of_choice_player: Вафля бьёт всех существ выбранного игрока', () => {
-    let s = round2(startedIcy());
-    s = placeInZone(s, P1, 0, 'waffle'); // ледяная земля → условие линии выполнено
+    let s = freezeZones(round2(startedIcy()), [[P1, 0]]);
+    s = placeInZone(s, P1, 0, 'waffle'); // земля с жетоном → условие линии выполнено
     s = placeInZone(s, P2, 0, 'vanilla-swamp');
     s = placeInZone(s, P2, 2, 'vanilla-swamp');
     const waffleId = s.players[P1]!.zones[0]!.creature!;
@@ -182,10 +188,7 @@ describe('ледяные жетоны: хвост (A7.1)', () => {
   });
 
   it('per_lands choice: Ледяная леди заставляет сбросить по числу жетонных земель цели', () => {
-    let s = round2(startedIcy());
-    s = edit(s, (d) => {
-      d.players[P2]!.lands[1]!.iceTokens = 1; // у P2 одна жетонная земля
-    });
+    let s = freezeZones(round2(startedIcy()), [[P1, 0], [P2, 1]]);
     s = forceToHand(s, P1, 'icelady');
     const before = s.players[P2]!.hand.length;
     const res = turn(s, { type: 'play_card', player: P1, instanceId: handCardId(s, P1, 'icelady'), targets: [{ kind: 'player', playerId: P2 }] });
@@ -193,10 +196,10 @@ describe('ледяные жетоны: хвост (A7.1)', () => {
   });
 
   it('token_bonus_damage: 1 урона, а на жетонной земле — 3', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0]]);
     s = placeInZone(s, P1, 2, 'vanilla-swamp'); // без жетона
     const plain = s.players[P1]!.zones[2]!.creature!;
-    s = placeInZone(s, P1, 0, 'vanilla-swamp'); // ледяная земля с жетоном
+    s = placeInZone(s, P1, 0, 'vanilla-swamp'); // земля с жетоном
     const icy = s.players[P1]!.zones[0]!.creature!;
     s = forceToHand(s, P1, 'frozen-heart');
     const heartId = handCardId(s, P1, 'frozen-heart');
@@ -209,7 +212,7 @@ describe('ледяные жетоны: хвост (A7.1)', () => {
   });
 
   it('while_no_tokens_in_play: полоса препятствий флюпается только без жетонов', () => {
-    let s = round2(startedIcy());
+    let s = freezeZones(round2(startedIcy()), [[P1, 0]]);
     s = forceToHand(s, P1, 'obstacle');
     const id = handCardId(s, P1, 'obstacle');
     s = turn(s, { type: 'play_card', player: P1, instanceId: id, zone: 2 });
@@ -217,12 +220,18 @@ describe('ледяные жетоны: хвост (A7.1)', () => {
     const denied = applyCommand(s, { type: 'floop', player: P1, instanceId: buildingId }, deps);
     expect(denied.ok).toBe(false);
     if (!denied.ok) expect(denied.rejected.code).toBe('condition_not_met');
-    // Убираем все жетоны — флюп проходит и замораживает обе земли линии.
+    // Убираем все жетоны — флюп проходит и замораживает обе земли линии (устанавливая frozen и iceTokens = 1).
     s = edit(s, (d) => {
-      for (const pid of d.order) for (const land of d.players[pid]!.lands) land.iceTokens = 0;
+      for (const pid of d.order) {
+        for (const land of d.players[pid]!.lands) {
+          land.iceTokens = 0;
+          land.frozen = false;
+        }
+      }
     });
     s = turn(s, { type: 'floop', player: P1, instanceId: buildingId });
     expect(s.players[P1]!.lands[2]!.frozen).toBe(true);
+    expect(s.players[P1]!.lands[2]!.iceTokens).toBe(1);
   });
 });
 

@@ -5,15 +5,15 @@ import { clearZoneSlot, emit, instance, player } from './util';
 import type { CardInstance, MatchState, PlayerId } from './types';
 import { teamOf } from './zones';
 import { rngNext } from './rng';
-import { damageCapFor, damageImmunity, damageRedirectTarget, spellDamageBonusFor } from './mechanics/modifiers';
+import { damageCapFor, damageImmunity, damageRedirectTarget, mutedInstanceIds, spellDamageBonusFor } from './mechanics/modifiers';
 
 /** Lives live on the team in 2v2; both allies mirror the shared value (docs/RULES.md). */
-function currentLives(draft: Draft<MatchState>, playerId: PlayerId): number {
+export function currentLives(draft: Draft<MatchState>, playerId: PlayerId): number {
   const team = teamOf(draft, playerId);
   return team ? team.lives : player(draft, playerId).lives;
 }
 
-function setLives(draft: Draft<MatchState>, playerId: PlayerId, lives: number): void {
+export function setLives(draft: Draft<MatchState>, playerId: PlayerId, lives: number): void {
   const team = teamOf(draft, playerId);
   if (team) {
     team.lives = lives;
@@ -21,6 +21,22 @@ function setLives(draft: Draft<MatchState>, playerId: PlayerId, lives: number): 
   } else {
     player(draft, playerId).lives = lives;
   }
+}
+
+/** Reset board-only combat stats, tokens, flip and borrowed controller when a card leaves play. */
+export function resetInstanceState(inst: CardInstance): void {
+  inst.damage = 0;
+  inst.shield = 0;
+  inst.bonusAttack = 0;
+  inst.bonusDefense = 0;
+  inst.burnTokens = 0;
+  inst.flipped = false;
+  inst.noReady = false;
+  inst.cannotReplace = false;
+  delete inst.frozenUntilTurn;
+  delete inst.movedThisTurn;
+  delete inst.enteredThisTurn;
+  inst.controller = inst.owner ?? inst.controller;
 }
 
 /** Heal a player/team up to their max; returns the amount actually restored. */
@@ -67,9 +83,12 @@ export function dealToCreature(
   const inst = instance(draft, targetId);
   const immune = damageImmunity(draft, ctx, targetId, fromAttack);
   let effective = Math.max(0, amount - immune);
-  // Continuous passive damage modifiers
+  // Continuous passive damage modifiers (respecting suppress-all / muted instances)
+  const muted = mutedInstanceIds(draft, ctx);
   const targetCard = ctx.catalog.getCard(inst.cardId);
-  const targetMechs = new Set((targetCard?.abilities ?? []).map((a) => a.mechanic).filter(Boolean));
+  const targetMechs = muted.has(targetId)
+    ? new Set<string>()
+    : new Set((targetCard?.abilities ?? []).map((a) => a.mechanic).filter(Boolean));
   if (targetMechs.has('tectonic_tardigrade_immunity') && fromAttack) {
     const nonLava = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'lava').length;
     if (nonLava >= 2) effective = 0;
@@ -88,7 +107,7 @@ export function dealToCreature(
     if (pl.hand.length <= 1) {
       const hasColossus = pl.zones.some((z) => {
         const cid = z.creature;
-        return cid && ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'erupting_colossus_double_damage');
+        return cid && !muted.has(cid) && ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'erupting_colossus_double_damage');
       });
       if (hasColossus) effective *= 2;
     }
@@ -130,8 +149,9 @@ export function dealToPlayer(
   if (amount <= 0) return;
   const targetP = player(draft, targetId);
   // Батутный домик: intercept player damage onto own building.
+  const muted = mutedInstanceIds(draft, ctx);
   for (const z of targetP.zones) {
-    if (z.building) {
+    if (z.building && !muted.has(z.building)) {
       const bCard = ctx.catalog.getCard(draft.instances[z.building]!.cardId);
       if (bCard?.abilities?.some((a) => a.mechanic === 'bounce_house_intercept_player_damage')) {
         dealToCreature(draft, ctx, z.building, amount, sourceInstanceId);
@@ -189,13 +209,17 @@ export function killInstance(draft: Draft<MatchState>, _ctx: Ctx, targetId: stri
   inst.location = 'discard';
   inst.zone = null;
   inst.slot = null;
-  draft.players[inst.owner ?? inst.controller]!.discard.push(targetId);
+  const ownerId = inst.owner ?? inst.controller;
+  resetInstanceState(inst);
+  draft.players[ownerId]!.discard.push(targetId);
   // Attached cards follow their host into the discard pile (docs §H2 attach_card).
   for (const attachedId of inst.attached ?? []) {
     const attached = draft.instances[attachedId];
     if (attached) {
       attached.location = 'discard';
-      draft.players[attached.owner ?? attached.controller]!.discard.push(attachedId);
+      const attOwner = attached.owner ?? attached.controller;
+      resetInstanceState(attached);
+      draft.players[attOwner]!.discard.push(attachedId);
     }
   }
   delete inst.attached;

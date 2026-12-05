@@ -52,7 +52,10 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
         const ownOtherFieldCount = isMe
           ? p.zones.filter((z, zIdx) => zIdx !== i && (z.creature !== null || z.building !== null)).length
           : 0;
-        const canUnfreezeZone = isMe && myMain && (view.myHand.length > 0 || ownOtherFieldCount > 0);
+        const canUnfreezeZone =
+          isMe &&
+          myMain &&
+          (view.myHand.length > 0 || (Boolean(view.simplifiedDiscard) && ownOtherFieldCount > 0));
         const isSelectedUnfreeze = isMe && unfreezeMode?.zone === i;
         return (
           <group key={i} position={[lt.x, 0, lt.z]} rotation={[0, lt.rotation, 0]}>
@@ -82,7 +85,12 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
                   }
                   onBlockedClick={
                     isMe && myMain && !canUnfreezeZone
-                      ? () => showHint('Нет карт в руке или на других зонах для снятия мороза')
+                      ? () =>
+                          showHint(
+                            view.simplifiedDiscard
+                              ? 'Нет карт в руке или на других зонах для снятия мороза'
+                              : 'Нет карт в руке для снятия мороза',
+                          )
                       : undefined
                   }
                 />

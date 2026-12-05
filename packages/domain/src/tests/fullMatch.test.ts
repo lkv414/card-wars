@@ -26,12 +26,16 @@ const AGGRESSIVE_P2 = [
   'vanilla-sand',
   'plain-fortress',
   'spell-plain',
+  'atk-mod-creature',
+  'aura-fortress',
+  'turn-buffer',
+  'spell-draw',
 ];
 
 function newGame(seed = 2026): MatchState {
   const { state } = createMatch(
     deps,
-    makeSetup({ seed, p2Deck: buildDeck(AGGRESSIVE_P2) }),
+    makeSetup({ seed, p2Deck: buildDeck(AGGRESSIVE_P2), p2Lands: ['swamp', 'swamp', 'corn', 'good'] }),
   );
   let s = mustOk(applyCommand(state, { type: 'keep_hand', player: P1 }, deps));
   s = mustOk(applyCommand(s, { type: 'keep_hand', player: P2 }, deps));

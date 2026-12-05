@@ -14,6 +14,8 @@ import { handleKeepHand, handleMulligan } from './mulligan';
 import { handlePlayCard } from './play';
 import { endTurn } from './turn';
 import { enqueueLeavePlay, resolvePending, skipPending } from '../mechanics/dispatch';
+import { resetInstanceState } from '../damage';
+import { unfreezeLand } from '../mechanics/primitives';
 import { emit, instance, moveId, player } from '../util';
 import type { Draft } from 'immer';
 import type { Ctx } from '../util';
@@ -54,6 +56,7 @@ function requireRunning(draft: Draft<MatchState>): void {
 
 function requireActiveMain(draft: Draft<MatchState>, playerId: PlayerId): void {
   requireRunning(draft);
+  if (draft.players[playerId]?.eliminated) throw new DomainError('not_your_turn', 'player is eliminated');
   if (!isActive(draft, playerId)) throw new DomainError('not_your_turn', `not ${playerId}'s turn`);
   if (draft.players[playerId]!.battleReady) {
     throw new DomainError('wrong_phase', 'player is ready for battle');
@@ -213,15 +216,18 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       if (inst.location !== 'hand' || inst.controller !== command.player) {
         throw new DomainError('card_not_in_hand', 'card is not in your hand');
       }
+      if (!draft.simplifiedDiscard && command.unfreezeZone === undefined) {
+        throw new DomainError('discard_not_allowed', 'discard from hand requires unfreezeZone under official rules');
+      }
       if (command.unfreezeZone !== undefined) {
         if (command.unfreezeZone < 0 || command.unfreezeZone >= p.lands.length) {
           throw new DomainError('zone_out_of_range', 'zone out of range');
         }
-        if (!p.lands[command.unfreezeZone]!.frozen) {
+        const targetLand = p.lands[command.unfreezeZone]!;
+        if (!targetLand.frozen && (targetLand.iceTokens ?? 0) <= 0) {
           throw new DomainError('zone_not_frozen', 'zone is not frozen');
         }
-        p.lands[command.unfreezeZone]!.frozen = false;
-        emit(ctx, { type: 'land_changed', player: command.player, zone: command.unfreezeZone, change: 'unfrozen' });
+        unfreezeLand(draft, ctx, command.player, command.unfreezeZone);
       }
       inst.location = 'discard';
       moveId(p.hand, p.discard, command.instanceId);
@@ -233,6 +239,9 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
     }
     case 'discard_from_field': {
       requireActiveMain(draft, command.player);
+      if (!draft.simplifiedDiscard) {
+        throw new DomainError('discard_not_allowed', 'discard from field requires simplified discard mode');
+      }
       const p = player(draft, command.player);
       const inst = instance(draft, command.instanceId);
       if (inst.controller !== command.player || (inst.location !== 'field' && inst.location !== 'companion')) {
@@ -242,7 +251,8 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
         if (command.unfreezeZone < 0 || command.unfreezeZone >= p.lands.length) {
           throw new DomainError('zone_out_of_range', 'zone out of range');
         }
-        if (!p.lands[command.unfreezeZone]!.frozen) {
+        const targetLand = p.lands[command.unfreezeZone]!;
+        if (!targetLand.frozen && (targetLand.iceTokens ?? 0) <= 0) {
           throw new DomainError('zone_not_frozen', 'zone is not frozen');
         }
         if (inst.location !== 'field' || inst.zone === null || inst.zone === command.unfreezeZone) {
@@ -251,10 +261,11 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
             'unfreeze requires an own creature or building from another zone',
           );
         }
-        p.lands[command.unfreezeZone]!.frozen = false;
-        emit(ctx, { type: 'land_changed', player: command.player, zone: command.unfreezeZone, change: 'unfrozen' });
+        unfreezeLand(draft, ctx, command.player, command.unfreezeZone);
       }
       const prevZone = inst.zone;
+      const prevBurns = inst.burnTokens ?? 0;
+      const wasFlipped = inst.flipped;
       const from = inst.location === 'companion' ? 'companion' : 'field';
       if (inst.zone !== null && inst.slot) {
         clearZoneSlot(p.zones[inst.zone]!, inst.slot, command.instanceId);
@@ -263,9 +274,12 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       inst.location = 'discard';
       inst.zone = null;
       inst.slot = null;
-      p.discard.push(command.instanceId);
+      const ownerId = inst.owner ?? command.player;
+      resetInstanceState(inst);
+      draft.players[ownerId]!.discard.push(command.instanceId);
       emit(ctx, { type: 'card_discarded', player: command.player, instanceId: command.instanceId, cardId: inst.cardId, from });
-      enqueueLeavePlay(draft, ctx, command.instanceId, inst.cardId, command.player, prevZone);
+      noteDiscard(draft, ctx, ownerId, { instanceId: command.instanceId, cardId: inst.cardId, from });
+      enqueueLeavePlay(draft, ctx, command.instanceId, inst.cardId, command.player, prevZone, false, prevBurns, wasFlipped);
       afterEffects(draft, ctx);
       return;
     }

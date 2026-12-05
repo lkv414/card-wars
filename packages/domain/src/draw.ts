@@ -46,6 +46,7 @@ export function discardTopDeck(
     inst.location = 'discard';
     p.discard.push(id);
     emit(ctx, { type: 'card_discarded', player: playerId, instanceId: id, cardId: inst.cardId, from: 'deck' });
+    noteDiscard(draft, ctx, playerId, { instanceId: id, cardId: inst.cardId, from: 'deck' });
   }
 }
 

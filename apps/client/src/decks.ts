@@ -125,8 +125,8 @@ export function validateSavedDeck(deck: SavedDeck): string[] {
   } else if (!deck.lands.every(isPlayableLandType)) {
     errors.push('Радужные земли нельзя добавлять в колоду');
   }
-  if (deck.cards.length !== CONFIG.deckSize) {
-    errors.push(`В колоде ${deck.cards.length} из ${CONFIG.deckSize} карт`);
+  if (deck.cards.length < CONFIG.deckSize) {
+    errors.push(`В колоде ${deck.cards.length} из минимум ${CONFIG.deckSize} карт`);
   }
   const copies = new Map<string, number>();
   for (const cardId of deck.cards) {

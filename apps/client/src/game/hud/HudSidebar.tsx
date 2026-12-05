@@ -16,6 +16,7 @@ import { startForActive } from '../targeting';
 import { heroImageOf, heroNameOf } from './names';
 import { soundEngine } from '../../sound/SoundEngine';
 import { CwDialog } from '../../components/CwDialog';
+import { RulesDialog } from '../../components/RulesDialog';
 import {
   IconBolt,
   IconCards,
@@ -1058,22 +1059,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
 }
 
 function HelpDialog({ onClose }: { onClose: () => void }) {
-  return (
-    <CwDialog
-      open
-      onClose={onClose}
-      title="Управление и правила"
-      titleId="help-title"
-    >
-      <div className="cw-paper-box" style={{ padding: 12, fontSize: 13, lineHeight: 1.5 }}>
-        <p><b>Розыгрыш карты:</b> перетащите карту из руки на подходящую землю (или кликните карту и затем землю).</p>
-        <p><b>Флюп (приём):</b> зажмите существо или строение на столе ~0.65 сек.</p>
-        <p><b>Просмотр карты / героя:</b> короткий клик или правая кнопка мыши (на телефоне — удержание).</p>
-        <p><b>Сброс карты:</b> перетащите карту на стопку сброса (или в правый нижний угол на телефоне).</p>
-        <p><b>Камера:</b> свайп, WASD или клик по игроку в списке. <b>H</b> — скрыть/показать руку.</p>
-      </div>
-    </CwDialog>
-  );
+  return <RulesDialog open onClose={onClose} initialTab="controls" />;
 }
 
 function SurrenderDialog({

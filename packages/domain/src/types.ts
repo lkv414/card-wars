@@ -48,7 +48,7 @@ export type MatchMode = 'ffa' | 'teams';
 /** 2v2 seating variant: allies sit opposite or next to each other. */
 export type TeamVariant = 'neighbors' | 'wall';
 
-export type Location = 'deck' | 'hand' | 'field' | 'discard' | 'companion' | 'removed';
+export type Location = 'deck' | 'hand' | 'field' | 'discard' | 'companion' | 'cast' | 'removed';
 
 export type FinishReason = 'elimination' | 'surrender' | 'disconnect';
 
@@ -56,7 +56,7 @@ export interface LandState {
   type: LandType;
   frozen: boolean;
   flipped: boolean;
-  /** Ice tokens (docs/RULES.md «Земли»): icy lands enter play with one. */
+  /** Ice tokens (docs/RULES.md «Земли»): synchronized with `frozen` (1 frost token = frozen land). */
   iceTokens: number;
   /** Original type before a temporary `set_land_type` (docs §H2). */
   originalType?: LandType;
@@ -183,8 +183,10 @@ export interface MatchState {
   phase: Phase;
   mode: MatchMode;
   teamVariant: TeamVariant | null;
-  /** Optional lobby rule: ignore land-type requirement when playing cards (docs/RULES.md). */
+  /** Optional lobby rule: ignore land-type/count requirement when playing cards (docs/RULES.md). */
   anyLand?: boolean;
+  /** Optional lobby rule: allow free discard from field/hand and unfreezing from field (docs/RULES.md). */
+  simplifiedDiscard?: boolean;
   teams: Record<string, TeamState> | null;
   players: Record<PlayerId, PlayerState>;
   /** Seating order; also the turn order. */

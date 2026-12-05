@@ -10,7 +10,7 @@ import type { Ctx } from '../util';
 import { emit, instance, player } from '../util';
 import type { MatchState } from '../types';
 import { lastAliveInOrder } from './turn';
-import { enqueueTrigger } from '../mechanics/dispatch';
+import { drainTriggers, enqueueTrigger } from '../mechanics/dispatch';
 import { attackMods, hasNoRetaliation } from '../mechanics/modifiers';
 
 export { mirrorZoneIndex } from '../zones';
@@ -29,6 +29,8 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
     emit(ctx, { type: 'phase_changed', player: pid, phase: 'combat' });
     enqueueTrigger(draft, ctx, 'start_of_battle_phase', { player: pid });
   }
+  afterEffects(draft, ctx);
+  if (draft.status === 'finished') return;
 
   const firstActive = draft.activePlayers[0]!;
   const canAttack =
@@ -40,10 +42,11 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
 
   if (canAttack) {
     for (const attackerId of draft.activePlayers) {
-      if (draft.status === 'finished') break;
+      if ((draft as MatchState).status === 'finished') break;
       const attacker = player(draft, attackerId);
 
       for (let z = 0; z < attacker.zones.length; z++) {
+        if ((draft as MatchState).status === 'finished') break;
         const attackerInstanceId = attacker.zones[z]!.creature;
         if (!attackerInstanceId) continue;
         const attackerInstance = instance(draft, attackerInstanceId);
@@ -55,21 +58,34 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
         if (!target) continue;
         const defender = player(draft, target.player);
         const defenderInstanceId = defender.zones[target.zone]?.creature ?? null;
-        const strikeInstanceId0 = attackerInstanceId; void strikeInstanceId0;
-        const attackPower = computeEff(draft, ctx, attackerInstanceId).attack;
+
+        // Attacker replacement (Пирог Дудец, cake_card_33): resolve substitute before computing strike power.
+        let strikeId = attackerInstanceId;
+        if (defenderInstanceId) {
+          const armIdx = draft.armedReplacements.findIndex((r) => r.attackerId === attackerInstanceId && r.expiresTurn >= draft.turn);
+          if (armIdx >= 0) {
+            const subId = draft.armedReplacements[armIdx]!.substituteId;
+            if (draft.instances[subId]?.location === 'field') strikeId = subId;
+            draft.armedReplacements.splice(armIdx, 1);
+          }
+        }
+        const strikeInstance = instance(draft, strikeId);
+        const attackPower = computeEff(draft, ctx, strikeId).attack;
 
         // Attacker combat modifiers (A3, docs/MECHANICS-V2.md §2A):
         // multiplier / ATK bonus by zone land, direct face hit.
-        const attackerLand = attackerInstance.zone !== null
-          ? player(draft, attackerId).lands[attackerInstance.zone]!.type
+        const attackerLandObj = strikeInstance.zone !== null
+          ? player(draft, strikeInstance.controller).lands[strikeInstance.zone]
           : null;
+        const attackerLand = attackerLandObj && !attackerLandObj.flipped ? attackerLandObj.type : null;
         let attackPowerMod = attackPower;
         let faceDamage = false;
-        for (const mod of attackMods(draft, ctx, attackerInstanceId)) {
+        for (const mod of attackMods(draft, ctx, strikeId)) {
           if (mod.vs === 'ownZone' && mod.landType && attackerLand !== mod.landType) continue;
           if (mod.vs === 'defenderZone' && mod.landType) {
             if (!defenderInstanceId) continue;
-            if (defender.lands[target.zone]!.type !== mod.landType) continue;
+            const defLand = defender.lands[target.zone]!;
+            if (defLand.flipped || defLand.type !== mod.landType) continue;
           }
           if (mod.defenderType !== undefined) {
             if (!defenderInstanceId) continue;
@@ -118,13 +134,6 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
           continue;
         }
         if (defenderInstanceId && !faceDamage) {
-          // Attacker replacement (cake_card_33, docs §H16): strike and retaliation use the substitute.
-          const armIdx = draft.armedReplacements.findIndex((r) => r.attackerId === attackerInstanceId && r.expiresTurn >= draft.turn);
-          let strikeId = attackerInstanceId;
-          if (armIdx >= 0) {
-            strikeId = draft.armedReplacements[armIdx]!.substituteId;
-            draft.armedReplacements.splice(armIdx, 1);
-          }
           // Simultaneous exchange: both powers are computed before any damage lands.
           bumpCounter(draft, 'creature_attack', attackerId);
           // Dodge (docs §H14): d6 >= min cancels the entire combat exchange.
@@ -136,27 +145,33 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
           }
           let retaliation = computeEff(draft, ctx, defenderInstanceId).attack;
           // Defender combat context (A8): "+N ATK while defending against creatures
-          // on X land" — reads the attacker's zone land.
-          const strikeZone = instance(draft, strikeId).zone;
-          const attackerZoneLandType = strikeZone !== null
-            ? player(draft, instance(draft, strikeId).controller).lands[strikeZone]!.type
+          // on X land" — reads the attacker's zone land (ignoring flipped lands).
+          const strikeZone = strikeInstance.zone;
+          const strikeLandObj = strikeZone !== null
+            ? player(draft, strikeInstance.controller).lands[strikeZone]
             : null;
+          const attackerZoneLandType = strikeLandObj && !strikeLandObj.flipped ? strikeLandObj.type : null;
           for (const mod of defenseMods(draft, ctx, defenderInstanceId, attackerZoneLandType)) {
             retaliation += mod.atkBonus;
           }
           if (hasNoRetaliation(draft, ctx, strikeId)) retaliation = 0;
           enqueueTrigger(draft, ctx, 'on_creature_attacks', {
-            instanceId: attackerInstanceId,
-            player: attackerInstance.controller,
+            instanceId: strikeId,
+            player: strikeInstance.controller,
             targetInstanceId: defenderInstanceId,
             zone: z,
             amount: attackPowerMod,
           });
+          if (!draft.pending) drainTriggers(draft, ctx);
+          if (draft.instances[strikeId]?.location !== 'field' || draft.instances[defenderInstanceId]?.location !== 'field') {
+            if (!draft.pending) afterEffects(draft, ctx);
+            continue;
+          }
           dealToCreature(draft, ctx, defenderInstanceId, attackPowerMod, strikeId, false, true);
           dealToCreature(draft, ctx, strikeId, retaliation, defenderInstanceId, false, true);
           enqueueTrigger(draft, ctx, 'on_damage_dealt', {
-            instanceId: attackerInstanceId,
-            player: attackerInstance.controller,
+            instanceId: strikeId,
+            player: strikeInstance.controller,
             targetInstanceId: defenderInstanceId,
             amount: attackPowerMod,
           });
@@ -184,7 +199,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
           enqueueTrigger(draft, ctx, 'on_damage_dealt', {
             instanceId: defenderInstanceId,
             player: instance(draft, defenderInstanceId).controller,
-            targetInstanceId: attackerInstanceId,
+            targetInstanceId: strikeId,
             amount: retaliation,
           });
         } else {
@@ -194,6 +209,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
             zone: z,
             amount: attackPowerMod,
           });
+          if (!draft.pending) drainTriggers(draft, ctx);
           dealToPlayer(draft, ctx, target.player, attackPowerMod, attackerInstanceId);
           enqueueTrigger(draft, ctx, 'on_damage_dealt', {
             instanceId: attackerInstanceId,
@@ -202,6 +218,8 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
             amount: attackPowerMod,
           });
         }
+        // State-based deaths / triggers resolve after each zone's combat (PDF).
+        if (!draft.pending) afterEffects(draft, ctx);
       }
     }
   }

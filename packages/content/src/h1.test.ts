@@ -15,7 +15,7 @@ const config: GameConfig = {
   startingLives: 25, teamStartingLives: 40, teamSize: 2, minPlayers: 2, maxPlayers: 4,
   deckSize: 40, startingHandSize: 5, mulliganCount: 1, actionsPerTurn: 2,
   landsPerPlayer: 4, landRequirementPerCard: 1, freeDrawsPerTurn: 1, extraDrawCost: 1,
-  companionMaxInPlay: 1, copyLimit: 4,
+  companionMaxInPlay: 1, copyLimit: 3,
 };
 const deps = {
   config,
@@ -286,6 +286,10 @@ describe('golden: H1 primitives', () => {
 
   it('Кольцо пушистости: +X ATK по урону на выбранном существе', () => {
     let s = placeOwnCreatures(newMatch(), 'bmo_card_12', [3]);
+    s = edit(s, (d) => {
+      d.players.p1!.lands[0]!.type = 'good';
+      d.players.p1!.lands[1]!.type = 'good';
+    });
     s = forceToHand(s, 'p1', 'bubblegum_card_14');
     const target = s.players.p1!.zones[0]!.creature!;
     const res = applyCommand(s, {
@@ -773,6 +777,7 @@ describe('golden: H11 buildings, distribute, shielded targets (батч III)', (
 
   it('Ведьмак: враг сбрасывает карту — 1 урон ему', () => {
     let s = placeOwnH(newMatch(), 'marceline_card_15', 0);
+    s = edit(s, (d) => { d.simplifiedDiscard = true; });
     const gb = applyCommand(s, { type: 'go_battle', player: 'p1' }, deps); // ход p2
     if (!gb.ok) throw new Error(gb.rejected.message);
     s = gb.state;
@@ -789,6 +794,7 @@ describe('golden: H11 buildings, distribute, shielded targets (батч III)', (
   it('Загробный дом: сброс врага даёт +1 ATK до конца следующего хода', () => {
     let s = placeOwnH(newMatch(), 'bmo_card_12', 0);
     s = placeOwnHBuilding(s, 'marceline_card_1', 0);
+    s = edit(s, (d) => { d.simplifiedDiscard = true; });
     const creatureId = s.players.p1!.zones[0]!.creature!;
     const base = computeEff(s, deps, creatureId).attack;
     const gb = applyCommand(s, { type: 'go_battle', player: 'p1' }, deps); // ход p2

@@ -1,6 +1,6 @@
 import type { CardData, CardType, LandType } from '@card-wars/domain';
 
-/** Deterministic MVP preset builder: 10 distinct cards × 4 copies around a land theme. */
+/** Deterministic MVP preset builder: 40-card deck with up to 3 copies per card (copyLimit). */
 export function buildPreset(
   cards: CardData[],
   id: string,
@@ -41,14 +41,19 @@ export function buildPreset(
       added++;
     }
   };
-  addType('creature', 6);
+  addType('creature', 9);
   addType('building', 2);
-  addType('spell', 2);
+  addType('spell', 3);
   for (const card of pool) {
-    if (chosen.length >= 10) break;
+    if (chosen.length >= 14) break;
     if (!chosen.includes(card.id)) chosen.push(card.id);
   }
   const deck: string[] = [];
-  for (let copy = 0; copy < 4; copy++) deck.push(...chosen.slice(0, 10));
+  for (let copy = 0; copy < 3; copy++) {
+    for (const cardId of chosen) {
+      if (deck.length >= 40) break;
+      deck.push(cardId);
+    }
+  }
   return { id, heroId, lands: [theme, theme, theme, theme], deck };
 }

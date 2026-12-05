@@ -23,7 +23,7 @@ const config: GameConfig = {
   freeDrawsPerTurn: 1,
   extraDrawCost: 1,
   companionMaxInPlay: 1,
-  copyLimit: 4,
+  copyLimit: 3,
 };
 
 const deps = {
@@ -56,8 +56,8 @@ describe('sprint 3 mechanics completeness', () => {
 
   it('the_lich_sacrifice_action destroys own creature and grants 1 action', () => {
     const preset = deckPresets[0]!;
-    const creatureIds = cards.filter((c) => c.type === 'creature' && c.cost <= 1 && c.landType === 'corn').slice(0, 10).map((c) => c.id);
-    const deck = creatureIds.flatMap((id) => [id, id, id, id]);
+    const creatureIds = cards.filter((c) => c.type === 'creature' && c.cost <= 1 && c.landType === 'corn').slice(0, 14).map((c) => c.id);
+    const deck = creatureIds.flatMap((id) => [id, id, id]).slice(0, 40);
     let s = createMatch(deps, {
       mode: 'ffa',
       seed: 123,

@@ -189,6 +189,16 @@ export function Hand({ view }: { view: PlayerView }) {
       }
 
       if (overDiscard || inCorner) {
+        if (!view.simplifiedDiscard) {
+          showHint(
+            source === 'field'
+              ? 'В режиме «Сброс по правилам» нельзя сбрасывать карты со стола без замены'
+              : 'В режиме «Сброс по правилам» сброс карты с руки возможен только для снятия мороза',
+          );
+          setUi({ selectedHand: null, hoveredHand: null });
+          invalidate();
+          return;
+        }
         if (source === 'field') {
           sendCommand({ type: 'discard_from_field', player: view.me, instanceId });
         } else {
@@ -204,15 +214,16 @@ export function Hand({ view }: { view: PlayerView }) {
 
         if (zone !== null) {
           const targetLand = playerState?.lands[zone];
-          const isSlotCard = cardMeta?.type === 'creature' || cardMeta?.type === 'building';
+          const isCreatureCard = cardMeta?.type === 'creature';
           const otherHandCards = view.myHand.filter((c) => c.instanceId !== instanceId);
           const hasOtherZoneFieldCard = (playerState?.zones ?? []).some(
             (z, zIdx) => zIdx !== zone && (z.creature !== null || z.building !== null),
           );
+          const canFieldUnfreeze = Boolean(view.simplifiedDiscard) && hasOtherZoneFieldCard;
 
           const bypassesFrozen = Boolean(playedCard?.frozenBypassZones?.includes(zone));
-          if (targetLand?.frozen && isSlotCard && !bypassesFrozen) {
-            if (otherHandCards.length > 0 || hasOtherZoneFieldCard) {
+          if (targetLand?.frozen && isCreatureCard && !bypassesFrozen) {
+            if (otherHandCards.length > 0 || canFieldUnfreeze) {
               setUi({
                 unfreezeMode: { zone, playInstanceId: instanceId },
                 handCollapsed: false,
@@ -228,7 +239,11 @@ export function Hand({ view }: { view: PlayerView }) {
               invalidate();
               return;
             } else {
-              showHint('Земля заморожена: нужна другая карта в руке или существо/строение в другой зоне для сброса');
+              showHint(
+                view.simplifiedDiscard
+                  ? 'Земля заморожена: нужна другая карта в руке или существо/строение в другой зоне для сброса'
+                  : 'Земля заморожена: нужна другая карта в руке для снятия мороза',
+              );
               setUi({ selectedHand: null });
               invalidate();
               return;

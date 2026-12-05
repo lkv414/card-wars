@@ -50,6 +50,10 @@ export interface TriggerPayload {
   zone?: number | null;
   /** on_death: the creature that dealt the lethal damage (Карга, Духо-муха). */
   killerInstanceId?: string;
+  /** on_leave_play / on_death: burn tokens on the instance at the moment it left play. */
+  burnTokens?: number;
+  /** on_leave_play / on_death: whether the card was flipped when it left play. */
+  wasFlipped?: boolean;
   /** on_companion_event: the wrapped partner event (docs §H16). */
   companionEvent?: Trigger;
 }

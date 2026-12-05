@@ -30,9 +30,14 @@ export function enqueueLeavePlay(
   cardId: string,
   playerId: PlayerId,
   zone: number | null,
+  wasMuted = false,
+  burnTokens = 0,
+  wasFlipped = false,
 ): void {
   const card = ctx.catalog.getCard(cardId);
-  const abilityIndex = card?.abilities?.findIndex((a) => a.kind === 'passive' && a.trigger === 'on_leave_play') ?? -1;
+  const abilityIndex = !wasMuted
+    ? (card?.abilities?.findIndex((a) => a.kind === 'passive' && a.trigger === 'on_leave_play') ?? -1)
+    : -1;
   if (card && abilityIndex >= 0) {
     ctx.frame.queue.push({
       player: playerId,
@@ -41,12 +46,12 @@ export function enqueueLeavePlay(
       abilityIndex,
       trigger: 'on_leave_play',
       beneficiary: playerId,
-      payload: { instanceId, cardId, player: playerId, zone },
+      payload: { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped },
     });
   }
   // Реакции ДРУГИХ источников (docs §H10): уходящая карта уже вне игры, живой
   // скан её не видит — собственной способности дубля нет.
-  enqueueTrigger(draft, ctx, 'on_leave_play', { instanceId, cardId, player: playerId, zone });
+  enqueueTrigger(draft, ctx, 'on_leave_play', { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped });
 }
 
 /** Which player answers a volunteered ability (default: the source controller). */
@@ -660,6 +665,8 @@ export function resolvePending(
   if (pending.ask.kind === 'optional') {
     if (answer.proceed !== true) {
       finishPending(draft, ctx, pending);
+      drainTriggers(draft, ctx);
+      if (!draft.pending) afterEffects(draft, ctx);
       return;
     }
     if (Array.isArray(ability.effect)) {
@@ -738,6 +745,14 @@ function finishPending(draft: Draft<MatchState>, ctx: Ctx, pending: NonNullable<
   }
   draft.pending = null;
   ctx.frame.queue = pending.queue;
+  // Finalize a spell whose `on_cast` resolution paused on pending: discard after resolving.
+  if (pending.current.instanceId) {
+    const inst = draft.instances[pending.current.instanceId];
+    if (inst && inst.location === 'cast' && draft.castSpells.includes(inst.id)) {
+      inst.location = 'discard';
+      draft.players[inst.owner ?? inst.controller]!.discard.push(inst.id);
+    }
+  }
 }
 
 /**
@@ -766,6 +781,13 @@ export function skipPending(draft: Draft<MatchState>, ctx: Ctx): void {
     delete draft.peeks[pending.player];
     draft.pending = null;
     ctx.frame.queue = pending.queue;
+    if (pending.current.instanceId) {
+      const inst = draft.instances[pending.current.instanceId];
+      if (inst && inst.location === 'cast' && draft.castSpells.includes(inst.id)) {
+        inst.location = 'discard';
+        draft.players[inst.owner ?? inst.controller]!.discard.push(inst.id);
+      }
+    }
   }
   drainTriggers(draft, ctx);
   if (!draft.pending) afterEffects(draft, ctx);

@@ -16,6 +16,7 @@ export type RejectCode =
   | 'land_frozen'
   | 'zone_not_frozen'
   | 'unfreeze_card_invalid'
+  | 'discard_not_allowed'
   | 'already_flipped'
   | 'already_surrendered'
   | 'floop_forbidden_first_turn'

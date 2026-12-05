@@ -59,6 +59,7 @@ interface RoomState {
   mode: LobbyMode;
   hidden: boolean;
   anyLand: boolean;
+  simplifiedDiscard?: boolean;
   match: MatchState | null;
   journal: string[];
   journalSeq: number;
@@ -80,6 +81,7 @@ interface RoomMeta {
   mode: LobbyMode;
   hidden: boolean;
   anyLand: boolean;
+  simplifiedDiscard?: boolean;
   journalSeq: number;
   timers: Record<string, TurnTimerState>;
   paused: boolean;
@@ -114,6 +116,7 @@ function freshState(): RoomState {
     mode: { kind: 'ffa' },
     hidden: false,
     anyLand: false,
+    simplifiedDiscard: false,
     match: null,
     journal: [],
     journalSeq: 0,
@@ -202,6 +205,7 @@ export class Room extends DurableObject {
         mode: s.mode,
         hidden: s.hidden,
         anyLand: s.anyLand,
+        simplifiedDiscard: Boolean(s.simplifiedDiscard),
         journalSeq: s.journalSeq,
         timers: s.timers,
         paused: s.paused,
@@ -628,6 +632,10 @@ export class Room extends DurableObject {
         this.requireHost(state, session);
         state.anyLand = command.anyLand;
         break;
+      case 'set_simplified_discard':
+        this.requireHost(state, session);
+        state.simplifiedDiscard = command.simplifiedDiscard;
+        break;
       case 'add_bot':
         this.requireHost(state, session);
         this.addBot(state);
@@ -718,6 +726,7 @@ export class Room extends DurableObject {
       mode: mode.kind === 'teams' ? 'teams' : 'ffa',
       teamVariant: mode.kind === 'teams' ? mode.variant : null,
       anyLand: Boolean(state.anyLand),
+      simplifiedDiscard: Boolean(state.simplifiedDiscard),
     });
 
     state.match = match;
@@ -1077,6 +1086,7 @@ export class Room extends DurableObject {
       mode: state.mode,
       hidden: state.hidden,
       anyLand: Boolean(state.anyLand),
+      simplifiedDiscard: Boolean(state.simplifiedDiscard),
       slots,
       minPlayers: config.minPlayers,
       maxPlayers: config.maxPlayers,

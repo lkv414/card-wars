@@ -226,7 +226,8 @@ describe('Audited Mechanics Unit Tests', () => {
     });
 
     expect(next.instances[oppC]!.burnTokens).toBe(1);
-    expect(next.instances[oppC]!.damage).toBe(1);
+    // 1 instant burn damage on placement + 1 from totalBurnTokens(oppC)
+    expect(next.instances[oppC]!.damage).toBe(2);
   });
 
   it('fiery_crater_remove_burn_damage: removes burn token from creature and deals 3 damage', () => {

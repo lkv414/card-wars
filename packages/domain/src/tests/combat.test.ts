@@ -68,6 +68,9 @@ describe('бой', () => {
     // p1: vanilla-sand 4/4 в зоне 3; p2: big-swamp 5/10 в зоне 0 — зеркальная пара
     s = deploy(s, P1, 'vanilla-sand', 3);
     s = ok(s, { type: 'go_battle', player: P1 }).state;
+    s = produce(s, (d) => {
+      d.players[P2]!.lands[0]!.type = 'swamp';
+    });
     s = deploy(s, P2, 'big-swamp', 0);
     const res = ok(s, { type: 'go_battle', player: P2 });
     s = res.state;

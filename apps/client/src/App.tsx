@@ -6,7 +6,8 @@ import { setQuality, useGame } from './store';
 import { PwaInstallButton, PwaInstallPrompt } from './pwa';
 import { soundEngine } from './sound/SoundEngine';
 import { CwDialog } from './components/CwDialog';
-import { IconBook, IconBot, IconMusic, IconSettings, IconSword, IconVolumeOff, IconVolumeOn } from './components/Icons';
+import { RulesDialog } from './components/RulesDialog';
+import { IconBook, IconBot, IconMusic, IconScroll, IconSettings, IconSword, IconVolumeOff, IconVolumeOn } from './components/Icons';
 import './styles/fonts.css';
 import './styles.css';
 
@@ -152,6 +153,7 @@ function MainMenu({
 }) {
   const quality = useGame((s) => s.ui.quality);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundEngine.getSettings().muted);
   const [volume, setVolume] = useState(() => Math.round(soundEngine.getSettings().volume * 100));
   const [music, setMusic] = useState(() => soundEngine.isMusicEnabled());
@@ -258,6 +260,16 @@ function MainMenu({
                 className="cw-btn-3d btn-paper btn-sm"
                 onClick={() => {
                   soundEngine.playButtonClick();
+                  setRulesOpen(true);
+                }}
+              >
+                <IconScroll size={15} /> Правила
+              </button>
+              <button
+                type="button"
+                className="cw-btn-3d btn-paper btn-sm"
+                onClick={() => {
+                  soundEngine.playButtonClick();
                   setSettingsOpen(true);
                 }}
               >
@@ -269,6 +281,14 @@ function MainMenu({
           </div>
         </div>
       </div>
+
+      <RulesDialog
+        open={rulesOpen}
+        onClose={() => {
+          soundEngine.playButtonClick();
+          setRulesOpen(false);
+        }}
+      />
 
       <CwDialog
         open={settingsOpen}

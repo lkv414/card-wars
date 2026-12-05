@@ -417,6 +417,45 @@
     width: min(94vw, 760px);
   }
 
+  /* Rules Reference Dialog */
+  .cw-dialog--rules {
+    width: min(94vw, 740px);
+    max-height: min(88dvh, 760px);
+  }
+
+  .cw-rules-tab {
+    min-height: 44px;
+  }
+
+  .cw-rules-panel {
+    padding: 14px 16px;
+    color: var(--cw-ink);
+    font-size: 13.5px;
+    line-height: 1.52;
+  }
+
+  .cw-rules-section + .cw-rules-section {
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1.5px dashed rgba(59, 41, 33, 0.22);
+  }
+
+  .cw-rules-section h3 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 900;
+    color: var(--cw-ink);
+  }
+
+  .cw-rules-section ul,
+  .cw-rules-section ol {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
   .card-zoom-layout {
     display: grid;
     grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);

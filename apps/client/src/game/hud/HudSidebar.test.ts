@@ -22,6 +22,7 @@ function makeMockView(overrides?: Partial<PlayerView>): PlayerView {
     order: ['p0', 'p1'],
     me: 'p0',
     anyLand: false,
+    simplifiedDiscard: false,
     teams: null,
     teamVariant: null,
     myHand: [],

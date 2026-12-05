@@ -27,8 +27,10 @@ export interface MatchSetup {
   mode?: MatchMode;
   /** Required for team mode; ignored for FFA. */
   teamVariant?: TeamVariant | null;
-  /** Optional lobby rule: allow playing cards regardless of land types (docs/RULES.md). */
+  /** Optional lobby rule: allow playing cards regardless of land types/counts (docs/RULES.md). */
   anyLand?: boolean;
+  /** Optional lobby rule: allow free discard from field/hand and unfreezing from field (docs/RULES.md). */
+  simplifiedDiscard?: boolean;
 }
 
 /**
@@ -65,8 +67,8 @@ export function createMatch(
     if (ids.has(p.id)) invalid(`duplicate player id ${p.id}`);
     ids.add(p.id);
     if (!catalog.getHero(p.heroId)) invalid(`unknown hero ${p.heroId}`);
-    if (p.deck.length !== config.deckSize) {
-      invalid(`deck of ${p.id} has ${p.deck.length} cards, expected ${config.deckSize}`);
+    if (p.deck.length < config.deckSize) {
+      invalid(`deck of ${p.id} has ${p.deck.length} cards, expected at least ${config.deckSize}`);
     }
     const copies = new Map<string, number>();
     for (const cardId of p.deck) {
@@ -144,7 +146,7 @@ export function createMatch(
       deck: shuffled,
       hand,
       discard: [],
-      lands: p.lands.map((type) => ({ type, frozen: false, flipped: false, iceTokens: type === 'ice' ? 1 : 0 })),
+      lands: p.lands.map((type) => ({ type, frozen: false, flipped: false, iceTokens: 0 })),
       zones: Array.from({ length: config.landsPerPlayer }, () => ({ creature: null, building: null })),
       companion: null,
       actions: 0,
@@ -165,6 +167,7 @@ export function createMatch(
     mode,
     teamVariant,
     anyLand: Boolean(setup.anyLand),
+    simplifiedDiscard: Boolean(setup.simplifiedDiscard),
     teams,
     players,
     order,

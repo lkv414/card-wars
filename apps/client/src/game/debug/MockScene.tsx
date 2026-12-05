@@ -85,6 +85,7 @@ function buildView(): PlayerView {
     mode: 'ffa',
     teamVariant: null,
     anyLand: false,
+    simplifiedDiscard: false,
     teams: null,
     turn: 3,
     round: 2,

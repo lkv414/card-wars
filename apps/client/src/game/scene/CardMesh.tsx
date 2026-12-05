@@ -99,8 +99,8 @@ export function CardMesh({
         : true
       : view.me === view.order[0]);
 
-  const canDrag = isMe && myMain; // drag from field: discard by dragging to the discard pile
-  const canHold = canDrag && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
+  const canDrag = isMe && myMain && Boolean(view.simplifiedDiscard); // drag from field only in simplified discard mode
+  const canHold = isMe && myMain && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
   const slotZ = slotLocalZ(slot);
   const invalidate = useThree((s) => s.invalidate);
 
@@ -327,6 +327,7 @@ export function CardMesh({
         )
       : -1);
   const isUnfreezeFieldTarget =
+    Boolean(view.simplifiedDiscard) &&
     Boolean(unfreezeMode) &&
     isMe &&
     myMain &&

@@ -1,5 +1,5 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer } from '../damage';
+import { dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
 import { rngNext } from '../rng';
 import type { MatchState, PlayerId } from '../types';
 import type { Ctx } from '../util';
@@ -16,20 +16,24 @@ export function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string)
   const inst = instance(draft, instId);
   if (inst.location !== 'field' && inst.location !== 'companion') return;
   const prevZone = inst.zone;
+  const prevController = inst.controller;
+  const prevBurns = inst.burnTokens ?? 0;
+  const wasFlipped = inst.flipped;
   if (inst.zone !== null && inst.slot) {
-    const zoneOwner = draft.players[inst.controller]!;
+    const zoneOwner = draft.players[prevController]!;
     clearZoneSlot(zoneOwner.zones[inst.zone]!, inst.slot, instId);
   }
-  if (inst.location === 'companion') draft.players[inst.controller]!.companion = null;
+  if (inst.location === 'companion') draft.players[prevController]!.companion = null;
+  const ownerId = inst.owner ?? prevController;
   inst.location = 'hand';
   inst.zone = null;
   inst.slot = null;
-  inst.flipped = false;
-  draft.players[inst.controller]!.hand.push(instId);
-  emit(ctx, { type: 'card_returned', player: inst.controller, instanceId: instId, cardId: inst.cardId });
-  bumpCounter(draft, 'returned_to_hand', inst.controller);
-  enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: instId, cardId: inst.cardId, player: inst.controller, zone: prevZone });
-  enqueueLeavePlay(draft, ctx, instId, inst.cardId, inst.controller, prevZone);
+  resetInstanceState(inst);
+  draft.players[ownerId]!.hand.push(instId);
+  emit(ctx, { type: 'card_returned', player: ownerId, instanceId: instId, cardId: inst.cardId });
+  bumpCounter(draft, 'returned_to_hand', ownerId);
+  enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: instId, cardId: inst.cardId, player: ownerId, zone: prevZone });
+  enqueueLeavePlay(draft, ctx, instId, inst.cardId, prevController, prevZone, false, prevBurns, wasFlipped);
 }
 
 export function healPlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, amount: number): number {
@@ -47,16 +51,32 @@ export function freezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerI
   const land = draft.players[playerId]?.lands[zone];
   if (!land || land.frozen) return false;
   land.frozen = true;
+  land.iceTokens = Math.max(1, land.iceTokens ?? 0);
   emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'frozen' });
   enqueueTrigger(draft, ctx, 'on_freeze', { player: playerId, zone });
+  return true;
+}
+
+export function unfreezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, zone: number): boolean {
+  const land = draft.players[playerId]?.lands[zone];
+  if (!land || (!land.frozen && (land.iceTokens ?? 0) <= 0)) return false;
+  land.frozen = false;
+  land.iceTokens = 0;
+  emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'unfrozen' });
   return true;
 }
 
 export function addIceToken(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, zone: number, count = 1): void {
   const land = draft.players[playerId]?.lands[zone];
   if (!land || count <= 0) return;
+  const wasFrozen = land.frozen;
   land.iceTokens = (land.iceTokens ?? 0) + count;
+  land.frozen = land.iceTokens > 0;
   emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'ice_added' });
+  if (!wasFrozen && land.frozen) {
+    emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'frozen' });
+    enqueueTrigger(draft, ctx, 'on_freeze', { player: playerId, zone });
+  }
 }
 
 export function removeIceToken(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, zone: number, count = 1): number {
@@ -64,8 +84,13 @@ export function removeIceToken(draft: Draft<MatchState>, ctx: Ctx, playerId: Pla
   if (!land || count <= 0) return 0;
   const removed = Math.min(land.iceTokens ?? 0, count);
   if (removed > 0) {
+    const wasFrozen = land.frozen;
     land.iceTokens -= removed;
+    land.frozen = land.iceTokens > 0;
     emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'ice_removed' });
+    if (wasFrozen && !land.frozen) {
+      emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'unfrozen' });
+    }
   }
   return removed;
 }
@@ -88,6 +113,7 @@ export function burnCreature(draft: Draft<MatchState>, ctx: Ctx, instId: string,
   if (!inst || count <= 0) return;
   inst.burnTokens = (inst.burnTokens ?? 0) + count;
   emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens });
+  dealToCreature(draft, ctx, inst.id, count, null);
   enqueueTrigger(draft, ctx, 'on_burn', {
     player: byPlayer ?? inst.controller,
     targetPlayer: inst.controller,
@@ -102,6 +128,7 @@ export function burnPlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerI
   if (!p || count <= 0) return;
   p.burnTokens = (p.burnTokens ?? 0) + count;
   emit(ctx, { type: 'burn_changed', player: playerId, burnTokens: p.burnTokens });
+  dealToPlayer(draft, ctx, playerId, count, null);
   enqueueTrigger(draft, ctx, 'on_burn', {
     player: byPlayer ?? playerId,
     targetPlayer: playerId,
@@ -162,12 +189,14 @@ export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: strin
     p.deck = p.deck.filter((id) => id !== instId);
   }
   const wasOnField = inst.location === 'field' || inst.location === 'companion';
+  const prevBurns = inst.burnTokens ?? 0;
+  const wasFlipped = inst.flipped;
   inst.location = 'removed';
   inst.zone = null;
   inst.slot = null;
   emit(ctx, { type: 'card_removed', player: ctrl, instanceId: instId, cardId: inst.cardId });
   if (wasOnField) {
-    enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone);
+    enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone, false, prevBurns, wasFlipped);
   }
 }
 

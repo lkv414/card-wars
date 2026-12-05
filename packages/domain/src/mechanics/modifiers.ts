@@ -183,7 +183,64 @@ export function auraContributions(
       });
     }
   });
+  // Inherited stat_buff auras from adjacent buildings (Исследовательский центр, FAQ).
+  forEachInheritedBuildingAbility(draft, ctx, (carrierSource, donorSource, ability) => {
+    const effect = ability.effect;
+    if (!effect || Array.isArray(effect) || effect.op !== 'stat_buff' || effect.duration !== 'aura') return;
+    if (!conditionsHold(draft, ctx, donorSource, ability.conditions, undefined)) return;
+    const targets = resolveTarget(draft, ctx, effect.target, carrierSource, undefined);
+    for (const target of targets) {
+      if (target.kind !== 'creature' || target.instanceId !== forInstanceId) continue;
+      if (effect.filter && !targetMatchesFilter(draft, ctx, carrierSource, target.instanceId, effect.filter)) continue;
+      if (!conditionsHold(draft, ctx, carrierSource, ability.conditions, target.instanceId)) continue;
+      if (!conditionsHold(draft, ctx, carrierSource, effect.conditions, target.instanceId)) continue;
+      out.push({
+        stat: effect.stat,
+        amount: resolveStatAmount(draft, ctx, donorSource, effect.amount),
+        floorDefense: effect.floorDefense,
+        floorAttack: effect.floorAttack,
+        multiplier: effect.multiplier,
+      });
+    }
+  });
   return out;
+}
+
+function forEachInheritedBuildingAbility(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  fn: (carrierSource: EffectSource, donorSource: EffectSource, ability: AbilitySpec) => void,
+): void {
+  const muted = mutedInstanceIds(draft, ctx);
+  for (const pid of draft.order) {
+    const p = draft.players[pid]!;
+    for (let z = 0; z < p.zones.length; z++) {
+      const slots = [p.zones[z]!.creature, p.zones[z]!.building];
+      for (const hid of slots) {
+        if (!hid || muted.has(hid)) continue;
+        const hCard = ctx.catalog.getCard(draft.instances[hid]!.cardId);
+        if (!hCard?.abilities?.some(
+          (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
+        )) continue;
+        const carrierSource: EffectSource = { player: pid, instanceId: hid };
+        for (const nz of [z - 1, z + 1]) {
+          if (nz < 0 || nz >= p.zones.length) continue;
+          const bid = p.zones[nz]!.building;
+          if (!bid || muted.has(bid)) continue;
+          const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
+          if (!bCard?.abilities) continue;
+          if (bCard.abilities.some(
+            (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
+          )) continue;
+          const donorSource: EffectSource = { player: pid, instanceId: bid };
+          for (const a of bCard.abilities) {
+            if (a.kind !== 'passive' || a.trigger !== undefined) continue;
+            fn(carrierSource, donorSource, a);
+          }
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -191,7 +248,7 @@ export function auraContributions(
  * actives, triggers and passive modifiers all stop (Пес, Школа). Recomputed
  * live on every forSource pass — coverage follows moves and flips.
  */
-function mutedInstanceIds(
+export function mutedInstanceIds(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
 ): Set<string> {
@@ -408,8 +465,9 @@ export function conditionsHold(
         break;
       }
       case 'while_opponent_controls_own_creature': {
+        const opps = new Set(opponentsOf(draft, source.player));
         const holds = Object.values(draft.instances).some(
-          (i) => i.location === 'field' && i.controller !== i.owner,
+          (i) => i.location === 'field' && i.owner === source.player && opps.has(i.controller),
         );
         if (!holds) return false;
         break;
@@ -470,7 +528,8 @@ export function conditionsHold(
           if (!id) return false;
           const inst = instance(draft, id);
           if (inst.zone === null) return false;
-          return p.lands[inst.zone]!.type === cond.landType;
+          const l = p.lands[inst.zone]!;
+          return !l.flipped && l.type === cond.landType;
         });
         if (!found) return false;
         break;
@@ -505,7 +564,7 @@ export function conditionsHold(
       case 'if_payload_zone_land_type': {
         if (!payload?.player || payload.zone === undefined || payload.zone === null) return false;
         const land = draft.players[payload.player]!.lands[payload.zone];
-        if (!land || land.type !== cond.landType) return false;
+        if (!land || land.flipped || land.type !== cond.landType) return false;
         break;
       }
       case 'while_no_tokens_in_play': {
@@ -522,18 +581,23 @@ export function conditionsHold(
       case 'while_on_land_type': {
         const src = source.instanceId ? instance(draft, source.instanceId) : null;
         if (!src || src.zone === null) return false;
-        if (p.lands[src.zone]!.type !== cond.landType) return false;
+        const l = p.lands[src.zone]!;
+        if (l.flipped || l.type !== cond.landType) return false;
         break;
       }
       case 'while_distinct_lands': {
-        const distinct = distinctLandTypes(p.lands.map((l) => l.type));
+        const distinct = distinctLandTypes(p.lands.filter((l) => !l.flipped).map((l) => l.type));
         if (cond.min !== undefined && distinct < cond.min) return false;
         if (cond.max !== undefined && distinct > cond.max) return false;
         break;
       }
       case 'while_self_flipped': {
         const src = source.instanceId ? instance(draft, source.instanceId) : null;
-        if (!src || !src.flipped) return false;
+        const flipped =
+          payload?.instanceId && payload.instanceId === source.instanceId && payload.wasFlipped !== undefined
+            ? payload.wasFlipped
+            : Boolean(src?.flipped);
+        if (!flipped) return false;
         break;
       }
       case 'while_opponents_hand_empty': {
@@ -553,8 +617,8 @@ export function conditionsHold(
         break;
       }
       case 'while_empty_lands': {
-        // «Пустая земля» = нет никаких карт (существа и строения).
-        const empty = p.zones.filter((z) => !z.creature && !z.building).length;
+        // «Пустая земля» (PDF): на зоне нет существ (строения не мешают).
+        const empty = p.zones.filter((z) => !z.creature).length;
         if (empty < cond.min) return false;
         break;
       }
@@ -567,7 +631,7 @@ export function conditionsHold(
         break;
       }
       case 'while_land_count': {
-        const count = p.lands.filter((l) => l.type === cond.landType).length;
+        const count = p.lands.filter((l) => !l.flipped && l.type === cond.landType).length;
         if (cond.min !== undefined && count < cond.min) return false;
         if (cond.max !== undefined && count > cond.max) return false;
         break;
@@ -750,9 +814,11 @@ export function resolveStatAmount(
       return instance(draft, source.instanceId).damage * amount.amount;
     }
     case 'per_distinct_lands':
-      return distinctLandTypes(p.lands.map((l) => l.type)) * amount.amount;
+      return distinctLandTypes(p.lands.filter((l) => !l.flipped).map((l) => l.type)) * amount.amount;
     case 'per_opponent_distinct_lands': {
-      const types = opponentsOf(draft, source.player).flatMap((pid) => draft.players[pid]!.lands.map((l) => l.type));
+      const types = opponentsOf(draft, source.player).flatMap((pid) =>
+        draft.players[pid]!.lands.filter((l) => !l.flipped).map((l) => l.type),
+      );
       return distinctLandTypes(types) * amount.amount;
     }
     case 'per_lands': {
@@ -771,9 +837,9 @@ export function resolveStatAmount(
             if (other.zones.length !== ownZoneCount) return;
             if (Math.abs(zone - src.zone) !== 1) return;
           }
-          if (amount.landType && land.type !== amount.landType) return;
+          if (amount.landType && (land.flipped || land.type !== amount.landType)) return;
           if (amount.flipped && !land.flipped) return;
-          if (amount.empty && (other.zones[zone]?.creature || other.zones[zone]?.building)) return;
+          if (amount.empty && other.zones[zone]?.creature) return;
           if (amount.token && land.iceTokens <= 0) return;
           count += 1;
         });

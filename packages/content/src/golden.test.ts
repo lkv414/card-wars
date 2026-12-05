@@ -30,7 +30,7 @@ const config: GameConfig = {
   freeDrawsPerTurn: 1,
   extraDrawCost: 1,
   companionMaxInPlay: 1,
-  copyLimit: 4,
+  copyLimit: 3,
 };
 const deps = {
   config,
@@ -114,7 +114,8 @@ describe('golden: ауры и модификаторы (M2)', () => {
     expect(computeEff(res2.state, deps, creatureId).attack).toBe(3 + 1);
     // сброс строения убирает ауру
     const fortressId = res2.state.players.p1!.zones[0]!.building!;
-    const res3 = applyCommand(res2.state, { type: 'discard_from_field', player: 'p1', instanceId: fortressId }, deps);
+    const s3 = edit(res2.state, (d) => { d.simplifiedDiscard = true; });
+    const res3 = applyCommand(s3, { type: 'discard_from_field', player: 'p1', instanceId: fortressId }, deps);
     expect(res3.ok).toBe(true);
     if (!res3.ok) return;
     expect(computeEff(res3.state, deps, creatureId).attack).toBe(3);
@@ -625,7 +626,8 @@ describe('golden: ауры и модификаторы (M2)', () => {
     expect(res.state.players.p1!.lands[0]!.flipped).toBe(true); // вошёл — перевернул
     const crusherId = res.state.players.p1!.zones[0]!.creature!;
     // сбрасываем с поля → покидает игру → земля возвращается
-    const res2 = applyCommand(res.state, { type: 'discard_from_field', player: 'p1', instanceId: crusherId }, deps);
+    const s2 = edit(res.state, (d) => { d.simplifiedDiscard = true; });
+    const res2 = applyCommand(s2, { type: 'discard_from_field', player: 'p1', instanceId: crusherId }, deps);
     expect(res2.ok).toBe(true);
     if (!res2.ok) return;
     expect(res2.state.players.p1!.lands[0]!.flipped).toBe(false);
@@ -770,7 +772,7 @@ describe('golden: ауры и модификаторы (M2)', () => {
       ];
       d.players.p1!.actions = 10;
       const p2 = d.players.p2!;
-      const a = p2.deck[0]!;
+      const a = p2.deck.shift()!;
       d.instances[a]!.cardId = 'bmo_card_12'; // 3/9
       d.instances[a]!.location = 'field';
       d.instances[a]!.zone = 3; // зеркало p1 zone 0
@@ -805,7 +807,7 @@ describe('golden: ауры и модификаторы (M2)', () => {
       ];
       d.players.p1!.actions = 10;
       const p2 = d.players.p2!;
-      const a = p2.deck[0]!;
+      const a = p2.deck.shift()!;
       d.instances[a]!.cardId = 'bmo_card_12'; // 3/9
       d.instances[a]!.location = 'field';
       d.instances[a]!.zone = 3;

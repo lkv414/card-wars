@@ -31,7 +31,7 @@ export const defaultConfig: GameConfig = {
   freeDrawsPerTurn: 1,
   extraDrawCost: 1,
   companionMaxInPlay: 1,
-  copyLimit: 4,
+  copyLimit: 3,
 };
 
 function card(partial: Partial<CardData> & Pick<CardData, 'id' | 'type' | 'cost' | 'landType'>): CardData {
@@ -899,19 +899,23 @@ export const catalog: CardCatalog = {
   getHero: (id) => heroes.find((h) => h.id === id),
 };
 
-/** 40-card deck: 10 distinct cards × 4 copies (copyLimit), deterministic order. */
+/** 40-card deck built from a pool with at most `copyLimit` copies per card. */
 export function buildDeck(pool: string[]): string[] {
-  if (pool.length !== defaultConfig.deckSize / defaultConfig.copyLimit) {
-    throw new Error(`pool must have ${defaultConfig.deckSize / defaultConfig.copyLimit} distinct cards`);
+  const minCards = Math.ceil(defaultConfig.deckSize / defaultConfig.copyLimit);
+  if (pool.length < minCards) {
+    throw new Error(`pool must have at least ${minCards} distinct cards`);
   }
   const deck: string[] = [];
   for (let copy = 0; copy < defaultConfig.copyLimit; copy++) {
-    for (const cardId of pool) deck.push(cardId);
+    for (const cardId of pool) {
+      if (deck.length >= defaultConfig.deckSize) break;
+      deck.push(cardId);
+    }
   }
   return deck;
 }
 
-/** 10 distinct cards per player so decks respect the copy limit. */
+/** 14 distinct cards per player so 40-card decks respect copyLimit = 3. */
 export const P1_POOL = [
   'vanilla-swamp',
   'vanilla-corn',
@@ -923,6 +927,10 @@ export const P1_POOL = [
   'vanilla-sand',
   'plain-fortress',
   'spell-plain',
+  'atk-mod-creature',
+  'aura-fortress',
+  'turn-buffer',
+  'spell-draw',
 ];
 
 export const P2_POOL = [
@@ -936,6 +944,10 @@ export const P2_POOL = [
   'vanilla-sand',
   'spell-plain',
   'plain-fortress',
+  'atk-mod-creature',
+  'aura-fortress',
+  'turn-buffer',
+  'spell-draw',
 ];
 
 export function makeSetup(options?: {

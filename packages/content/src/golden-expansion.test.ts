@@ -23,7 +23,7 @@ const config: GameConfig = {
   freeDrawsPerTurn: 1,
   extraDrawCost: 1,
   companionMaxInPlay: 1,
-  copyLimit: 4,
+  copyLimit: 3,
 };
 
 const deps = {

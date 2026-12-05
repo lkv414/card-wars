@@ -162,12 +162,6 @@ export function Land({
       {/* slot guides: карточное место в каждой половине (существо ближе к фронту) */}
       <SlotGuide z={slotLocalZ('creature')} />
       <SlotGuide z={slotLocalZ('building')} />
-      {land.iceTokens > 0 && (
-        <mesh position={[LAND_W / 2 - 18, 4, -LAND_H / 2 + 18]} raycast={NO_RAYCAST}>
-          <cylinderGeometry args={[11, 13, 6, 12]} />
-          <meshLambertMaterial color="#93c5fd" />
-        </mesh>
-      )}
     </group>
   );
 }

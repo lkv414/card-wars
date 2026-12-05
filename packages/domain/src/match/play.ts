@@ -1,6 +1,6 @@
 import type { Draft } from 'immer';
 import { afterEffects } from '../deaths';
-import { killInstance } from '../damage';
+import { killInstance, resetInstanceState } from '../damage';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import { cardOf, clearZoneSlot, emit, instance, moveId, player } from '../util';
@@ -9,6 +9,7 @@ import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
 import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, playRestricted, playedCardCostModifier } from '../mechanics/modifiers';
+import { unfreezeLand } from '../mechanics/primitives';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
 import type { TargetChoice } from '../mechanics/types';
@@ -16,6 +17,7 @@ import type { TargetChoice } from '../mechanics/types';
 function requireActiveMain(draft: Draft<MatchState>, playerId: PlayerId): void {
   if (draft.status === 'finished') throw new DomainError('match_finished', 'match is finished');
   if (draft.status !== 'running') throw new DomainError('match_not_running', 'match is not running');
+  if (draft.players[playerId]?.eliminated) throw new DomainError('not_your_turn', 'player is eliminated');
   if (!isActive(draft, playerId)) throw new DomainError('not_your_turn', `not ${playerId}'s turn`);
   if (draft.players[playerId]!.battleReady) {
     throw new DomainError('wrong_phase', 'player is ready for battle');
@@ -67,6 +69,16 @@ function findMatchingArmedFreePlayIndex(
   });
 }
 
+function hasIceLandPlayBypass(card: CardData): boolean {
+  return Boolean(
+    card.abilities?.some(
+      (a) =>
+        a.mechanic === 'frozen_dead_ite_ice_land' ||
+        (a.kind === 'passive' && a.effect === undefined && a.conditions?.some((c) => c.kind === 'while_zone_ice_token')),
+    ),
+  );
+}
+
 function canPlayBypassingFrozenLand(
   state: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
@@ -76,9 +88,7 @@ function canPlayBypassingFrozenLand(
 ): boolean {
   const land = state.players[playerId]?.lands[zone];
   if (!land?.frozen) return true;
-  const selfIcePermitted =
-    Boolean(card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land')) &&
-    (land.iceTokens ?? 0) > 0;
+  const selfIcePermitted = hasIceLandPlayBypass(card) && (land.iceTokens ?? 0) > 0;
   return selfIcePermitted || frozenPlayPermitted(state, ctx, playerId, zone);
 }
 
@@ -154,14 +164,14 @@ export function handCardHints(
   }
 
   const frozenBypassZones: number[] = [];
-  if (card.type === 'creature' || card.type === 'building') {
+  if (card.type === 'creature') {
     for (let z = 0; z < p.lands.length; z++) {
       if (p.lands[z]?.frozen && canPlayBypassingFrozenLand(state, deps, playerId, card, z)) {
         frozenBypassZones.push(z);
       }
     }
     if (frozenBypassZones.length > 0) {
-      const selfIce = Boolean(card.abilities?.some((a) => a.mechanic === 'frozen_dead_ite_ice_land'));
+      const selfIce = hasIceLandPlayBypass(card);
       effectReasons.push({
         kind: 'frozen_bypass',
         label: selfIce
@@ -233,10 +243,14 @@ export function handlePlayCard(
     throw new DomainError('insufficient_actions', `need ${effectiveCost} actions, have ${p.actions}`);
   }
 
-  if (!draft.anyLand && matchingLandCount(draft, ctx, playerId, card.landType) < ctx.config.landRequirementPerCard) {
+  const requiredLands =
+    card.landType === 'rainbow'
+      ? effectiveCost
+      : Math.max(ctx.config.landRequirementPerCard, effectiveCost);
+  if (!draft.anyLand && matchingLandCount(draft, ctx, playerId, card.landType) < requiredLands) {
     throw new DomainError(
       'land_requirement_not_met',
-      `no land of type ${card.landType} under control`,
+      `need ${requiredLands} land(s) of type ${card.landType}`,
     );
   }
 
@@ -256,18 +270,24 @@ export function handlePlayCard(
     const replaced = p.companion;
     if (replaced) {
       const oldInst = instance(draft, replaced);
+      const prevBurns = oldInst.burnTokens ?? 0;
+      const wasFlipped = oldInst.flipped;
+      const oldCardId = oldInst.cardId;
       oldInst.location = 'discard';
       oldInst.zone = null;
       oldInst.slot = null;
-      draft.players[oldInst.owner ?? oldInst.controller]!.discard.push(replaced);
+      const ownerId = oldInst.owner ?? oldInst.controller;
+      resetInstanceState(oldInst);
+      draft.players[ownerId]!.discard.push(replaced);
       p.companion = null;
       emit(ctx, {
         type: 'card_discarded',
         player: playerId,
         instanceId: replaced,
-        cardId: oldInst.cardId,
+        cardId: oldCardId,
         from: 'companion',
       });
+      enqueueLeavePlay(draft, ctx, replaced, oldCardId, playerId, null, false, prevBurns, wasFlipped);
     }
     p.actions -= effectiveCost;
     inst.location = 'companion';
@@ -284,11 +304,6 @@ export function handlePlayCard(
       cardId: card.id,
       replacedInstanceId: replaced ?? null,
     });
-    bumpCounter(draft, 'creature_entered', playerId);
-    if (zone !== undefined) {
-      const zoneKey = `${playerId}:${zone}`;
-      draft.zoneEntersThisTurn[zoneKey] = (draft.zoneEntersThisTurn[zoneKey] ?? 0) + 1;
-    }
     enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, replaced: Boolean(replaced) });
     afterEffects(draft, ctx);
     return;
@@ -330,8 +345,8 @@ export function handlePlayCard(
     }
     consumeDiscount(draft, playerId, 'spell');
     emit(ctx, { type: 'spell_cast', player: playerId, instanceId, cardId: card.id });
-    inst.location = 'discard';
-    moveId(p.hand, p.discard, instanceId);
+    p.hand.splice(p.hand.indexOf(instanceId), 1);
+    inst.location = 'cast';
     draft.castSpells.push(instanceId);
     bumpCounter(draft, 'spell_cast', playerId);
     const spellTarget = targets?.find((t) => t.kind === 'creature');
@@ -361,6 +376,10 @@ export function handlePlayCard(
       cost: card.cost, // printed cost (Связь: «заклинание стоимостью 0»)
     });
     afterEffects(draft, ctx);
+    if (!draft.pending && inst.location === 'cast') {
+      inst.location = 'discard';
+      p.discard.push(instanceId);
+    }
     return;
   }
 
@@ -371,8 +390,12 @@ export function handlePlayCard(
   }
   const slot = card.type === 'creature' ? 'creature' : 'building';
 
-  // Frozen land: discard another card from hand or an own creature/building from another zone first (docs/RULES.md «Земли»).
-  if (p.lands[zone]!.frozen && !canPlayBypassingFrozenLand(draft, ctx, playerId, card, zone)) {
+  // Frozen land: blocks creatures only (PDF); discard a hand card (or field card when simplifiedDiscard) to remove frost.
+  if (
+    slot === 'creature' &&
+    p.lands[zone]!.frozen &&
+    !canPlayBypassingFrozenLand(draft, ctx, playerId, card, zone)
+  ) {
     if (!unfreezeWith) {
       throw new DomainError('land_frozen', `zone ${zone} is frozen; unfreezeWith required`);
     }
@@ -380,6 +403,7 @@ export function handlePlayCard(
     const validHandUnfreeze =
       unfreezeInst.location === 'hand' && unfreezeInst.controller === playerId && unfreezeWith !== instanceId;
     const validFieldUnfreeze =
+      Boolean(draft.simplifiedDiscard) &&
       unfreezeInst.location === 'field' &&
       unfreezeInst.controller === playerId &&
       unfreezeInst.zone !== null &&
@@ -388,10 +412,12 @@ export function handlePlayCard(
     if (!validHandUnfreeze && !validFieldUnfreeze) {
       throw new DomainError(
         'unfreeze_card_invalid',
-        'unfreezeWith must be another card in own hand or an own field card in another zone',
+        draft.simplifiedDiscard
+          ? 'unfreezeWith must be another card in own hand or an own field card in another zone'
+          : 'unfreezeWith must be another card in own hand',
       );
     }
-    p.lands[zone]!.frozen = false;
+    unfreezeLand(draft, ctx, playerId, zone);
     if (validHandUnfreeze) {
       unfreezeInst.location = 'discard';
       moveId(p.hand, p.discard, unfreezeWith);
@@ -399,15 +425,19 @@ export function handlePlayCard(
       noteDiscard(draft, ctx, playerId, { instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'hand' });
     } else {
       const prevZone = unfreezeInst.zone!;
+      const prevBurns = unfreezeInst.burnTokens ?? 0;
+      const wasFlipped = unfreezeInst.flipped;
       clearZoneSlot(p.zones[prevZone]!, unfreezeInst.slot!, unfreezeWith);
       unfreezeInst.location = 'discard';
       unfreezeInst.zone = null;
       unfreezeInst.slot = null;
-      p.discard.push(unfreezeWith);
+      const uOwner = unfreezeInst.owner ?? unfreezeInst.controller;
+      resetInstanceState(unfreezeInst);
+      draft.players[uOwner]!.discard.push(unfreezeWith);
       emit(ctx, { type: 'card_discarded', player: playerId, instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
-      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone);
+      noteDiscard(draft, ctx, uOwner, { instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
+      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone, false, prevBurns, wasFlipped);
     }
-    emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'unfrozen' });
   }
 
   // Play-gate (docs/MECHANICS-V2.md §3): a conditions-only passive restricts
@@ -435,30 +465,39 @@ export function handlePlayCard(
     throw new DomainError('condition_not_met', 'play is restricted by an opposing card');
   }
 
-  // Replacement: the old card goes to the discard pile; its own bonuses are lost with it.
+  // Replacement: the old card goes to the discard pile; its own bonuses/tokens are cleared.
   const zoneState = p.zones[zone]!;
   const replaced = zoneState[slot];
   let replacedCardId: string | null = null;
+  let replacedBurns = 0;
+  let replacedWasFlipped = false;
   if (replaced) {
     const oldInst = instance(draft, replaced);
     if (slot === 'creature' && oldInst.flipped) {
       throw new DomainError('invalid_target', 'cannot replace flooped creature');
     }
     replacedCardId = oldInst.cardId;
+    replacedBurns = oldInst.burnTokens ?? 0;
+    replacedWasFlipped = oldInst.flipped;
     oldInst.location = 'discard';
     oldInst.zone = null;
     oldInst.slot = null;
-    draft.players[oldInst.owner ?? oldInst.controller]!.discard.push(replaced);
+    const oldOwner = oldInst.owner ?? oldInst.controller;
+    resetInstanceState(oldInst);
+    draft.players[oldOwner]!.discard.push(replaced);
     for (const attachedId of oldInst.attached ?? []) {
       const attached = draft.instances[attachedId];
       if (attached) {
         attached.location = 'discard';
-        draft.players[attached.owner ?? attached.controller]!.discard.push(attachedId);
+        const attOwner = attached.owner ?? attached.controller;
+        resetInstanceState(attached);
+        draft.players[attOwner]!.discard.push(attachedId);
       }
     }
     delete oldInst.attached;
     zoneState[slot] = null;
-    emit(ctx, { type: 'card_discarded', player: playerId, instanceId: replaced, cardId: oldInst.cardId, from: 'field' });
+    emit(ctx, { type: 'card_discarded', player: playerId, instanceId: replaced, cardId: replacedCardId, from: 'field' });
+    noteDiscard(draft, ctx, oldOwner, { instanceId: replaced, cardId: replacedCardId, from: 'field' });
   }
 
   p.actions -= effectiveCost;
@@ -487,7 +526,7 @@ export function handlePlayCard(
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, zone, replaced: Boolean(replaced) });
   enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone });
   if (replaced) {
-    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone);
+    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, false, replacedBurns, replacedWasFlipped);
   }
   afterEffects(draft, ctx);
 }

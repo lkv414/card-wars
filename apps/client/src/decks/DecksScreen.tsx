@@ -328,7 +328,7 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
         <div className="decks-grid">
           {decks.map((deck) => {
             const active = selectedId === deck.id;
-            const isComplete = deck.cards.length === CONFIG.deckSize;
+            const isComplete = deck.cards.length >= CONFIG.deckSize;
             return (
               <article key={deck.id} className={`deck-card cw-paper-box ${active ? 'active' : ''}`}>
                 <div className="deck-card-top">

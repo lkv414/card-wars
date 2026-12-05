@@ -596,16 +596,36 @@ export function Lobby({ code }: { code: string }) {
                 />
                 Скрывать составы игроков
               </label>
-              <label className="filter-check">
-                <input
-                  type="checkbox"
-                  checked={Boolean(lobby.anyLand)}
+              <label className="lobby-mode-field">
+                <span>Размещение на землях</span>
+                <select
+                  className="cw-select"
+                  value={lobby.anyLand ? 'free' : 'rules'}
                   onChange={(e) => {
                     soundEngine.playButtonClick();
-                    sendLobbyCommand({ type: 'set_any_land', anyLand: e.target.checked });
+                    sendLobbyCommand({ type: 'set_any_land', anyLand: e.target.value === 'free' });
                   }}
-                />
-                Любые земли для карт
+                >
+                  <option value="rules">По правилам (земли по стоимости)</option>
+                  <option value="free">Свободное размещение (любые земли)</option>
+                </select>
+              </label>
+              <label className="lobby-mode-field">
+                <span>Правила сброса и разморозки</span>
+                <select
+                  className="cw-select"
+                  value={lobby.simplifiedDiscard ? 'simplified' : 'rules'}
+                  onChange={(e) => {
+                    soundEngine.playButtonClick();
+                    sendLobbyCommand({
+                      type: 'set_simplified_discard',
+                      simplifiedDiscard: e.target.value === 'simplified',
+                    });
+                  }}
+                >
+                  <option value="rules">Сброс по правилам (как в оригинале)</option>
+                  <option value="simplified">Упрощённый сброс (с поля и руки)</option>
+                </select>
               </label>
             </section>
           ) : (
@@ -618,7 +638,10 @@ export function Lobby({ code }: { code: string }) {
                 <strong>Составы:</strong> {lobby.hidden ? 'скрыты' : 'видны'}
               </p>
               <p className="lobby-mode-summary">
-                <strong>Земли:</strong> {lobby.anyLand ? 'любые' : 'по правилам'}
+                <strong>Размещение:</strong> {lobby.anyLand ? 'свободное' : 'по правилам'}
+              </p>
+              <p className="lobby-mode-summary">
+                <strong>Сброс:</strong> {lobby.simplifiedDiscard ? 'упрощённый' : 'по правилам'}
               </p>
             </section>
           )}
@@ -683,7 +706,7 @@ export function Lobby({ code }: { code: string }) {
               Колода: {lobby.slots[previewSeat]!.nickname}
               <span className="cw-lobby-deck-sub" style={{ display: 'block', fontSize: 12, fontWeight: 500 }}>
                 {heroName(lobby.slots[previewSeat]!.deck!.heroId)} ·{' '}
-                {lobby.slots[previewSeat]!.deck!.cards.length}/{CONFIG.deckSize} карт
+                {lobby.slots[previewSeat]!.deck!.cards.length} карт (мин. {CONFIG.deckSize})
               </span>
             </>
           ) : undefined

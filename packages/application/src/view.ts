@@ -157,6 +157,7 @@ export function viewFor(
     mode: state.mode,
     teamVariant: state.teamVariant,
     anyLand: Boolean(state.anyLand),
+    simplifiedDiscard: Boolean(state.simplifiedDiscard),
     teams,
     turn: state.turn,
     round: state.round,

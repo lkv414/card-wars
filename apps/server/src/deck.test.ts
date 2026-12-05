@@ -19,10 +19,24 @@ describe('validateDeck', () => {
     expect(res.deck.lands).toHaveLength(config.landsPerPlayer);
   });
 
-  it('отклоняет неверный размер колоды', () => {
+  it('отклоняет неверный размер колоды (< 40) и разрешает ≥ 40', () => {
     const deck = asLobbyDeck(valid);
     deck.cards = deck.cards.slice(0, 39);
-    expect(validateDeck(deck, deps)).toEqual({ ok: false, error: `В колоде 39 карт, нужно 40` });
+    expect(validateDeck(deck, deps)).toEqual({ ok: false, error: 'В колоде 39 карт, нужно не менее 40' });
+
+    const larger = asLobbyDeck(valid);
+    const extraId = deckPresets[1]!.deck.find((id) => !larger.cards.includes(id)) ?? larger.cards[0]!;
+    if (larger.cards.includes(extraId)) {
+      // ensure <= 3 copies if deck presets overlapped completely
+      const counts = new Map<string, number>();
+      for (const c of larger.cards) counts.set(c, (counts.get(c) ?? 0) + 1);
+      const underCap = [...counts.entries()].find(([, n]) => n < config.copyLimit)?.[0];
+      if (!underCap) throw new Error('expected card under copyLimit');
+      larger.cards.push(underCap);
+    } else {
+      larger.cards.push(extraId);
+    }
+    expect(validateDeck(larger, deps).ok).toBe(true);
   });
 
   it('отклоняет неизвестную карту и героя', () => {

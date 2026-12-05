@@ -9,11 +9,12 @@ import { drawCards } from '../draw';
 import { clearZoneSlot, emit, instance, player } from '../util';
 import { opponentsOf, opponentZoneFor } from '../zones';
 import type { Ctx } from '../util';
-import type { MatchState, PlayerId } from '../types';
+import type { MatchState } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
 import type { TargetChoice, TriggerPayload } from './types';
 import { enqueueTrigger, enqueueLeavePlay } from './dispatch';
 import { bumpCounter, noteDiscard } from './effects';
+import { freezeLand } from './primitives';
 
 function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string): void {
   const inst = instance(draft, instId);
@@ -42,14 +43,6 @@ function healUnit(draft: Draft<MatchState>, ctx: Ctx, instId: string, amount: nu
     inst.damage -= healed;
     emit(ctx, { type: 'creature_healed', instanceId: instId, amount: healed });
   }
-}
-
-function freezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, zone: number): void {
-  const land = draft.players[playerId]?.lands[zone];
-  if (!land || land.frozen) return;
-  land.frozen = true;
-  emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'frozen' });
-  enqueueTrigger(draft, ctx, 'on_freeze', { player: playerId, zone });
 }
 
 /** Заморозить обе земли на линии (Пурга, Сэндвич с мороженым) */

@@ -122,6 +122,16 @@ describe('парные карты 2 на 2', () => {
 
   it('Товарищество бьёт вражескую команду, когда вражеское существо бьёт твою', () => {
     let s = newTeamMatch(2028);
+    s = {
+      ...s,
+      players: {
+        ...s.players,
+        [P1]: {
+          ...s.players[P1]!,
+          lands: s.players[P1]!.lands.map((l, idx) => (idx === 0 ? { ...l, type: 'ice' } : l)),
+        },
+      },
+    };
     s = forceToHand(s, P1, 'companion-team-retaliation');
     s = turn(s, { type: 'play_card', player: P1, instanceId: handCardId(s, P1, 'companion-team-retaliation') });
     s = placeInZone(s, P4, 1, 'vanilla-swamp');

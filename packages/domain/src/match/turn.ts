@@ -109,16 +109,22 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
     draft.spellBansActive.push({ player: pid, turn: draft.turn });
   }
 
+  // Start-of-turn triggers run BEFORE free draw (PDF «Мятный Батлер / Призмо», стр. 1).
+  enqueueTrigger(draft, ctx, 'start_of_turn', { player: pid });
+  drainTriggers(draft, ctx);
+  afterEffects(draft, ctx);
+  if ((draft as MatchState).status === 'finished' || p.eliminated) return;
+
   // Добор: free draws are automatic (docs/RULES.md, «Ход игрока»).
   draft.phase = 'draw';
   emit(ctx, { type: 'phase_changed', player: pid, phase: 'draw' });
-  enqueueTrigger(draft, ctx, 'start_of_turn', { player: pid });
   drawCards(draft, ctx, pid, ctx.config.freeDrawsPerTurn);
 
   draft.phase = 'main';
   emit(ctx, { type: 'phase_changed', player: pid, phase: 'main' });
   p.actions = ctx.config.actionsPerTurn;
   drainTriggers(draft, ctx);
+  afterEffects(draft, ctx);
 }
 
 /**
@@ -141,6 +147,8 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
     enqueueTrigger(draft, ctx, 'end_of_turn', { player: pid });
   }
   drainTriggers(draft, ctx);
+  afterEffects(draft, ctx);
+  if (draft.status === 'finished') return;
   draft.castSpells = [];
   // 'next_turn' бафы живут до конца СЛЕДУЮЩЕГО хода (docs §H12); обычные
   // this_turn-бафы (без untilTurn) сгорают здесь же, как и раньше.

@@ -1,4 +1,13 @@
-import { createReadStream, cpSync, existsSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
@@ -6,6 +15,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const contentDir = resolve(here, '../../content');
+const distDir = resolve(here, 'dist');
 
 const MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -14,7 +24,40 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
 };
 
-// Serves the repo-root content/ to the client: middleware in dev, copied art in build.
+/** Incrementally sync a file or directory so unchanged content assets are not rewritten every build. */
+function syncPath(source: string, target: string): void {
+  const srcStat = statSync(source);
+  if (!srcStat.isDirectory()) {
+    const srcMtime = Math.trunc(srcStat.mtimeMs);
+    const tgtStat = existsSync(target) ? statSync(target) : null;
+    if (tgtStat && !tgtStat.isDirectory() && tgtStat.size === srcStat.size && Math.trunc(tgtStat.mtimeMs) === srcMtime) {
+      return;
+    }
+    copyFileSync(source, target);
+    utimesSync(target, srcStat.atime, srcStat.mtime);
+    return;
+  }
+
+  mkdirSync(target, { recursive: true });
+  const srcEntries = readdirSync(source, { withFileTypes: true });
+  const expected = new Set(srcEntries.map((e) => e.name));
+  for (const existing of readdirSync(target, { withFileTypes: true })) {
+    if (!expected.has(existing.name)) {
+      rmSync(join(target, existing.name), { recursive: true, force: true });
+    }
+  }
+  for (const entry of srcEntries) {
+    const srcChild = join(source, entry.name);
+    const tgtChild = join(target, entry.name);
+    if (entry.isDirectory()) {
+      syncPath(srcChild, tgtChild);
+    } else if (entry.isFile()) {
+      syncPath(srcChild, tgtChild);
+    }
+  }
+}
+
+// Serves the repo-root content/ to the client: middleware in dev, incrementally synced art in build.
 function contentAssets(): Plugin {
   return {
     name: 'card-wars-content-assets',
@@ -37,13 +80,22 @@ function contentAssets(): Plugin {
         createReadStream(filePath).pipe(res);
       });
     },
+    buildStart() {
+      // Clean stale bundle artifacts without wiping dist/content so incremental builds skip copying ~1,900 assets.
+      if (!existsSync(distDir)) return;
+      for (const entry of readdirSync(distDir)) {
+        if (entry === 'content') continue;
+        rmSync(join(distDir, entry), { recursive: true, force: true });
+      }
+    },
     closeBundle() {
       // Card scans, hero portraits, and land tiles are served as static assets (docs/UI-3D.md, docs/UI.md).
       const targets = ['cards', 'heroes', 'lands', 'other', 'index.json', 'index.min.json'];
+      mkdirSync(join(distDir, 'content'), { recursive: true });
       for (const t of targets) {
         const source = join(contentDir, t);
-        const target = resolve(here, 'dist/content', t);
-        if (existsSync(source)) cpSync(source, target, { recursive: true });
+        const target = join(distDir, 'content', t);
+        if (existsSync(source)) syncPath(source, target);
       }
     },
   };
@@ -61,6 +113,8 @@ export default defineConfig({
     },
   },
   build: {
+    emptyOutDir: false,
+    reportCompressedSize: false,
     chunkSizeWarningLimit: 750,
     rollupOptions: {
       output: {

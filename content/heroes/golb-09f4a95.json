@@ -10,5 +10,66 @@
   "id": "golb-09f4a95",
   "kind": "hero",
   "image": "/content/heroes/golb-09f4a95.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "golb_burn_immunity",
+    "text": "Жетоны ожога не наносят урон твоим существам в начале хода."
+  },
+  "abilities": [
+    {
+      "kind": "passive",
+      "trigger": "on_coin_flip",
+      "optional": true,
+      "oncePerTurn": true,
+      "targets": [
+        {
+          "kind": "choose_option",
+          "options": [
+            "Подожги существо",
+            "Заморозь землю"
+          ],
+          "label": "ГОЛБ: выбери эффект"
+        },
+        {
+          "kind": "own_creature"
+        },
+        {
+          "kind": "own_landscape"
+        }
+      ],
+      "effect": [
+        {
+          "op": "burn_creature",
+          "target": {
+            "kind": "choice",
+            "index": 1
+          },
+          "amount": 1,
+          "conditions": [
+            {
+              "kind": "if_option",
+              "index": 0,
+              "option": "Подожги существо"
+            }
+          ]
+        },
+        {
+          "op": "freeze_land",
+          "target": {
+            "kind": "choice",
+            "index": 2
+          },
+          "frozen": true,
+          "conditions": [
+            {
+              "kind": "if_option",
+              "index": 0,
+              "option": "Заморозь землю"
+            }
+          ]
+        }
+      ],
+      "text": "Один раз за ход, когда ты впервые подкидываешь монету, ты можешь поджечь одно из своих существ или заморозить одну свою землю."
+    }
+  ]
 }

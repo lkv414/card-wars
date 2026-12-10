@@ -1,12 +1,11 @@
 import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { catalog, cards, heroes, type CardData, type LandType } from '@card-wars/content';
+import { catalog, heroes, type CardData, type LandType } from '@card-wars/content';
 import { computeZoomOrigin } from './cardZoom';
 import { LAND_META, resolveLandImageUrl } from './landImages';
 import { IconSparkles, IconSword, IconTower } from '../components/Icons';
 
-const cardById = new Map(cards.map((c) => [c.id, c]));
 const TARGET_ZOOM_WIDTH_PX = 224;
-const HOLD_DELAY_MS = 180;
+const HOLD_DELAY_MS = 320;
 
 function applyDynamicZoom(slotEl: HTMLElement) {
   const visual = slotEl.querySelector<HTMLElement>('.deck-preview__visual');
@@ -40,7 +39,7 @@ export function DeckPreview({
     const curve: Record<'0' | '1' | '2' | '3+', number> = { '0': 0, '1': 0, '2': 0, '3+': 0 };
     const types = { creature: 0, spell: 0, building: 0 };
     for (const cardId of deck.cards) {
-      const card = catalog.getCard(cardId) ?? cardById.get(cardId);
+      const card = catalog.getCard(cardId);
       if (!card) continue;
       if (card.cost <= 0) curve['0']++;
       else if (card.cost === 1) curve['1']++;
@@ -106,7 +105,7 @@ export function DeckPreview({
           >
             <div className="deck-preview__visual">
               {hero.image ? (
-                <img src={hero.image} alt={hero.name} draggable={false} fetchPriority="high" />
+                <img src={hero.image} alt={hero.name} draggable={false} decoding="async" fetchPriority="high" />
               ) : (
                 <span className="deck-preview__hero-fallback">{hero.name}</span>
               )}
@@ -127,7 +126,7 @@ export function DeckPreview({
                 className={`deck-preview__land land-bg--${landType}`}
                 title={`${idx + 1}. ${meta.label}`}
               >
-                {imgUrl && <img src={imgUrl} alt={meta.label} draggable={false} fetchPriority="high" />}
+                {imgUrl && <img src={imgUrl} alt={meta.label} draggable={false} decoding="async" fetchPriority="high" />}
                 <span className="deck-preview__land-label">{meta.shortLabel}</span>
               </div>
             );
@@ -177,7 +176,7 @@ export function DeckPreview({
 
       <div className="deck-preview__cards">
         {deck.cards.map((cardId, idx) => {
-          const card: CardData | undefined = catalog.getCard(cardId) ?? cardById.get(cardId);
+          const card: CardData | undefined = catalog.getCard(cardId);
           const key = `card-${idx}`;
           return (
             <div
@@ -193,7 +192,13 @@ export function DeckPreview({
             >
               <div className="deck-preview__visual">
                 {card?.image ? (
-                  <img src={card.image} alt={card.name} loading="eager" draggable={false} />
+                  <img
+                    src={card.image}
+                    alt={card.name}
+                    loading={idx < 10 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    draggable={false}
+                  />
                 ) : (
                   <span className="deck-preview__card-fallback">{card?.name ?? cardId}</span>
                 )}

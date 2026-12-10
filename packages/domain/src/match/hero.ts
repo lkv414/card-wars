@@ -1,13 +1,14 @@
 import type { Draft } from 'immer';
-import { afterEffects } from '../deaths';
+import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
-import { killInstance } from '../damage';
+import { currentLives, setLives } from '../damage';
 import { emit, instance, moveId, player } from '../util';
-import { costPicks, costPicksCount, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
+import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { noteDiscard } from '../mechanics/effects';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
+import { lastAliveInOrder } from './turn';
 import { runAbilityDirect } from '../mechanics/dispatch';
 import { conditionsHold } from '../mechanics/modifiers';
 import { validateChoices } from '../mechanics/resolve';
@@ -26,20 +27,37 @@ export function handleHeroAbility(
 ): void {
   if (draft.status === 'finished') throw new DomainError('match_finished', 'match is finished');
   if (draft.status !== 'running') throw new DomainError('match_not_running', 'match is not running');
+  if (draft.players[playerId]?.eliminated) throw new DomainError('not_your_turn', 'player is eliminated');
   if (!isActive(draft, playerId)) throw new DomainError('not_your_turn', `not ${playerId}'s turn`);
   if (draft.players[playerId]!.battleReady) {
     throw new DomainError('wrong_phase', 'player is ready for battle');
   }
   if (draft.phase !== 'main') throw new DomainError('wrong_phase', `phase is ${draft.phase}`);
 
+  // FFA 3–4 round 1: non-last alive players cannot use hero ability; last alive player CAN (TZ §2.1).
+  if (
+    draft.round === 1 &&
+    draft.mode === 'ffa' &&
+    draft.order.length >= 3 &&
+    playerId !== lastAliveInOrder(draft)
+  ) {
+    throw new DomainError('floop_forbidden_first_turn', 'hero ability is forbidden in the first round');
+  }
+
   const hero = ctx.catalog.getHero(player(draft, playerId).heroId);
-  const ability = hero?.ability;
+  const allHeroAbilities = [
+    ...(hero?.ability ? [hero.ability] : []),
+    ...(hero?.abilities ?? []),
+  ];
+  const abilityIndex = allHeroAbilities.findIndex((a) => a.kind === 'active');
+  const ability = abilityIndex >= 0 ? allHeroAbilities[abilityIndex] : undefined;
   if (!hero || !ability || ability.kind !== 'active') {
     throw new DomainError('hero_has_no_ability', `hero ${hero?.id ?? playerId} has no active ability`);
   }
 
-  const useKey = `${playerId}:hero:0`;
-  if (ability.oncePerTurn && draft.abilityUses[useKey] === draft.turn) {
+  const useKey = `${playerId}:hero:${abilityIndex}`;
+  const legacyKey = `${playerId}:hero:0`;
+  if (ability.oncePerTurn && (draft.abilityUses[useKey] === draft.turn || draft.abilityUses[legacyKey] === draft.turn)) {
     throw new DomainError('ability_already_used', 'hero ability is once per turn');
   }
   if (ability.maxUsesPerTurn !== undefined && (draft.abilityUseCounts[useKey] ?? 0) >= ability.maxUsesPerTurn) {
@@ -52,17 +70,24 @@ export function handleHeroAbility(
     throw new DomainError('insufficient_actions', `hero ability costs ${cost} actions`);
   }
 
+  const allTargets = targets ?? [];
   const interactiveArray = Array.isArray(ability.effect);
-  const discardCount = handCostPicksCount(ability.additionalCost);
-  const costCount = costPicksCount(ability.additionalCost);
+  const discardCount = handCostPicksCount(ability.additionalCost, allTargets);
+  const costCount = costPicksCount(ability.additionalCost, allTargets);
   const declaredAsks = ability.targets ?? [];
-  const expectedTargets = costCount + (interactiveArray ? 0 : declaredAsks.length);
-  if ((targets?.length ?? 0) !== expectedTargets) {
+  const hasPrecollectedTargets = interactiveArray && declaredAsks.length > 0 && allTargets.length === costCount + declaredAsks.length;
+  const expectedTargets =
+    interactiveArray && !hasPrecollectedTargets ? costCount : costCount + declaredAsks.length;
+  if (allTargets.length !== expectedTargets) {
     throw new DomainError('target_required', interactiveArray ? 'ability takes its choices during resolution' : `hero ability needs ${expectedTargets} targets`);
   }
-  const allTargets = targets ?? [];
-  const handPicks = costPicks(allTargets, discardCount, playerId, draft);
-  if (!interactiveArray && declaredAsks.length > 0) {
+  const handPicks = costPicks(allTargets, discardCount, playerId, draft, ctx, ability.additionalCost);
+  const floopPicks = floopCostPicks(allTargets, discardCount, ability.additionalCost, draft, playerId);
+  const sacPicks = sacrificePicks(allTargets, discardCount, ability.additionalCost, draft, ctx, playerId);
+  if (ability.additionalCost?.payLife && currentLives(draft, playerId) < ability.additionalCost.payLife) {
+    throw new DomainError('condition_not_met', 'not enough lives for additional cost');
+  }
+  if ((!interactiveArray || hasPrecollectedTargets) && declaredAsks.length > 0) {
     validateChoices(draft, ctx, { player: playerId, instanceId: null }, declaredAsks, allTargets.slice(costCount));
   }
   // Условие до оплаты (docs/MECHANICS-V2.md §6).
@@ -71,6 +96,11 @@ export function handleHeroAbility(
   }
 
   p.actions -= cost;
+  if (ability.additionalCost?.payLife) {
+    const nextLives = currentLives(draft, playerId) - ability.additionalCost.payLife;
+    setLives(draft, playerId, nextLives);
+    emit(ctx, { type: 'lives_changed', player: playerId, delta: -ability.additionalCost.payLife, lives: nextLives });
+  }
   for (const pickId of handPicks) {
     const pickInst = instance(draft, pickId);
     pickInst.location = 'discard';
@@ -84,17 +114,24 @@ export function handleHeroAbility(
     });
     noteDiscard(draft, ctx, playerId, { instanceId: pickId, cardId: pickInst.cardId, from: 'hand' });
   }
-  for (const pickId of sacrificePicks(allTargets, discardCount, ability.additionalCost, draft, ctx, playerId)) {
-    killInstance(draft, ctx, pickId);
+  for (const pickId of floopPicks) {
+    instance(draft, pickId).flipped = true;
+    emit(ctx, { type: 'floop_used', player: playerId, instanceId: pickId, cardId: instance(draft, pickId).cardId, paidActions: 0 });
+  }
+  for (const pickId of sacPicks) {
+    destroyInstanceWithTriggers(draft, ctx, pickId);
   }
 
-  runAbilityDirect(draft, ctx, { player: playerId, instanceId: null }, ability, interactiveArray ? [] : allTargets.slice(costCount), {
+  runAbilityDirect(draft, ctx, { player: playerId, instanceId: null }, ability, !interactiveArray || hasPrecollectedTargets ? allTargets.slice(costCount) : [], {
     player: playerId,
     instanceId: null,
     cardId: null,
-    abilityIndex: 0,
+    abilityIndex,
   });
-  if (ability.oncePerTurn) draft.abilityUses[useKey] = draft.turn;
+  if (ability.oncePerTurn) {
+    draft.abilityUses[useKey] = draft.turn;
+    draft.abilityUses[legacyKey] = draft.turn;
+  }
   if (ability.maxUsesPerTurn !== undefined) {
     draft.abilityUseCounts[useKey] = (draft.abilityUseCounts[useKey] ?? 0) + 1;
   }

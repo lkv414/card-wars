@@ -10,5 +10,16 @@
   "id": "peppermint-butler-457a20c",
   "kind": "hero",
   "image": "/content/heroes/peppermint-butler-457a20c.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_leave_play",
+    "mechanic": "peppermint_butler_leave_ping",
+    "text": "Один раз за ход, если одно из твоих существ выходит из игры, нанеси 2 урона существу под контролем соперника.",
+    "oncePerTurn": true,
+    "targets": [
+      {
+        "kind": "opponent_creature"
+      }
+    ]
+  }
 }

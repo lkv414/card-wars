@@ -15,5 +15,6 @@
   "id": "giant-red-salamander-cb355ff",
   "kind": "card",
   "image": "/content/cards/lava/giant-red-salamander-cb355ff.webp",
-  "abilities": []
+  "abilities": [],
+  "flavorOnly": true
 }

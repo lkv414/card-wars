@@ -19,17 +19,67 @@
     {
       "kind": "active",
       "cost": 0,
-      "effect": {
-        "op": "heal",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "amount": 2
-      },
       "targets": [
         {
           "kind": "own_creature"
+        },
+        {
+          "kind": "choose_option",
+          "options": [
+            "Снять 2 урона",
+            "Убрать 1 жетон"
+          ],
+          "label": "Выбери эффект"
+        },
+        {
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "exact_k",
+            "tokenTypes": [
+              "burn",
+              "shield",
+              "attack_token",
+              "defense_token"
+            ],
+            "min": 1,
+            "max": 1,
+            "targetRef": {
+              "kind": "choice",
+              "index": 0
+            }
+          },
+          "label": "Убери 1 жетон (кроме урона)"
+        }
+      ],
+      "effect": [
+        {
+          "op": "heal",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "amount": 2,
+          "conditions": [
+            {
+              "kind": "if_option",
+              "index": 1,
+              "option": "Снять 2 урона"
+            }
+          ]
+        },
+        {
+          "op": "remove_tokens",
+          "removal": {
+            "kind": "choice",
+            "index": 2
+          },
+          "conditions": [
+            {
+              "kind": "if_option",
+              "index": 1,
+              "option": "Убрать 1 жетон"
+            }
+          ]
         }
       ],
       "text": "Поглощение ФЛЮП >>> Сними 2 урона или убери 1 жетон (кроме урона) с выбранного дружественного существа."

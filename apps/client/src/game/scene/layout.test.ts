@@ -12,13 +12,17 @@ import {
   ROW_Z,
   ZONE_COUNT,
   boardTransform,
+  buildingSlotOffset,
   deckLocalFor,
   discardLocalFor,
   heroLocalFor,
   livesLocalFor,
   localToWorld,
+  overMyDiscard,
+  overMyDiscardRay,
   picnicPropOffsetsFor,
   playerAccessoriesTransform,
+  playerSeatPose,
   playmatSizeFor,
   slotLocalZ,
   worldOfCompanion,
@@ -306,6 +310,8 @@ describe('Coordinate transformations and zone hit testing', () => {
       flipped: false,
       effAttack: 1,
       effDefense: 1,
+      absorbed: [],
+      muted: false,
     };
     view.players.p1!.zones[1]!.creature = { ...cardBase, instanceId: 'cr-1' };
     view.players.p2!.zones[2]!.building = { ...cardBase, instanceId: 'bd-2' };
@@ -382,6 +388,8 @@ describe('Coordinate transformations and zone hit testing', () => {
       flipped: false,
       effAttack: 1,
       effDefense: 1,
+      absorbed: [],
+      muted: false,
     };
     view.players.p1!.zones[1]!.creature = { ...cardBase, instanceId: 'cr-1' };
     view.players.p2!.zones[2]!.building = { ...cardBase, instanceId: 'bd-2' };
@@ -490,5 +498,74 @@ describe('Playmat sizing and picnic prop offsets', () => {
     expect(picnicPropOffsetsFor(960)).toEqual({ x: 560, z: 420 });
     expect(picnicPropOffsetsFor(1600)).toEqual({ x: 880, z: 880 });
     expect(picnicPropOffsetsFor(1760)).toEqual({ x: 960, z: 960 });
+  });
+});
+
+describe('Multi-building stagger & FFA playerSeatPose transitions', () => {
+  it('centers single building and staggers >=2 buildings side-by-side inside land bounds', () => {
+    expect(buildingSlotOffset(0, 1)).toEqual([0, 0, 0]);
+    const b0 = buildingSlotOffset(0, 2);
+    const b1 = buildingSlotOffset(1, 2);
+    expect(b0[0]).toBeLessThan(0);
+    expect(b1[0]).toBeGreaterThan(0);
+    expect(b1[1]).toBeGreaterThan(b0[1]);
+    // Both cards stay completely inside ±LAND_W/2 = ±66.5
+    expect(Math.abs(b0[0]) + CARD_W / 2).toBeLessThanOrEqual(LAND_W / 2);
+    expect(Math.abs(b1[0]) + CARD_W / 2).toBeLessThanOrEqual(LAND_W / 2);
+
+    const view = makeMockView(['p1', 'p2']);
+    const base = {
+      cardId: 'test-b',
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      burnTokens: 0,
+      flipped: false,
+      effAttack: 0,
+      effDefense: 0,
+      absorbed: [],
+      muted: false,
+    };
+    const m0 = { ...base, instanceId: 'b-early' };
+    const m1 = { ...base, instanceId: 'b-late' };
+    view.players.p1!.zones[0] = { creature: null, building: m0, buildings: [m0, m1] };
+    const w0 = worldOfInstance(view, 'b-early')!;
+    const w1 = worldOfInstance(view, 'b-late')!;
+    expect(w0[0]).toBeLessThan(w1[0]);
+  });
+
+  it('recomputes playerSeatPose cleanly across FFA 4 -> 3 -> 2 eliminations', () => {
+    const view = makeMockView(['p1', 'p2', 'p3', 'p4'], 'p1');
+    const pose4 = playerSeatPose(view, 'p2')!;
+    expect(pose4).not.toBeNull();
+    expect(pose4.zones).toHaveLength(4);
+    expect(pose4.rotationY).toBeCloseTo(Math.PI / 2, 4);
+
+    // Eliminate p4 -> 3-player triangle
+    view.players.p4!.eliminated = true;
+    expect(playerSeatPose(view, 'p4')).toBeNull();
+    const pose3 = playerSeatPose(view, 'p2')!;
+    expect(pose3.rotationY).toBeCloseTo((2 * Math.PI) / 3, 4);
+
+    // Eliminate p3 -> 1v1
+    view.players.p3!.eliminated = true;
+    expect(playerSeatPose(view, 'p3')).toBeNull();
+    const pose2 = playerSeatPose(view, 'p2')!;
+    expect(pose2.rotationY).toBeCloseTo(Math.PI, 4);
+    expect(pose2.zones[0]!.rotation).toBeCloseTo(Math.PI, 4);
+  });
+
+  it('requires pointer/ray directly over discard pile bounds (no 95mm spillover)', () => {
+    const view = makeMockView(['p1', 'p2']);
+    const d = worldOfDiscard(view, 'p1')!;
+    expect(overMyDiscard(view, d[0], d[2])).toBe(true);
+    expect(overMyDiscard(view, d[0] + 24, d[2] + 30)).toBe(true);
+    // Outside card dimensions (65mm away from center) must reject drop
+    expect(overMyDiscard(view, d[0] - 65, d[2])).toBe(false);
+    expect(overMyDiscard(view, d[0], d[2] + 65)).toBe(false);
+    // Ray straight down onto discard pile vs 65mm left of center
+    expect(overMyDiscardRay(view, d[0], 400, d[2], 0, -1, 0)).toBe(true);
+    expect(overMyDiscardRay(view, d[0] - 65, 400, d[2], 0, -1, 0)).toBe(false);
   });
 });

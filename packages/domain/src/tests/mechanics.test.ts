@@ -255,20 +255,24 @@ describe('механики v2: каркас', () => {
       s = ok(s, { type: 'play_card', player: P2, instanceId: handCardId(s, P2, 'vanilla-corn'), zone: 3 }).state;
       s = ok(s, { type: 'go_battle', player: P2 }).state; // круг 2, ход p1
       const cornId = s.players[P2]!.zones[3]!.creature!;
-      // своя цель — invalid_choice (враг ждётся)
+      // ставим существо p2 в зону 0 (в 1v1 она смотрит на зону 3 у p1 — не та линия для снайпера в зоне 0)
+      s = produce(s, (d) => {
+        d.players[P2]!.zones[3]!.creature = null;
+        d.instances[cornId]!.zone = 0;
+        d.players[P2]!.zones[0]!.creature = cornId;
+      });
       const wrong = applyCommand(
         s,
         { type: 'floop', player: P1, instanceId: sniperId, targets: [{ kind: 'creature', instanceId: cornId }] },
         deps,
       );
-      // corn — противник на зеркальной зоне 3, снайпер в зоне 0: линия не та → invalid_choice
       expect(wrong.ok).toBe(false);
       if (!wrong.ok) expect(wrong.rejected.code).toBe('invalid_choice');
-      // ставим существо p2 напротив снайпера нельзя (ход p1) — проверяем через мутацию: переносим corn в зону 0
+      // Возвращаем corn в зеркальную зону 3 (смотрит на зону 0 у p1)
       s = produce(s, (d) => {
-        d.players[P2]!.zones[3]!.creature = null;
-        d.instances[cornId]!.zone = 0;
-        d.players[P2]!.zones[0]!.creature = cornId;
+        d.players[P2]!.zones[0]!.creature = null;
+        d.instances[cornId]!.zone = 3;
+        d.players[P2]!.zones[3]!.creature = cornId;
       });
       s = ok(s, { type: 'floop', player: P1, instanceId: sniperId, targets: [{ kind: 'creature', instanceId: cornId }] }).state;
       expect(s.instances[cornId]!.damage).toBe(2 + 1); // ответка круга 1 + флюп

@@ -295,8 +295,8 @@
   .ui-v2 .main-menu-version {
     font-size: 11px;
     font-weight: 700;
-    opacity: 0.78;
-    }
+    color: var(--cw-cream);
+  }
 
   /* --- Decks Screen --- */
   .ui-v2.decks-page {
@@ -391,6 +391,7 @@
   .ui-v2 .deck-card {
     position: relative;
     z-index: 1;
+    container: deck-card / inline-size;
     min-height: 224px;
     margin: 0;
     display: flex;
@@ -591,6 +592,7 @@
 
   /* --- Reusable Deck Preview (DecksScreen + Lobby) --- */
   .ui-v2 .deck-preview {
+    container: deck-preview / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -665,6 +667,27 @@
     display: grid;
     grid-template-columns: repeat(10, minmax(0, 1fr));
     gap: 3px;
+  }
+
+  @container deck-preview (inline-size < 240px) {
+    .ui-v2 .deck-preview__cards {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+    }
+  }
+
+  @container deck-preview (inline-size >= 240px) and (inline-size < 320px) {
+    .ui-v2 .deck-preview__cards {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 4px;
+    }
+  }
+
+  @container deck-preview (inline-size >= 320px) and (inline-size < 420px) {
+    .ui-v2 .deck-preview__cards {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 3px;
+    }
   }
 
   .ui-v2 .deck-preview__card {
@@ -1795,6 +1818,7 @@
 
   .ui-v2 .cw-card-tile:hover .cw-card-fav,
   .ui-v2 .cw-card-tile.is-hold-zoomed .cw-card-fav,
+  .ui-v2 .cw-card-fav:focus-visible,
   .ui-v2 .cw-card-fav.is-fav {
     opacity: 1;
   }
@@ -2725,15 +2749,15 @@
     pointer-events: auto;
   }
 
-  /* State 2: Desktop Expanded Sidebar */
+  /* State 2: Desktop Expanded Sidebar (1/5 - 1/4 width) */
   .game-sidebar.hud-sidebar,
   .game-sidebar.hud-sidebar.cw-sidebar-felt {
     position: relative;
     isolation: isolate;
-    flex: 0 0 256px;
-    width: 256px;
-    min-width: 256px;
-    max-width: 256px;
+    flex: 0 0 clamp(224px, 21vw, 260px);
+    width: clamp(224px, 21vw, 260px);
+    min-width: 224px;
+    max-width: 260px;
     height: 100%;
     overflow: visible;
     z-index: 20;
@@ -2783,6 +2807,7 @@
   .game-sidebar.hud-sidebar.collapsed .status-section,
   .game-sidebar.hud-sidebar.collapsed .players-section,
   .game-sidebar.hud-sidebar.collapsed .mulligan-section,
+  .game-sidebar.hud-sidebar.collapsed .pause-section,
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-journal-panel,
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-title,
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-phase-badge,
@@ -2796,15 +2821,40 @@
     display: none;
   }
 
+  .game-sidebar.hud-sidebar.collapsed .hud-sidebar-header {
+    padding: 6px 4px;
+    align-items: center;
+  }
+
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-scroll {
-    padding: var(--space-2) 6px;
+    padding: 6px 4px;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed .hud-sidebar-section {
+    width: 100%;
+    align-items: center;
   }
 
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-action-btn,
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-battle-btn,
   .game-sidebar.hud-sidebar.collapsed .hud-sidebar-danger-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
     justify-content: center;
-    padding: var(--space-2) var(--space-1);
+    position: relative;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed .btn-counter-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    font-size: 9px;
+    padding: 1px 4px;
   }
 
   .hud-sidebar-collapsed-head {
@@ -2812,12 +2862,14 @@
     align-items: center;
     justify-content: center;
     width: 100%;
-    padding: var(--space-1) 0;
+    padding: 2px 0;
   }
 
   .hud-sidebar-toggle-btn.is-expand-btn {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     background: var(--cw-felt);
     border: 2px solid var(--cw-ink);
     color: var(--cw-cream);
@@ -2898,6 +2950,8 @@
     border: 1.5px solid var(--cw-ink);
     color: var(--cw-cream);
     border-radius: 8px;
+    min-width: 26px;
+    min-height: 26px;
     padding: 3px var(--space-2);
     font-size: 11px;
     font-weight: 800;
@@ -3256,7 +3310,11 @@
 
   .hud-player-row.active-turn {
     border-color: var(--cw-gold);
-    background: #4d704a;
+    background: #3a5a38;
+  }
+
+  .hud-player-row.active-turn .player-hero {
+    color: var(--cw-cream);
   }
 
   .hud-player-row.eliminated {
@@ -3331,6 +3389,9 @@
   }
 
   .player-row-right .badge-dead {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     background: var(--cw-red);
     color: var(--cw-paper-bright);
   }
@@ -3700,6 +3761,13 @@
     z-index: 1200;
   }
 
+  html[data-quality='low'] .overlay,
+  html[data-quality='low'] .diegetic-finish-backdrop,
+  html[data-quality='low'] .pwa-modal-backdrop,
+  html[data-quality='low'] .hud-sidebar-backdrop {
+    backdrop-filter: none;
+  }
+
   .panel {
     background: var(--cw-felt);
     border: 3px solid var(--cw-ink);
@@ -3817,7 +3885,7 @@
     top: 16px;
     left: 50%;
     transform: translateX(-50%);
-    max-width: 380px;
+    max-width: min(380px, calc(100% - 24px));
     background: #fde2e0;
     border: 2px solid var(--cw-red);
     color: #7d1a13;
@@ -3829,21 +3897,56 @@
     box-shadow: var(--ui-shadow-sm);
   }
 
-  /* Hand Collapse Control Overlay (inside .game-3d-viewport) */
-  .hud-hand-control-overlay {
+  .hud-hint {
     position: absolute;
-    bottom: 8px;
+    top: 16px;
     left: 50%;
     transform: translateX(-50%);
+    max-width: min(400px, calc(100% - 24px));
+    background: var(--cw-paper);
+    border: 2px solid var(--cw-ink);
+    color: var(--cw-ink);
+    border-radius: 10px;
+    padding: var(--space-2) 14px;
+    font-size: 13px;
+    font-weight: 800;
+    z-index: 88;
+    box-shadow: var(--ui-shadow-sm);
+    pointer-events: none;
+  }
+
+  .hud-pause-banner.cw-felt-box {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: min(440px, calc(100% - 24px));
+    padding: 7px 14px;
+    border-color: #f59e0b;
+    background: rgba(36, 51, 38, 0.96);
+    color: var(--cw-cream);
+    font-size: 13px;
+    font-weight: 700;
+    z-index: 86;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* Hand Collapse Control Overlay (inside .game-3d-viewport, anchored bottom-left clear of the card fan) */
+  .hud-hand-control-overlay {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     z-index: 25;
     pointer-events: auto;
   }
 
   .hud-hand-control-overlay.is-collapsed {
-    bottom: 8px;
+    bottom: 10px;
+    left: 10px;
   }
 
   .hud-hand-toggle-btn {
@@ -4078,12 +4181,12 @@
     filter: brightness(1.06);
   }
 
-  /* Mobile Orientation Gate (Green Felt + Beige Paper) */
+  /* Mandatory Portrait Orientation Gate (Green Felt + Beige Paper) on ALL portrait viewports */
   .diegetic-orientation-gate {
     display: none;
   }
 
-  @media (orientation: portrait) and (max-width: 900px) {
+  @media (orientation: portrait) {
     .diegetic-orientation-gate {
       display: flex;
       position: fixed;
@@ -4093,7 +4196,8 @@
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: var(--space-4);
+      padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
+        max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
       color: var(--cw-cream);
       pointer-events: auto;
     }
@@ -4846,104 +4950,156 @@
     }
   }
 
-  /* State 4: Mobile Game Drawer + Editor/Lobby/Menu Mobile (<= 768px) */
-  @media (max-width: 768px) {
+  /* State 4: Compact Landscape / Mobile Game Strip (~52px) + 1/5–1/4 Overlay Drawer */
+  @media (max-height: 540px), (max-width: 768px) {
     :root {
-      --hud-sidebar-w: 0px;
+      --hud-sidebar-w: 52px;
     }
 
     .hud.hud-viewport-overlay {
       right: 0;
     }
 
-    .game-sidebar.hud-sidebar,
-    .game-sidebar.hud-sidebar.cw-sidebar-felt {
+    .hud-compact-rail-spacer {
+      flex: 0 0 clamp(50px, 6.5vw, 56px);
+      width: clamp(50px, 6.5vw, 56px);
+      height: 100%;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact,
+    .game-sidebar.hud-sidebar.cw-sidebar-felt.is-compact {
+      flex: 0 0 clamp(50px, 6.5vw, 56px);
+      width: clamp(50px, 6.5vw, 56px);
+      min-width: 50px;
+      max-width: 56px;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open,
+    .game-sidebar.hud-sidebar.cw-sidebar-felt.is-compact.mobile-open {
       position: fixed;
       top: 0;
       right: 0;
       bottom: 0;
       flex: none;
-      width: 280px;
-      min-width: 0;
-      max-width: 85vw;
+      width: clamp(232px, 31vw, 286px);
+      min-width: 232px;
+      max-width: 286px;
       z-index: 200;
-      transform: translateX(100%);
-      pointer-events: none;
-      overflow: hidden;
+      transform: translateX(0);
+      pointer-events: auto;
+      overflow: visible;
       box-shadow: -8px 0 32px rgba(10, 18, 12, 0.7);
     }
 
-    .game-sidebar.hud-sidebar.mobile-open,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open {
-      width: 280px;
-      min-width: 0;
-      max-width: 85vw;
-      transform: translateX(0);
-      pointer-events: auto;
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-header {
+      padding: 6px 8px;
+      gap: 4px;
     }
 
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .status-section,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .players-section,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .mulligan-section,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .hud-sidebar-journal-panel,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .hud-team-readiness,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .section-label {
-      display: flex;
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-header-top {
+      flex-wrap: nowrap;
+      gap: 4px;
     }
 
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .hud-sidebar-title,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .hud-sidebar-phase-badge,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .battle-label,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .btn-label,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .btn-badge,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .btn-sub,
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .btn-dropdown-arrow {
-      display: revert;
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-header-actions {
+      gap: 4px;
     }
 
-    .hud-sidebar-floating-tab,
-    .hud-sidebar-toggle-btn {
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-quality-toggle,
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-mobile-close {
+      min-width: 34px;
+      min-height: 34px;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-toggle-btn {
       display: none;
     }
 
-    .hud-sidebar-mobile-close {
-      display: flex;
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-mobile-close {
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-scroll {
+      padding: 6px 8px;
+      gap: 6px;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-status-card {
+      padding: 6px 8px;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .players-section .section-label {
+      display: none;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-players-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-player-row {
+      padding: 4px 6px;
+      min-height: 36px;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-player-row .player-hero,
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-player-row .player-cam-pin {
+      display: none;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .actions-section,
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .utils-section {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-journal-panel {
+      grid-column: 1 / -1;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-battle-btn,
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-action-btn,
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-danger-btn {
+      min-height: 38px;
+      padding: 6px 8px;
+      font-size: 12px;
     }
 
     .hud-sidebar-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(18, 28, 20, 0.65);
-      backdrop-filter: blur(4px);
+      background: rgba(18, 28, 20, 0.58);
+      backdrop-filter: blur(3px);
       z-index: 190;
     }
 
-    .hud-emotes-popover {
-      right: 0;
-      bottom: calc(100% + 8px);
-      width: 100%;
-    }
-
-    .hud-hand-control-overlay {
-      bottom: 66px;
-    }
-
-    .hud-hand-control-overlay.is-collapsed {
-      bottom: 66px;
-    }
-
-    .hud-mobile-bottom-bar {
-      display: flex;
-      position: fixed;
+    .game-sidebar.hud-sidebar.is-compact .hud-emotes-popover {
+      right: calc(100% + 8px);
       bottom: 12px;
-      left: 12px;
-      right: 12px;
-      height: 48px;
-      gap: var(--space-2);
-      z-index: 40;
-      pointer-events: auto;
+      width: min(230px, calc(100vw - 80px));
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .hud-hand-control-overlay,
+    .hud-hand-control-overlay.is-collapsed {
+      bottom: 6px;
+    }
+
+    .hud-hand-toggle-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      min-height: 36px;
     }
 
     .hud-mobile-mulligan-bar {
@@ -4952,71 +5108,61 @@
       justify-content: center;
       gap: var(--space-2);
       position: fixed;
-      bottom: 70px;
+      bottom: 52px;
       left: 12px;
-      right: 12px;
+      right: 68px;
       padding: 8px 12px;
       z-index: 42;
       pointer-events: auto;
     }
 
-    .hud-mobile-btn-battle {
-      flex: 1;
-      min-height: 48px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: var(--space-2);
+    .hud-error,
+    .hud-hint,
+    .hud-pause-banner.cw-felt-box {
+      top: 10px;
+      max-width: min(360px, calc(100% - 24px));
     }
 
-    .hud-mobile-btn-menu {
-      min-width: 84px;
-      min-height: 48px;
-      padding: 0 12px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 1px;
-      background: var(--cw-bg-felt-deep);
-      border: 2px solid var(--cw-ink);
-      border-radius: 12px;
-      color: var(--cw-cream);
-      font-size: 11px;
-      position: relative;
-      cursor: pointer;
+    /* Compact Finish Overlay on short landscape so Rematch/Journal/Menu never clip */
+    .diegetic-finish-card {
+      max-height: 94dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 14px 16px;
+      gap: 10px;
     }
 
-    .hud-mobile-btn-menu .btn-icon {
+    .finish-symbol {
+      font-size: 36px;
+    }
+
+    .finish-title {
+      font-size: 20px;
+    }
+
+    .finish-hero-medallion {
+      padding: 8px 12px;
+    }
+
+    .finish-hero-img {
+      width: 48px;
+      height: 48px;
+    }
+
+    .finish-actions button {
+      min-height: 44px;
+    }
+  }
+
+  /* Coarse Pointer Touch Targets (>= 44x44px across phones & tablets) & 16px inputs */
+  @media (hover: none), (pointer: coarse) {
+    input,
+    select,
+    textarea,
+    .code-input {
       font-size: 16px;
     }
 
-    .hud-mobile-btn-menu .mobile-badge {
-      position: absolute;
-      top: -5px;
-      right: -5px;
-      background: var(--cw-red);
-      border: 1.5px solid var(--cw-ink);
-      color: var(--cw-paper-bright);
-      font-size: 10px;
-      font-weight: 800;
-      padding: 1px 5px;
-      border-radius: 8px;
-    }
-
-    .hud-error {
-      top: auto;
-      bottom: 76px;
-      left: 12px;
-      right: 12px;
-      transform: none;
-      max-width: none;
-    }
-
-  }
-
-  /* Coarse Pointer Touch Targets (>= 44x44px across phones & tablets), excluding card-aspect buttons */
-  @media (hover: none), (pointer: coarse) {
     .ui-v2 button:not(
       .cw-card-hit,
       .cw-deck-slot--filled,
@@ -5040,47 +5186,31 @@
     }
 
     .ui-v2 .cw-right-utility-row .cw-random-btn,
-    .ui-v2 .cw-right-utility-row .cw-clear-btn {
+    .ui-v2 .cw-right-utility-row .cw-clear-btn,
+    .ui-v2 .cw-view-mode-btn,
+    .ui-v2 .cw-left-back-btn,
+    .ui-v2 .cw-left-filter-btn,
+    .ui-v2 .cw-my-lands-chip,
+    .ui-v2 .cw-save-btn {
+      position: relative;
+    }
+
+    .ui-v2 .cw-right-utility-row .cw-random-btn::after,
+    .ui-v2 .cw-right-utility-row .cw-clear-btn::after,
+    .ui-v2 .cw-view-mode-btn::after,
+    .ui-v2 .cw-left-back-btn::after,
+    .ui-v2 .cw-left-filter-btn::after,
+    .ui-v2 .cw-my-lands-chip::after,
+    .ui-v2 .cw-save-btn::after,
+    .ui-v2 .cw-land-warn-btn::after {
+      content: '';
+      position: absolute;
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
       min-width: 44px;
-    }
-
-    .ui-v2 .cw-view-mode-btn {
-      min-width: 40px;
-      min-height: 40px;
-    }
-
-    @media (min-width: 680.02px) and (orientation: landscape) and (max-height: 540px) {
-      .ui-v2 .cw-left-back-btn::after,
-      .ui-v2 .cw-left-filter-btn::after,
-      .ui-v2 .cw-left-compact-filters .cw-my-lands-chip::after,
-      .ui-v2 .cw-save-btn::after,
-      .ui-v2 .cw-right-utility-row .cw-random-btn::after,
-      .ui-v2 .cw-right-utility-row .cw-clear-btn::after,
-      .ui-v2 .cw-view-mode-btn::after {
-        content: '';
-        position: absolute;
-        inset: -7px -5px;
-      }
-
-      .ui-v2 .cw-left-back-btn,
-      .ui-v2 .cw-left-filter-btn,
-      .ui-v2 .cw-left-compact-filters .cw-my-lands-chip,
-      .ui-v2 .cw-save-btn {
-        min-width: 36px;
-        min-height: 36px;
-      }
-
-      .ui-v2 .cw-right-utility-row .cw-random-btn,
-      .ui-v2 .cw-right-utility-row .cw-clear-btn {
-        min-width: 30px;
-        min-height: 30px;
-      }
-
-      .ui-v2 .cw-view-mode-btn {
-        position: relative;
-        min-width: 26px;
-        min-height: 26px;
-      }
+      min-height: 44px;
     }
   }
 
@@ -5099,6 +5229,10 @@
       grid-template-columns: auto 1fr;
       gap: var(--space-2);
       align-items: center;
+    }
+
+    .ui-v2 .decks-header-actions {
+      grid-column: 1 / -1;
     }
 
     .ui-v2 .decks-grid {

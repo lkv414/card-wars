@@ -15,6 +15,16 @@
   "id": "likho-besoglazoe-11146c9",
   "kind": "card",
   "image": "/content/cards/halloween/likho-besoglazoe-11146c9.webp",
-  "abilities": [],
-  "flavorOnly": true
+  "abilities": [
+    {
+      "kind": "passive",
+      "trigger": "on_death",
+      "oncePerTurn": true,
+      "mechanic": "self_rescue_on_death",
+      "params": {
+        "destination": "hand"
+      },
+      "text": "Когда первый раз за ход лихо бесоглазое уничтожается, верни его на руку."
+    }
+  ]
 }

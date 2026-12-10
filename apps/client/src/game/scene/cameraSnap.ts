@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PlayerView } from '@card-wars/protocol';
-import { boardTransform, cameraOrbitFor } from './layout';
+import { boardTransform, cameraOrbitFor, zoneWorldTransform } from './layout';
+export { parseSnapTarget } from '../../store';
 
 export type CameraMode = 'follow' | 'self' | 'top' | 'opponents' | 'manual';
 export type CameraSnap = 'top' | 'self' | 'opponents' | 'follow' | `player_${string}` | string;
@@ -28,28 +29,19 @@ export function isCombatSnap(snap?: string): boolean {
   return snap === 'combat' || Boolean(snap?.startsWith('combat_'));
 }
 
-/** Parses a snap identifier into its layer and optional player target ID. */
-export function parseSnapTarget(snap?: string): {
-  layer: 'top' | 'combat' | 'player' | 'follow' | 'opponents';
-  playerId: string | null;
-} {
-  if (!snap || snap === 'follow') return { layer: 'follow', playerId: null };
-  if (snap === 'opponents') return { layer: 'opponents', playerId: null };
-  if (snap === 'top') return { layer: 'top', playerId: null };
-  if (snap.startsWith('top_')) return { layer: 'top', playerId: snap.slice(4) };
-  if (snap === 'combat') return { layer: 'combat', playerId: null };
-  if (snap.startsWith('combat_')) return { layer: 'combat', playerId: snap.slice(7) };
-  if (snap === 'self') return { layer: 'player', playerId: null };
-  if (snap.startsWith('player_')) return { layer: 'player', playerId: snap.slice(7) };
-  return { layer: 'player', playerId: snap };
-}
-
-/** Resolves the target player ID based on view, mode, and snap identifier. */
+/** Resolves the target player ID based on view, mode, snap identifier, and watchMode. */
 export function resolveTargetPlayer(
   view: PlayerView,
   cameraMode: CameraMode,
   cameraSnap?: string,
+  watchMode: boolean = false,
 ): string {
+  if (watchMode) {
+    const activePid = view.activePlayer ?? view.activePlayers[0];
+    if (activePid && view.players[activePid] && !view.players[activePid].eliminated) {
+      return activePid;
+    }
+  }
   // Explicit snap identifiers always take precedence
   if (cameraSnap && cameraSnap.startsWith('player_')) {
     const rawPid = cameraSnap.slice(7);
@@ -79,6 +71,9 @@ export function resolveTargetPlayer(
   }
   if (cameraSnap && view.players[cameraSnap] && !view.players[cameraSnap].eliminated) {
     return cameraSnap;
+  }
+  if (cameraMode === 'manual') {
+    return view.me;
   }
   // Fallback to active player or local player
   if (view.activePlayers.includes(view.me)) return view.me;
@@ -202,6 +197,62 @@ export function interpolateCameraPose(
   _poseResult.fov = orbit.fov;
 
   return _poseResult;
+}
+
+export interface LaneCloseUpPose {
+  position: THREE.Vector3;
+  lookAt: THREE.Vector3;
+  up: THREE.Vector3;
+  fov: number;
+}
+
+const _lanePos = new THREE.Vector3();
+const _laneLookAt = new THREE.Vector3();
+const _laneUp = new THREE.Vector3(0, 1, 0);
+const _lanePoseResult: LaneCloseUpPose = {
+  position: _lanePos,
+  lookAt: _laneLookAt,
+  up: _laneUp,
+  fov: 43,
+};
+
+/**
+ * Computes a tight, clutter-free close-up camera pose framing a single land tile
+ * (creature + building(s) + tokens) for token removal / lane inspection.
+ * Zero per-frame allocations: returns shared scratch vectors (copy if persisting).
+ */
+export function calculateLaneCloseUpPose(
+  view: PlayerView,
+  playerId: string,
+  zone: number,
+  aspect: number,
+): LaneCloseUpPose {
+  const t = zoneWorldTransform(view, playerId, zone) ?? boardTransform(view, playerId) ?? { x: 0, z: 0, rotation: 0 };
+  const fov = 43;
+  const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+
+  // Frame 133x192 tile + peeking absorbed/buildings + prompt clearance at bottom
+  const vertSpan = 265;
+  const horizSpan = 195;
+  const safeAspect = Math.max(0.55, aspect);
+  const effectiveSpan = Math.max(vertSpan, horizSpan / safeAspect);
+  const dist = effectiveSpan / 2 / tanHalfFov;
+
+  // Steep ~74 deg pitch from horizontal keeps cylinder tokens & card stacks distinct
+  const tiltFromVertical = 0.28;
+  const backDist = dist * Math.sin(tiltFromVertical);
+  const height = dist * Math.cos(tiltFromVertical);
+  const lookShiftZ = 14;
+
+  const sin = Math.sin(t.rotation);
+  const cos = Math.cos(t.rotation);
+
+  _laneLookAt.set(t.x + lookShiftZ * sin, 0, t.z + lookShiftZ * cos);
+  _lanePos.set(_laneLookAt.x + backDist * sin, height, _laneLookAt.z + backDist * cos);
+  _laneUp.set(0, 1, 0);
+  _lanePoseResult.fov = fov;
+
+  return _lanePoseResult;
 }
 
 export type SwipeDirection = 'down' | 'up' | 'left' | 'right';

@@ -10,5 +10,11 @@
   "id": "flame-princess-d4b20ad",
   "kind": "hero",
   "image": "/content/heroes/flame-princess-d4b20ad.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "flame_princess_mass_burn",
+    "text": "Подожги всех существ соперника.\n(Используй только 1 раз за игру.)",
+    "oncePerGame": true
+  }
 }

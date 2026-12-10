@@ -24,6 +24,8 @@ export interface CardData {
   abilities?: AbilitySpec[];
   deckSet?: string;
   rumble?: boolean;
+  /** Keyword «Поглощение»: when replaced, stacks under the new creature. */
+  absorb?: boolean;
 }
 
 export interface HeroData {
@@ -32,6 +34,8 @@ export interface HeroData {
   image?: string;
   text: string;
   ability?: AbilitySpec;
+  /** Additional hero abilities (e.g. dual passive + active heroes). */
+  abilities?: AbilitySpec[];
   /** Match-start word choice boundaries (Колдунья-охотница, docs §H7) — hero data, not a global constant. */
   wordSetup?: { min: number; max: number; label?: string };
 }
@@ -66,8 +70,8 @@ export interface LandState {
 export interface ZoneState {
   creature: string | null;
   building: string | null;
-
-
+  /** Multiple buildings in the same zone (Здоровенный лесоруб); `building` mirrors `buildings[0] ?? null`. */
+  buildings?: string[];
 }
 
 export interface CardInstance {
@@ -91,6 +95,12 @@ export interface CardInstance {
   playedTurn: number | null;
   /** Cards placed under this instance (docs §H2). */
   attached?: string[];
+  /** Creatures absorbed under this instance via Поглощение (top creature keeps stack). */
+  absorbed?: string[];
+  /** Granted Поглощение for the current turn (Кукугоблификация, Остров Черепа Вампира). */
+  absorbThisTurn?: boolean;
+  /** Land linked by on_enters_play flip (Каменный дрифтер / Камнемес) for on_leave_play revert. */
+  linkedLand?: { player: PlayerId; zone: number };
   /** Changed lane during the current turn (docs §H3). */
   movedThisTurn?: boolean;
   /** Entered play during the current turn. */
@@ -172,10 +182,26 @@ export interface TurnBuff {
   grantedOnTurn: number;
   /** Survives until the END of this turn number (stat_buff duration 'next_turn', docs §H12). */
   untilTurn?: number;
+  /** Expires at the start of battle phase (Куча-мала, duration 'until_battle_phase'). */
+  untilBattlePhase?: boolean;
   /** Attack floor for a debuff («минимум 0», Затопление). */
   floorAttack?: number;
   /** Multiply the stat after additive bonuses (docs §H2). */
   multiplier?: number;
+}
+
+export interface CombatCursor {
+  attackerIndex: number;
+  zoneIndex: number;
+  zoneOrder?: number[];
+  stage: 'attack_trigger' | 'after_damage';
+  strikeId?: string;
+  defenderInstanceId?: string | null;
+  targetPlayer?: PlayerId;
+  targetZone?: number;
+  attackPowerMod?: number;
+  faceDamage?: boolean;
+  defenderProtected?: boolean;
 }
 
 export interface MatchState {
@@ -187,6 +213,14 @@ export interface MatchState {
   anyLand?: boolean;
   /** Optional lobby rule: allow free discard from field/hand and unfreezing from field (docs/RULES.md). */
   simplifiedDiscard?: boolean;
+  /** Extension hook for manual attack-order selection in combat (default false: left-to-right). */
+  manualAttackOrder?: boolean;
+  /** Optional per-player attack order for the current combat phase. */
+  combatAttackOrder?: Record<PlayerId, number[]>;
+  /** Saved combat progress when combat pauses on draft.pending. */
+  combatCursor?: CombatCursor | null;
+  /** True when endTurn paused on an end_of_turn pending choice. */
+  endingTurn?: boolean;
   teams: Record<string, TeamState> | null;
   players: Record<PlayerId, PlayerState>;
   /** Seating order; also the turn order. */
@@ -233,7 +267,20 @@ export interface MatchState {
   /** Word chosen by each player at match start (Колдунья-охотница, docs §H3). */
   chosenWord: Record<PlayerId, string>;
   /** Armed free plays (docs §H16): next matching play is free for the player. */
-  armedFreePlays: Array<{ player: PlayerId; landType?: string; maxCost?: number; name?: string; expiresTurn: number }>;
+  armedFreePlays: Array<{
+    player: PlayerId;
+    cardType?: CardType;
+    landType?: string;
+    minCost?: number;
+    maxCost?: number;
+    exactCost?: number;
+    name?: string;
+    expiresTurn: number;
+  }>;
+  /** Armed combat lethal-save (Сено на выброс): heals all damage instead of dying in combat. */
+  armedCombatSaves?: Array<{ instanceId: string; expiresTurn: number }>;
+  /** Hand cards temporarily treated as rainbow until end of turn (Синюшный чудик). */
+  rainbowHandCardIds?: Array<{ instanceId: string; expiresTurn: number }>;
   /** Damage echo (jake_2v2_card_36, docs §H16): if this creature deals damage, echo 2. */
   armedDamageEcho: Array<{ creatureId: string; playerId: PlayerId; expiresTurn: number }>;
   /** Armed attacker replacement (Крысолов, docs §H16): next strike by substitute. */

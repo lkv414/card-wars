@@ -23,7 +23,7 @@
         "target": {
           "kind": "adjacent_creatures"
         },
-        "attacks": true
+        "incomingAttacks": true
       },
       "text": "На твоих существ в соседних зонах нельзя нападать."
     }

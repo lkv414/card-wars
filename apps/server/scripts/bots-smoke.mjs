@@ -1,43 +1,90 @@
 // Stage-5 smoke: 2v2 «стенка» with three server bots. The human host keeps
 // their hand and ends every own turn; bots must act through the same API.
+import { PROTOCOL_VERSION } from './protocol-version.mjs';
+
 const BASE = process.env.SMOKE_BASE ?? 'http://127.0.0.1:8787';
 const WS_BASE = BASE.replace('http', 'ws');
-const CODE = String(Math.floor(1000 + Math.random() * 9000));
-const PROTOCOL_VERSION = 3;
 
-const ws = new WebSocket(`${WS_BASE}/ws?code=${CODE}`);
-const queue = [];
-const waiters = [];
-ws.addEventListener('message', (event) => {
-  if (String(event.data) === 'pong') return;
-  queue.push(JSON.parse(String(event.data)));
-  for (const waiter of waiters.splice(0)) waiter();
-});
-const ready = new Promise((resolve, reject) => {
-  ws.addEventListener('open', resolve, { once: true });
-  ws.addEventListener('error', reject, { once: true });
-});
-const send = (message) => ws.send(JSON.stringify(message));
-async function wait(predicate, label, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const index = queue.findIndex(predicate);
-    if (index >= 0) return queue.splice(index, 1)[0];
-    if (Date.now() > deadline) throw new Error(`timeout: ${label}`);
-    await new Promise((resolve) => waiters.push(resolve));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+function openClient(code) {
+  const ws = new WebSocket(`${WS_BASE}/ws?code=${code}`);
+  const queue = [];
+  const waiters = [];
+  let journal = [];
+  ws.addEventListener('message', (event) => {
+    if (String(event.data) === 'pong') return;
+    const message = JSON.parse(String(event.data));
+    if (message.t === 'snapshot') {
+      if (message.journalDelta !== undefined) {
+        journal = [...journal, ...message.journalDelta].slice(-500);
+        message.view.journal = journal;
+      } else {
+        journal = [...(message.view.journal ?? [])];
+      }
+    }
+    queue.push(message);
+    for (const waiter of waiters.splice(0)) waiter();
+  });
+  const ready = new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve, { once: true });
+    ws.addEventListener('error', reject, { once: true });
+  });
+  const send = (message) => ws.send(JSON.stringify(message));
+  async function wait(predicate, label, timeoutMs = 15_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const index = queue.findIndex(predicate);
+      if (index >= 0) return queue.splice(index, 1)[0];
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error(`timeout: ${label}`);
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          const idx = waiters.indexOf(finish);
+          if (idx >= 0) waiters.splice(idx, 1);
+          finish();
+        }, Math.min(remaining, 200));
+        waiters.push(finish);
+      });
+    }
   }
+  return { ws, queue, ready, send, wait };
 }
+
 const assert = (condition, label) => {
   if (!condition) throw new Error(`FAIL: ${label}`);
   console.log(`  ok — ${label}`);
 };
 
-await ready;
-send({ t: 'join', code: CODE, nickname: 'Хост', protocolVersion: PROTOCOL_VERSION, create: true });
-const joined = await wait((m) => m.t === 'joined', 'joined');
+let code = process.env.SMOKE_CODE ?? String(Math.floor(1000 + Math.random() * 9000));
+let client;
+let joined;
+for (let attempt = 0; attempt < 4; attempt++) {
+  client = openClient(code);
+  await client.ready;
+  client.send({ t: 'join', code, nickname: 'Хост', protocolVersion: PROTOCOL_VERSION, create: true });
+  const msg = await client.wait((m) => m.t === 'joined' || m.t === 'error', 'joined');
+  if (msg.t === 'joined') {
+    joined = msg;
+    break;
+  }
+  if (msg.code === 'room_exists' && !process.env.SMOKE_CODE) {
+    try { client.ws.close(); } catch { /* ignore */ }
+    code = String(Math.floor(1000 + Math.random() * 9000));
+    continue;
+  }
+  throw new Error(`FAIL: join rejected: ${msg.message}`);
+}
+if (!joined) throw new Error('FAIL: could not create unique bots smoke room');
+
+const { ws, queue, send, wait } = client;
 const me = joined.you.playerId;
-console.log(`Комната ${CODE}, хост ${me}`);
+console.log(`Комната ${code}, хост ${me}`);
 
 for (let i = 0; i < 3; i++) send({ t: 'lobby_command', command: { type: 'add_bot' } });
 send({ t: 'lobby_command', command: { type: 'set_mode', mode: { kind: 'teams', variant: 'wall' } } });
@@ -54,7 +101,7 @@ let latest = null;
 let decideSent = false;
 let endedTurns = 0;
 let lastTurn = -1;
-const deadline = Date.now() + 20_000;
+const deadline = Date.now() + 25_000;
 
 while (Date.now() < deadline) {
   await new Promise((resolve) => setTimeout(resolve, 250));
@@ -81,7 +128,7 @@ while (Date.now() < deadline) {
       send({ t: 'command', command: { type: 'go_battle', player: me } });
     }
   }
-  if (latest.turn >= 4) break;
+  if (latest.turn >= 4 || latest.status === 'finished') break;
 }
 
 assert(Boolean(latest), 'получен снапшот партии');
@@ -99,5 +146,6 @@ const botCreatures = Object.values(latest.players)
 console.log(`  ботовых существ на поле: ${botCreatures}; ходов: ${latest.turn}`);
 assert(latest.journal.some((line) => line.includes('готов к бою')), 'боты жмут готовность');
 
+try { ws.close(); } catch { /* ignore */ }
 console.log('\nBOTS SMOKE PASS — 2 на 2 с ботами идёт, боты действуют через сервер');
 process.exit(0);

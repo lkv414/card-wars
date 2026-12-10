@@ -25,7 +25,7 @@ export type Command =
   | { type: 'draw_extra'; player: PlayerId }
   | { type: 'discard_from_hand'; player: PlayerId; instanceId: string; unfreezeZone?: number }
   | { type: 'discard_from_field'; player: PlayerId; instanceId: string; unfreezeZone?: number }
-  | { type: 'go_battle'; player: PlayerId }
+  | { type: 'go_battle'; player: PlayerId; attackOrder?: number[] }
   /** Automatic transition sent by the adapter when the turn timer fires (docs/TECH.md). */
   | { type: 'time_expired'; player: PlayerId }
   | { type: 'surrender'; player: PlayerId }

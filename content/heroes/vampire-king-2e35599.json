@@ -10,5 +10,15 @@
   "id": "vampire-king-2e35599",
   "kind": "hero",
   "image": "/content/heroes/vampire-king-2e35599.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_heal",
+    "mechanic": "vampire_king_heal_redirect",
+    "targets": [
+      {
+        "kind": "any_creature"
+      }
+    ],
+    "text": "Когда ты должен был восстановить здоровье существа, ты можешь вместо этого нанести такое же количество урона любому другому существу."
+  }
 }

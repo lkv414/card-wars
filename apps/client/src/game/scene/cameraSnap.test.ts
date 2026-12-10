@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlayerView } from '@card-wars/protocol';
 import {
   calculateCameraAnchor,
+  calculateLaneCloseUpPose,
   classifySwipe,
   getNextPlayerId,
   interpolateCameraPose,
@@ -91,6 +92,14 @@ describe('cameraSnap', () => {
     // follow mode targets active player when no explicit player snap
     expect(resolveTargetPlayer(view, 'follow', 'top')).toBe('p0');
     expect(resolveTargetPlayer(makeMockView({ activePlayers: ['p1'] }), 'follow', 'top')).toBe('p1');
+
+    // manual mode with generic 'manual' snap locks to local player instead of following active player
+    expect(resolveTargetPlayer(makeMockView({ activePlayers: ['p1'] }), 'manual', 'manual')).toBe('p0');
+
+    // watchMode prioritizes activePlayer even when cameraSnap points to a previous player
+    const watchView = makeMockView({ activePlayers: ['p1'], activePlayer: 'p1' } as Partial<PlayerView>);
+    expect(resolveTargetPlayer(watchView, 'follow', 'player_p0', true)).toBe('p1');
+    expect(resolveTargetPlayer(watchView, 'manual', 'self', true)).toBe('p1');
   });
 
   it('cycles players in circular order', () => {
@@ -160,5 +169,24 @@ describe('cameraSnap', () => {
     expect(classifySwipe(60, 0)).toBe('right');
     // under threshold
     expect(classifySwipe(10, 10)).toBe(null);
+  });
+
+  it('calculates tight Lane Close-Up camera pose framing the target land tile', () => {
+    const view = makeMockView();
+    // Ensure players have zones/lands for zoneWorldTransform
+    view.players.p0!.lands = Array(4).fill({ type: 'corn', frozen: false, flipped: false, iceTokens: 0 });
+    view.players.p1!.lands = Array(4).fill({ type: 'corn', frozen: false, flipped: false, iceTokens: 0 });
+    const desktopPose = calculateLaneCloseUpPose(view, 'p0', 1, 16 / 9);
+    const desktopY = desktopPose.position.y;
+    expect(desktopY).toBeGreaterThan(220);
+    expect(desktopY).toBeLessThan(420);
+    expect(desktopPose.lookAt.y).toBe(0);
+    expect(desktopPose.up.y).toBe(1);
+
+    // Narrower aspect (< 0.7) pulls camera back cleanly without NaN
+    const narrowPose = calculateLaneCloseUpPose(view, 'p1', 2, 0.6);
+    expect(Number.isFinite(narrowPose.position.x)).toBe(true);
+    expect(Number.isFinite(narrowPose.position.y)).toBe(true);
+    expect(narrowPose.position.y).toBeGreaterThan(desktopY);
   });
 });

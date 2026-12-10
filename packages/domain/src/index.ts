@@ -16,7 +16,9 @@ export { applyCommand } from './match/apply';
 export { computeEff } from './stats';
 export { handCardHints, matchingLandCount, type HandCardEffectKind, type HandCardHints } from './match/play';
 export { mirrorZoneIndex } from './zones';
-export { pendingDamageDistribution, type PendingDamageDistribution } from './mechanics/dispatch';
+export { pendingDamageDistribution, pendingTokenRemoval, type PendingDamageDistribution, type PendingTokenRemoval } from './mechanics/dispatch';
+export { mutedInstanceIds } from './mechanics/modifiers';
+export { zoneBuildings, addBuildingToZone, clearZoneSlot } from './util';
 export type {
   AbilitySpec,
   AdditionalCost,
@@ -29,6 +31,9 @@ export type {
   TargetAskKind,
   TargetChoice,
   TargetRef,
+  TokenKind,
+  TokenRemovalAskSpec,
+  TokenRemovalPick,
   Trigger,
   TriggerPayload,
 } from './mechanics/types';

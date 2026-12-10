@@ -10,5 +10,11 @@
   "id": "ghost-princess-3dee243",
   "kind": "hero",
   "image": "/content/heroes/ghost-princess-3dee243.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "ghost_princess_resurrect_shuffle",
+    "text": "Выбери любое количество игроков, они берут 3 случайные карты из своего сброса себе на руку, раскрывая существ. За каждое существо они восстанавливают 2 жизни.\nВ конце они замешивают свой сброс в колоду.\n(Лимит: Один раз за игру.)",
+    "oncePerGame": true
+  }
 }

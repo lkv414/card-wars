@@ -10,5 +10,15 @@
   "id": "turtle-princess-aa86c24",
   "kind": "hero",
   "image": "/content/heroes/turtle-princess-aa86c24.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "turtle_princess_prevent_damage",
+    "targets": [
+      {
+        "kind": "own_creature"
+      }
+    ],
+    "text": "Ты можешь удалить любое количество ⚔ с дружественных существ, чтобы предотвратить нанесение им такого же количества урона."
+  }
 }

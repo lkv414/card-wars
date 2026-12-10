@@ -7,15 +7,20 @@ import {
   CARD_W,
   NO_RAYCAST,
   SPRITE_SCALE,
-  boardTransform,
+  getLiveAccessoryTransform,
+  getLiveDeckWorld,
+  getLiveDiscardWorld,
+  getLiveWorldOfSlot,
+  getLiveZoneTransform,
   handWorldPos,
+  heroLocalFor,
   localToWorld,
   worldOfCompanion,
   worldOfDeck,
   worldOfDiscard,
   worldOfHero,
   worldOfSlot,
-  zoneX,
+  zoneWorldTransform,
 } from './layout';
 import { cardTexture, comicBurstSprite, textSprite } from './textures';
 import { addTomatoSplat, removeTomatoFlight, useGame, type TomatoFlight } from '../../store';
@@ -31,6 +36,8 @@ interface Anim {
   cardId?: string;
   from: [number, number, number];
   to: [number, number, number];
+  resolveFrom?: () => [number, number, number] | null;
+  resolveTo?: () => [number, number, number] | null;
   start: number;
   duration: number;
   color?: string;
@@ -72,7 +79,11 @@ function zoneOfInstance(view: PlayerView | null, instanceId: string | null | und
     if (!p) continue;
     for (let z = 0; z < p.zones.length; z++) {
       const zone = p.zones[z];
-      if (zone?.creature?.instanceId === instanceId || zone?.building?.instanceId === instanceId) {
+      if (!zone) continue;
+      if (zone.creature?.instanceId === instanceId || zone.building?.instanceId === instanceId) {
+        return z;
+      }
+      if (zone.buildings?.some((b) => b.instanceId === instanceId)) {
         return z;
       }
     }
@@ -80,18 +91,39 @@ function zoneOfInstance(view: PlayerView | null, instanceId: string | null | und
   return null;
 }
 
-function positionOfInstance(view: PlayerView | null, instanceId: string | null): [number, number, number] | null {
-  if (!view || !instanceId) return null;
-  for (const pid of view.order) {
-    const p = view.players[pid]!;
-    for (let z = 0; z < p.zones.length; z++) {
-      const zone = p.zones[z]!;
-      if (zone.creature?.instanceId === instanceId) return worldOfSlot(view, pid, z, 'creature');
-      if (zone.building?.instanceId === instanceId) return worldOfSlot(view, pid, z, 'building');
+function positionOfInstance(
+  view: PlayerView | null,
+  instanceId: string | null,
+  fallbackView?: PlayerView | null,
+): [number, number, number] | null {
+  if (!instanceId) return null;
+  const searchIn = (v: PlayerView | null | undefined): [number, number, number] | null => {
+    if (!v) return null;
+    for (const pid of v.order) {
+      const p = v.players[pid];
+      if (!p) continue;
+      for (let z = 0; z < p.zones.length; z++) {
+        const zone = p.zones[z]!;
+        if (zone.creature?.instanceId === instanceId) {
+          return getLiveWorldOfSlot(v, pid, z, 'creature') ?? worldOfSlot(v, pid, z, 'creature');
+        }
+        const buildings = zone.buildings && zone.buildings.length > 0
+          ? zone.buildings
+          : zone.building
+            ? [zone.building]
+            : [];
+        const bIdx = buildings.findIndex((b) => b.instanceId === instanceId);
+        if (bIdx >= 0) {
+          return getLiveWorldOfSlot(v, pid, z, 'building', bIdx, buildings.length) ?? worldOfSlot(v, pid, z, 'building');
+        }
+      }
+      if (p.companion?.instanceId === instanceId) {
+        return getLiveWorldOfSlot(v, pid, 0, 'companion') ?? worldOfCompanion(v, pid);
+      }
     }
-    if (p.companion?.instanceId === instanceId) return worldOfCompanion(view, pid);
-  }
-  return null;
+    return null;
+  };
+  return searchIn(view) ?? searchIn(fallbackView);
 }
 
 function ownerOf(view: PlayerView | null, instanceId: string): string | null {
@@ -99,7 +131,13 @@ function ownerOf(view: PlayerView | null, instanceId: string): string | null {
   for (const pid of view.order) {
     const p = view.players[pid]!;
     for (const zone of p.zones) {
-      if (zone.creature?.instanceId === instanceId || zone.building?.instanceId === instanceId) return pid;
+      if (
+        zone.creature?.instanceId === instanceId ||
+        zone.building?.instanceId === instanceId ||
+        zone.buildings?.some((b) => b.instanceId === instanceId)
+      ) {
+        return pid;
+      }
     }
     if (p.companion?.instanceId === instanceId) return pid;
     if (p.discard.some((card) => card.instanceId === instanceId)) return pid;
@@ -107,27 +145,41 @@ function ownerOf(view: PlayerView | null, instanceId: string): string | null {
   return null;
 }
 
-function heroAt(view: PlayerView | null, pid: string | null | undefined): [number, number, number] {
-  if (!view || !pid) return [0, 20, 0];
-  return worldOfHero(view, pid) ?? [0, 20, 0];
+function heroAt(view: PlayerView | null, pid: string | null | undefined, fallbackView?: PlayerView | null): [number, number, number] {
+  if (!pid) return [0, 20, 0];
+  const resolve = (v: PlayerView | null | undefined): [number, number, number] | null => {
+    if (!v) return null;
+    const acc = getLiveAccessoryTransform(v, pid);
+    if (acc) {
+      const local = heroLocalFor(v);
+      const world = localToWorld(acc, local[0], local[2]);
+      return [world.x, 0, world.z];
+    }
+    return worldOfHero(v, pid);
+  };
+  return resolve(view) ?? resolve(fallbackView) ?? [0, 20, 0];
 }
 
-function deckAt(view: PlayerView | null, pid: string | null | undefined): [number, number, number] {
-  if (!view || !pid) return [0, 4, 0];
-  return worldOfDeck(view, pid) ?? [0, 4, 0];
+function deckAt(view: PlayerView | null, pid: string | null | undefined, fallbackView?: PlayerView | null): [number, number, number] {
+  if (!pid) return [0, 4, 0];
+  return (view ? getLiveDeckWorld(view, pid) ?? worldOfDeck(view, pid) : null)
+    ?? (fallbackView ? worldOfDeck(fallbackView, pid) : null)
+    ?? [0, 4, 0];
 }
 
-function discardAt(view: PlayerView | null, pid: string | null | undefined): [number, number, number] {
-  if (!view || !pid) return [0, 4, 0];
-  return worldOfDiscard(view, pid) ?? [0, 4, 0];
+function discardAt(view: PlayerView | null, pid: string | null | undefined, fallbackView?: PlayerView | null): [number, number, number] {
+  if (!pid) return [0, 4, 0];
+  return (view ? getLiveDiscardWorld(view, pid) ?? worldOfDiscard(view, pid) : null)
+    ?? (fallbackView ? worldOfDiscard(fallbackView, pid) : null)
+    ?? [0, 4, 0];
 }
 
-function landAt(view: PlayerView | null, pid: string | null | undefined, zone: number): [number, number, number] {
-  if (!view || !pid) return [0, 4, 0];
-  const transform = boardTransform(view, pid);
-  if (!transform) return [0, 4, 0];
-  const world = localToWorld(transform, zoneX(zone), 0);
-  return [world.x, 4, world.z];
+function landAt(view: PlayerView | null, pid: string | null | undefined, zone: number, fallbackView?: PlayerView | null): [number, number, number] {
+  if (!pid) return [0, 4, 0];
+  const zt = (view ? getLiveZoneTransform(view, pid, zone) ?? zoneWorldTransform(view, pid, zone) : null)
+    ?? (fallbackView ? zoneWorldTransform(fallbackView, pid, zone) : null);
+  if (!zt) return [0, 4, 0];
+  return [zt.x, 4, zt.z];
 }
 
 // Событие с точки зрения анимаций: поля приходят из домена как passthrough JSON.
@@ -170,20 +222,46 @@ export function eventsToAnims(
 
     switch (event.type) {
       case 'card_played': {
-        const to = worldOfSlot(view!, event.player!, zone, event.slot ?? 'creature') ?? [0, 4, 0];
-        pushAnim({ kind: 'fly', cardId: event.cardId, from: fromHand, to, duration: 380 });
+        const slot = event.slot ?? 'creature';
+        const pid = event.player!;
+        const to = getLiveWorldOfSlot(view!, pid, zone, slot) ?? worldOfSlot(view!, pid, zone, slot) ?? [0, 4, 0];
+        pushAnim({
+          kind: 'fly',
+          cardId: event.cardId,
+          from: fromHand,
+          to,
+          resolveTo: () => {
+            const cur = useGame.getState().view;
+            return cur ? (getLiveWorldOfSlot(cur, pid, zone, slot) ?? worldOfSlot(cur, pid, zone, slot)) : null;
+          },
+          duration: 380,
+        });
         soundEngine.playCardPlay();
         break;
       }
       case 'companion_played': {
-        const to = worldOfCompanion(view!, event.player!) ?? [0, 8, 0];
-        pushAnim({ kind: 'fly', cardId: event.cardId, from: fromHand, to, duration: 380 });
+        const pid = event.player!;
+        const to = getLiveWorldOfSlot(view!, pid, 0, 'companion') ?? worldOfCompanion(view!, pid) ?? [0, 8, 0];
+        pushAnim({
+          kind: 'fly',
+          cardId: event.cardId,
+          from: fromHand,
+          to,
+          resolveTo: () => {
+            const cur = useGame.getState().view;
+            return cur ? (getLiveWorldOfSlot(cur, pid, 0, 'companion') ?? worldOfCompanion(cur, pid)) : null;
+          },
+          duration: 380,
+        });
         soundEngine.playCardPlay();
         break;
       }
       case 'creature_destroyed': {
-        const from = positionOfInstance(view, instanceId) ?? heroAt(view, ownerOf(view, instanceId ?? ''));
-        const to = discardAt(view, ownerOf(view, instanceId ?? ''));
+        const owner = ownerOf(view, instanceId ?? '') ?? ownerOf(prevView ?? null, instanceId ?? '');
+        const from =
+          positionOfInstance(view, instanceId, prevView) ??
+          heroAt(view, owner, prevView);
+        const to = discardAt(view, owner, prevView);
         let delayMs = 0;
         if (isCombat) {
           const z =
@@ -191,7 +269,22 @@ export function eventsToAnims(
             zoneOfInstance(view, instanceId);
           delayMs = (z !== null ? Math.min(3, Math.max(0, z)) : Math.min(3, combatStep)) * 300;
         }
-        pushAnim({ kind: 'fly', cardId: event.cardId, from, to, duration: 520 }, delayMs);
+        pushAnim(
+          {
+            kind: 'fly',
+            cardId: event.cardId,
+            from,
+            to,
+            resolveTo: owner
+              ? () => {
+                  const cur = useGame.getState().view;
+                  return cur ? (getLiveDiscardWorld(cur, owner) ?? worldOfDiscard(cur, owner)) : null;
+                }
+              : undefined,
+            duration: 520,
+          },
+          delayMs,
+        );
         if (delayMs > 0) {
           setTimeout(() => soundEngine.playAttackHit(4), delayMs);
         } else {
@@ -202,9 +295,11 @@ export function eventsToAnims(
       case 'damage_dealt': {
         // Падение жетонов показывает кучка DamagePile (физсимуляция на карте);
         // здесь остаётся только всплывающая цифра урона + сочный комиксный взрыв + тряска камеры.
-        const target: [number, number, number] = event.targetInstanceId
-          ? (positionOfInstance(view, event.targetInstanceId) ?? [0, 20, 0])
-          : heroAt(view, event.targetPlayer);
+        const targetInstId = event.targetInstanceId ?? null;
+        const targetPid = event.targetPlayer ?? null;
+        const target: [number, number, number] = targetInstId
+          ? (positionOfInstance(view, targetInstId, prevView) ?? [0, 20, 0])
+          : heroAt(view, targetPid, prevView);
 
         let delayMs = 0;
         if (isCombat) {
@@ -277,7 +372,7 @@ export function eventsToAnims(
         break;
       }
       case 'creature_healed': {
-        const at = positionOfInstance(view, instanceId) ?? [0, 20, 0];
+        const at = positionOfInstance(view, instanceId, prevView) ?? [0, 20, 0];
         pushAnim({ kind: 'number', text: `+${amount}`, color: '#7fe0a0', from: [at[0], at[1] + 60, at[2]], to: [at[0], at[1] + 130, at[2]], duration: 900 });
         soundEngine.playHeal();
         break;
@@ -285,13 +380,13 @@ export function eventsToAnims(
       case 'lives_changed': {
         const delta = event.delta ?? 0;
         if (delta < 0) break; // уже показано damage_dealt
-        const at = heroAt(view, event.player);
+        const at = heroAt(view, event.player, prevView);
         pushAnim({ kind: 'number', text: `+${delta}`, color: '#7fe0a0', from: [at[0], 80, at[2]], to: [at[0], 140, at[2]], duration: 900 });
         soundEngine.playHeal();
         break;
       }
       case 'land_changed': {
-        const at = landAt(view, event.player, zone);
+        const at = landAt(view, event.player, zone, prevView);
         pushAnim({ kind: 'flash', color: event.change === 'frozen' ? '#9fd8ff' : '#ffe9a8', from: at, to: at, duration: 500 });
         if (event.change === 'frozen') {
           soundEngine.playLandFreeze();
@@ -319,42 +414,55 @@ export function eventsToAnims(
         break;
       }
       case 'card_drawn': {
-        const to = event.player === view?.me ? handPos : heroAt(view, event.player);
-        pushAnim({ kind: 'fly', from: deckAt(view, event.player), to, duration: 340 });
+        const pid = event.player;
+        const to = pid === view?.me ? handPos : heroAt(view, pid, prevView);
+        pushAnim({
+          kind: 'fly',
+          from: deckAt(view, pid, prevView),
+          to,
+          resolveFrom: pid
+            ? () => {
+                const cur = useGame.getState().view;
+                return cur ? (getLiveDeckWorld(cur, pid) ?? worldOfDeck(cur, pid)) : null;
+              }
+            : undefined,
+          duration: 340,
+        });
         soundEngine.playCardDraw();
         break;
       }
       case 'floop_used': {
-        const at = positionOfInstance(view, instanceId);
+        const at = positionOfInstance(view, instanceId, prevView);
         if (at) pushAnim({ kind: 'flash', color: '#48d9a0', from: at, to: at, duration: 420 });
         soundEngine.playFloop();
         break;
       }
       case 'battle_ready': {
-        const at = heroAt(view, event.player);
+        const at = heroAt(view, event.player, prevView);
         pushAnim({ kind: 'flash', color: '#4c8ee8', from: at, to: at, duration: 520 });
         break;
       }
       case 'spell_cast': {
-        const at = landAt(view, event.player, 1);
+        const at = landAt(view, event.player, 1, prevView);
         pushAnim({ kind: 'flash', color: '#b48cff', from: [at[0], 25, at[2]], to: [at[0], 25, at[2]], duration: 500 });
         soundEngine.playHeal();
         break;
       }
       case 'hero_ability_used': {
-        const at = heroAt(view, event.player);
+        const at = heroAt(view, event.player, prevView);
         pushAnim({ kind: 'burst', text: 'ГЕРОЙ!', color: '#facc15', from: [at[0], 60, at[2]], to: [at[0], 90, at[2]], duration: 600 });
         soundEngine.playFloop();
         break;
       }
       case 'card_moved': {
-        const to = worldOfSlot(view, event.player!, zone, event.slot ?? 'creature') ?? [0, 8, 0];
+        const slot = event.slot ?? 'creature';
+        const to = getLiveWorldOfSlot(view, event.player!, zone, slot) ?? worldOfSlot(view, event.player!, zone, slot) ?? [0, 8, 0];
         pushAnim({ kind: 'flash', color: '#38bdf8', from: to, to, duration: 420 });
         soundEngine.playCardPlay();
         break;
       }
       case 'bonus_changed': {
-        const at = positionOfInstance(view, instanceId);
+        const at = positionOfInstance(view, instanceId, prevView);
         const d = event.delta ?? event.amount ?? 0;
         if (at && d !== 0) {
           pushAnim({
@@ -544,10 +652,12 @@ function FlyGhost({ anim }: { anim: Anim }) {
     const now = performance.now();
     const t = Math.min(1, Math.max(0, (now - anim.start) / anim.duration));
     const e = ease(t);
+    const from = anim.resolveFrom?.() ?? anim.from;
+    const to = anim.resolveTo?.() ?? anim.to;
     meshRef.current.position.set(
-      anim.from[0] + (anim.to[0] - anim.from[0]) * e,
-      anim.from[1] + (anim.to[1] - anim.from[1]) * e + Math.sin(Math.PI * t) * 90,
-      anim.from[2] + (anim.to[2] - anim.from[2]) * e,
+      from[0] + (to[0] - from[0]) * e,
+      from[1] + (to[1] - from[1]) * e + Math.sin(Math.PI * t) * 90,
+      from[2] + (to[2] - from[2]) * e,
     );
     meshRef.current.rotation.set(-Math.PI / 2 + Math.sin(t * Math.PI) * 0.7, 0, 0);
     matRef.current.opacity = 1 - Math.max(0, t - 0.8) * 5;

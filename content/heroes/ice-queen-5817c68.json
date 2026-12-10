@@ -10,5 +10,9 @@
   "id": "ice-queen-5817c68",
   "kind": "hero",
   "image": "/content/heroes/ice-queen-5817c68.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "ice_queen_aura",
+    "text": "В течение всех ходов соперника существа под твоим контролем с полным здоровьем получают +1 к атаке."
+  }
 }

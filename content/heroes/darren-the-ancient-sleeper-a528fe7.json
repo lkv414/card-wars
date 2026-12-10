@@ -10,5 +10,23 @@
   "id": "darren-the-ancient-sleeper-a528fe7",
   "kind": "hero",
   "image": "/content/heroes/darren-the-ancient-sleeper-a528fe7.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "additionalCost": {
+      "discardFromHandOrName": {
+        "count": 2,
+        "nameCount": 1,
+        "name": "тыкв"
+      }
+    },
+    "mechanic": "darren_flip_land",
+    "targets": [
+      {
+        "kind": "landscape"
+      }
+    ],
+    "text": "Сбрось 2 карты или 1 карту с тыквой >>> Переверни выбранную землю лицевой стороной вниз, до начала твоего следующего хода.\n(Не больше 1 раза за ход.)",
+    "oncePerTurn": true
+  }
 }

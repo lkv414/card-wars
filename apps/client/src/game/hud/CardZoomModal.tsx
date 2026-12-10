@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { catalog, type CardData } from '@card-wars/content';
+import type { AbsorbedCardView, CardView, PlayerView, ZoneView } from '@card-wars/protocol';
 import { setUi, useGame } from '../../store';
 import { HAND_EFFECT_PALETTE, resolveHandCardVisual } from '../handEffects';
 import { CwDialog } from '../../components/CwDialog';
@@ -32,6 +33,46 @@ const TYPE_NAMES: Record<string, string> = {
   companion: 'Парная',
 };
 
+export function zoneBuildingsOf(zone: ZoneView): CardView[] {
+  if (zone.buildings && zone.buildings.length > 0) return zone.buildings;
+  return zone.building ? [zone.building] : [];
+}
+
+export function findBoardContext(
+  view: PlayerView | null,
+  instanceId: string | undefined,
+): { card: CardView; zone?: ZoneView } | null {
+  if (!view || !instanceId) return null;
+  for (const pid of view.order) {
+    const p = view.players[pid];
+    if (!p) continue;
+    for (const z of p.zones) {
+      if (z.creature?.instanceId === instanceId) return { card: z.creature, zone: z };
+      const b = zoneBuildingsOf(z).find((x) => x.instanceId === instanceId);
+      if (b) return { card: b, zone: z };
+    }
+    if (p.companion?.instanceId === instanceId) return { card: p.companion };
+  }
+  return null;
+}
+
+export function buildZoomedBoardCard(c: CardView) {
+  return {
+    cardId: c.cardId,
+    instanceId: c.instanceId,
+    damage: c.damage,
+    shield: c.shield,
+    bonusAttack: c.bonusAttack,
+    bonusDefense: c.bonusDefense,
+    effAttack: c.effAttack,
+    effDefense: c.effDefense,
+    burnTokens: c.burnTokens,
+    flipped: c.flipped,
+    absorbed: c.absorbed,
+    muted: c.muted,
+  };
+}
+
 export function CardZoomModal() {
   const zoomed = useGame((s) => s.ui.zoomedCard);
   const view = useGame((s) => s.view);
@@ -42,6 +83,10 @@ export function CardZoomModal() {
   }, [zoomed?.cardId]);
 
   if (!zoomed) return null;
+
+  const boardCtx = zoomed.isHero ? null : findBoardContext(view, zoomed.instanceId);
+  const liveCard = boardCtx?.card;
+  const buildingsInZone = boardCtx?.zone ? zoneBuildingsOf(boardCtx.zone) : [];
 
   const hero = zoomed.isHero ? catalog.getHero(zoomed.cardId) : undefined;
   const card: CardData | undefined = hero ? undefined : catalog.getCard(zoomed.cardId);
@@ -58,20 +103,40 @@ export function CardZoomModal() {
       ? LAND_NAMES[card.landType] ?? card.landType
       : 'Нейтральная';
   const typeLabel = hero ? 'Герой' : card?.type ? TYPE_NAMES[card.type] ?? card.type : 'Карта';
-  const hasDamage = (zoomed.damage ?? 0) > 0;
-  const hasShield = (zoomed.shield ?? 0) > 0;
-  const hasBurn = (zoomed.burnTokens ?? 0) > 0;
+  const damage = liveCard?.damage ?? zoomed.damage ?? 0;
+  const shield = liveCard?.shield ?? zoomed.shield ?? 0;
+  const burnTokens = liveCard?.burnTokens ?? zoomed.burnTokens ?? 0;
+  const flipped = liveCard?.flipped ?? zoomed.flipped;
+  const isMuted = liveCard?.muted ?? zoomed.muted ?? false;
+  const absorbed: AbsorbedCardView[] = liveCard?.absorbed ?? zoomed.absorbed ?? [];
+  const hasDamage = damage > 0;
+  const hasShield = shield > 0;
+  const hasBurn = burnTokens > 0;
   const baseAtk = card?.attack ?? 0;
   const baseDef = card?.defense ?? 0;
-  const effAtk = zoomed.effAttack ?? baseAtk;
-  const effDef = zoomed.effDefense ?? baseDef;
-  const bonusAtk = zoomed.bonusAttack ?? (effAtk - baseAtk);
-  const bonusDef = zoomed.bonusDefense ?? (effDef - baseDef);
+  const effAtk = liveCard?.effAttack ?? zoomed.effAttack ?? baseAtk;
+  const effDef = liveCard?.effDefense ?? zoomed.effDefense ?? baseDef;
+  const bonusAtk = liveCard?.bonusAttack ?? zoomed.bonusAttack ?? (effAtk - baseAtk);
+  const bonusDef = liveCard?.bonusDefense ?? zoomed.bonusDefense ?? (effDef - baseDef);
   const currentHp =
     card?.type === 'creature' && card.defense !== undefined
-      ? Math.max(0, effDef - (zoomed.damage ?? 0))
+      ? Math.max(0, effDef - damage)
       : null;
   const imageSrc = hero?.image ?? card?.image;
+
+  const inspectBoardCard = (c: CardView) => {
+    setUi({ zoomedCard: buildZoomedBoardCard(c) });
+  };
+
+  const heroAbilities = hero
+    ? [hero.ability, ...(hero.abilities ?? [])].filter((a): a is NonNullable<typeof a> => Boolean(a))
+    : [];
+  const normText = (s?: string) => (s ?? '').replace(/\s+/g, ' ').trim();
+  const abilitiesCombined = card?.abilities?.map((a) => normText(a.text)).filter(Boolean).join(' ') ?? '';
+  const showFallbackDescription =
+    Boolean(card) &&
+    (!card?.abilities?.length ||
+      (Boolean(card?.description) && normText(card.description) !== abilitiesCombined));
 
   const handleClose = () => {
     setUi({ zoomedCard: null });
@@ -113,6 +178,7 @@ export function CardZoomModal() {
           <div className="card-zoom-tags">
             <span className={`card-zoom-tag land-${landType}`}>{landLabel}</span>
             {!hero && <span className="card-zoom-tag type-tag">{typeLabel}</span>}
+            {isMuted && <span className="card-zoom-tag is-muted-tag">Текст отключён</span>}
             {!hero && (
               handVisual &&
               handVisual.baseCost !== undefined &&
@@ -174,49 +240,136 @@ export function CardZoomModal() {
                 <div className="card-zoom-stat-pill stat-hp" title="Текущее здоровье">
                   <span className="stat-icon"><IconHeart size={14} /></span>
                   <span className="stat-val">{currentHp}</span>
-                  <span className="stat-dmg">(-{zoomed.damage})</span>
+                  <span className="stat-dmg">(-{damage})</span>
                 </div>
               )}
               {hasShield && (
                 <div className="card-zoom-stat-pill stat-shield" title="Щит">
                   <span className="stat-icon"><IconSparkles size={14} /></span>
-                  <span className="stat-val">+{zoomed.shield}</span>
+                  <span className="stat-val">+{shield}</span>
                   <span className="stat-lbl">Щит</span>
                 </div>
               )}
               {hasBurn && (
                 <div className="card-zoom-stat-pill stat-hp" title="Жетоны огня">
-                  <span className="stat-val">🔥 {zoomed.burnTokens}</span>
+                  <span className="stat-val">🔥 {burnTokens}</span>
                   <span className="stat-lbl">Огонь</span>
                 </div>
               )}
             </div>
           )}
 
-          {hero?.ability && (
+          {heroAbilities.length > 0 && (
             <div className="card-zoom-abilities">
-              <div className="section-label">Способность героя:</div>
-              <div className={`card-zoom-ability ${hero.ability.kind}`}>
-                <span className="ability-badge">
-                  {hero.ability.kind === 'active' ? (
-                    <><IconBolt size={13} /> Актив{hero.ability.cost ? ` (${hero.ability.cost} д.)` : ''}</>
-                  ) : hero.ability.kind === 'passive' ? (
-                    <><IconSparkles size={13} /> Пассив</>
-                  ) : (
-                    <><IconTarget size={13} /> Триггер</>
-                  )}
-                </span>
-                <span className="ability-desc">{hero.ability.text || ''}</span>
+              <div className="section-label">Способности героя:</div>
+              {heroAbilities.map((ab, idx) => (
+                <div key={idx} className={`card-zoom-ability ${ab.kind}`}>
+                  <span className="ability-badge">
+                    {ab.kind === 'active' ? (
+                      <><IconBolt size={13} /> Актив{ab.cost ? ` (${ab.cost} д.)` : ''}</>
+                    ) : ab.kind === 'passive' ? (
+                      <><IconSparkles size={13} /> Пассив</>
+                    ) : (
+                      <><IconTarget size={13} /> Триггер</>
+                    )}
+                  </span>
+                  <span className="ability-desc">{ab.text || ''}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {flipped !== undefined && (
+            <div className="card-zoom-status">
+              <span className="status-label">На поле:</span>
+              <span className={`status-pill ${flipped ? 'is-flooped' : 'is-ready'}`}>
+                {flipped ? <><IconRefresh size={13} /> Флюпнуто</> : <><IconBolt size={13} /> Готово к бою</>}
+              </span>
+            </div>
+          )}
+
+          {absorbed.length > 0 && (
+            <div className="card-zoom-absorbed" role="region" aria-label="Поглощённые существа">
+              <div className="section-label">Поглощено ({absorbed.length}):</div>
+              <div className="card-zoom-stack-list">
+                {absorbed.map((abs) => {
+                  const absMeta = catalog.getCard(abs.cardId);
+                  const absName = absMeta?.name ?? abs.cardId;
+                  return (
+                    <button
+                      key={abs.instanceId}
+                      type="button"
+                      className="card-zoom-stack-item"
+                      onClick={() =>
+                        setUi({
+                          zoomedCard: {
+                            cardId: abs.cardId,
+                            instanceId: abs.instanceId,
+                            muted: true,
+                          },
+                        })
+                      }
+                      title={`Осмотреть поглощённое существо «${absName}»`}
+                    >
+                      {absMeta?.image && (
+                        <img
+                          src={absMeta.image}
+                          alt=""
+                          className="card-zoom-stack-thumb"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
+                      <span className="card-zoom-stack-meta">
+                        <span className="card-zoom-stack-name">{absName}</span>
+                        <span className="card-zoom-stack-sub">
+                          {absMeta?.attack ?? 0}/{absMeta?.defense ?? 0} · текст неактивен
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {zoomed.flipped !== undefined && (
-            <div className="card-zoom-status">
-              <span className="status-label">На поле:</span>
-              <span className={`status-pill ${zoomed.flipped ? 'is-flooped' : 'is-ready'}`}>
-                {zoomed.flipped ? <><IconRefresh size={13} /> Флюпнуто</> : <><IconBolt size={13} /> Готово к бою</>}
-              </span>
+          {buildingsInZone.length > 1 && (
+            <div className="card-zoom-buildings-stack" role="region" aria-label="Строения в зоне">
+              <div className="section-label">Строения в зоне ({buildingsInZone.length}):</div>
+              <div className="card-zoom-stack-list">
+                {buildingsInZone.map((b) => {
+                  const bMeta = catalog.getCard(b.cardId);
+                  const bName = bMeta?.name ?? b.cardId;
+                  const isCurrent = b.instanceId === zoomed.instanceId;
+                  return (
+                    <button
+                      key={b.instanceId}
+                      type="button"
+                      className={`card-zoom-stack-item ${isCurrent ? 'is-current' : ''}`}
+                      aria-current={isCurrent ? 'true' : undefined}
+                      onClick={() => inspectBoardCard(b)}
+                      title={`Осмотреть строение «${bName}»`}
+                    >
+                      {bMeta?.image && (
+                        <img
+                          src={bMeta.image}
+                          alt=""
+                          className="card-zoom-stack-thumb"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
+                      <span className="card-zoom-stack-meta">
+                        <span className="card-zoom-stack-name">{bName}</span>
+                        <span className="card-zoom-stack-sub">
+                          {b.flipped ? 'Флюпнуто' : 'Готово'}
+                          {isCurrent ? ' · текущее' : ''}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -240,7 +393,7 @@ export function CardZoomModal() {
             </div>
           )}
 
-          {(card?.description || !card?.abilities?.length) && (
+          {showFallbackDescription && (
             <div className="card-zoom-flavor cw-paper-box">
               <p className="flavor-text">{card?.description || 'Нет описания'}</p>
             </div>

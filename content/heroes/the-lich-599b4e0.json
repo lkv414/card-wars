@@ -10,5 +10,16 @@
   "id": "the-lich-599b4e0",
   "kind": "hero",
   "image": "/content/heroes/the-lich-599b4e0.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "the_lich_sacrifice_action",
+    "targets": [
+      {
+        "kind": "own_creature"
+      }
+    ],
+    "text": "Уничтожь одно из твоих\nсуществ >>> Получи 1 действие.\n(Лимит: Один раз за ход.)",
+    "oncePerTurn": true
+  }
 }

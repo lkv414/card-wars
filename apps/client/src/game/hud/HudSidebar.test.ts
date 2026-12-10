@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PlayerView } from '@card-wars/protocol';
 import {
   cycleCameraPlayer,
   emitEmote,
   setCameraSnap,
   setUi,
+  showError,
+  showHint,
   snapCameraPlayer,
   snapCameraTop,
   useGame,
@@ -26,6 +28,7 @@ function makeMockView(overrides?: Partial<PlayerView>): PlayerView {
     teams: null,
     teamVariant: null,
     myHand: [],
+    playableFreeIds: [],
     castSpells: [],
     revealed: {},
     myPeek: [],
@@ -190,5 +193,29 @@ describe('HudSidebar & Store Integration', () => {
     expect(teamReadyCount).toBe(1);
     expect(me.battleReady).toBe(true);
     expect(teammate?.battleReady).toBe(false);
+  });
+
+  it('routes showHint to hint during match and error outside match, while showError always sets error', () => {
+    vi.useFakeTimers();
+    try {
+      useGame.setState({ status: 'match', error: null, hint: null });
+      showHint('Камера зафиксирована');
+      expect(useGame.getState().hint).toBe('Камера зафиксирована');
+      expect(useGame.getState().error).toBeNull();
+
+      showError('WebGL контекст потерян');
+      expect(useGame.getState().error).toEqual({ message: 'WebGL контекст потерян' });
+
+      useGame.setState({ status: 'lobby', error: null, hint: null });
+      showHint('Нельзя начать матч');
+      expect(useGame.getState().error).toEqual({ message: 'Нельзя начать матч' });
+      expect(useGame.getState().hint).toBeNull();
+
+      vi.runAllTimers();
+      expect(useGame.getState().error).toBeNull();
+      expect(useGame.getState().hint).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

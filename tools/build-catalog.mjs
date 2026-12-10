@@ -1,6 +1,6 @@
 // Builds the @card-wars/content catalog from content/: per-card JSON / index.json -> cards.json / heroes.json.
 // Run: node tools/build-catalog.mjs (or pnpm --filter @card-wars/content generate).
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,6 +81,11 @@ const cards = rawCards
     } else if (card.description && /грохот/i.test(card.description)) {
       record.rumble = true;
     }
+    if (card.absorb !== undefined) {
+      record.absorb = Boolean(card.absorb);
+    } else if (type === 'creature' && card.description && /^поглощение(?:\s|$)/i.test(card.description.trim())) {
+      record.absorb = true;
+    }
 
     return record;
   })
@@ -95,6 +100,7 @@ const heroes = rawHeroes
       text: hero.description || '',
     };
     if (hero.ability) record.ability = hero.ability;
+    if (hero.abilities && hero.abilities.length) record.abilities = hero.abilities;
     if (hero.wordSetup) record.wordSetup = hero.wordSetup;
     return record;
   })
@@ -155,6 +161,7 @@ for (const card of cards) {
 }
 for (const hero of heroes) {
   if (hero.ability) validateAbilitySpec(hero.id, hero.ability);
+  for (const ab of hero.abilities ?? []) validateAbilitySpec(hero.id, ab);
 }
 
 const heroIds = new Set(heroes.map((h) => h.id));
@@ -175,4 +182,36 @@ console.log(`Generated heroes: ${heroes.length}`);
 console.log(`Generated lands: ${lands.length}`);
 
 const withMechanics = cards.filter((c) => c.abilities?.length).length;
-console.log(`Mechanics: cards ${withMechanics}/${cards.length} structured, heroes ${heroes.filter((h) => h.ability).length}/${heroes.length}`);
+console.log(`Mechanics: cards ${withMechanics}/${cards.length} structured, heroes ${heroes.filter((h) => h.ability || h.abilities?.length).length}/${heroes.length}`);
+
+if (process.argv.includes('--sync')) {
+  const sameJson = (filePath, nextObj) => {
+    if (!existsSync(filePath)) return false;
+    try {
+      return JSON.stringify(JSON.parse(readFileSync(filePath, 'utf8'))) === JSON.stringify(nextObj);
+    } catch {
+      return false;
+    }
+  };
+  writeFileSync(join(contentDir, 'index.min.json'), JSON.stringify(indexData));
+  let syncedHeroes = 0;
+  for (const hero of rawHeroes) {
+    const heroPath = join(contentDir, 'heroes', `${hero.id}.json`);
+    if (!sameJson(heroPath, hero)) {
+      writeFileSync(heroPath, JSON.stringify(hero, null, 2));
+      syncedHeroes++;
+    }
+  }
+  let syncedCards = 0;
+  for (const card of rawCards) {
+    const rel = card.image?.replace(/^\/content\//, '').replace(/\.webp$/, '.json');
+    if (!rel) fail(`missing image path for ${card.id}`);
+    const cardPath = join(contentDir, rel);
+    if (!existsSync(cardPath)) fail(`missing per-card JSON ${cardPath}`);
+    if (!sameJson(cardPath, card)) {
+      writeFileSync(cardPath, JSON.stringify(card, null, 2));
+      syncedCards++;
+    }
+  }
+  console.log(`Synced index.min.json, ${syncedHeroes}/${rawHeroes.length} heroes, and ${syncedCards}/${rawCards.length} cards.`);
+}

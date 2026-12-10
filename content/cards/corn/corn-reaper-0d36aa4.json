@@ -19,13 +19,13 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
+      "additionalCost": {
+        "discardFromHand": 1
+      },
       "mechanic": "reaper_discard_and_move_lane_creature",
       "targets": [
         {
-          "kind": "own_hand_card"
-        },
-        {
-          "kind": "own_landscape"
+          "kind": "lane_creature"
         }
       ],
       "text": "Чтобы разыграть эту карту, сбрось карту. Когда Жнец входит в игру, перемести выбранное существо в этой зоне в соседнюю пустую зону под твоим контролем."

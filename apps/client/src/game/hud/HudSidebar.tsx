@@ -279,16 +279,11 @@ export function HudSidebar({ code }: HudSidebarProps) {
     }
   }, [journalOpen, view.journal.length]);
 
-  const toggleJournal = () => {
-    soundEngine.playButtonClick();
-    if (!journalOpen) {
-      setLastReadJournalLen(view.journal.length);
-      setUi({ journalOpen: true });
-    } else {
-      setUi({ journalOpen: false });
-    }
-  };
-
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-height: 540px), (max-width: 768px)').matches
+      : false,
+  );
   const [desktopCollapsed, setDesktopCollapsed] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem('cw-sidebar-collapsed') === '1';
@@ -302,6 +297,45 @@ export function HudSidebar({ code }: HudSidebarProps) {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [heroImgError, setHeroImgError] = useState(false);
   const tomatoMode = useGame((st) => st.ui.tomatoMode);
+
+  const sidebarRef = useRef<HTMLElement>(null);
+  const expandBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileCloseBtnRef = useRef<HTMLButtonElement>(null);
+  const emoteBtnRef = useRef<HTMLButtonElement>(null);
+  const emotesPopoverRef = useRef<HTMLDivElement>(null);
+  const lastHeroTapRef = useRef<number>(0);
+  const wasDrawerOpenRef = useRef(false);
+  const wasEmotesOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-height: 540px), (max-width: 768px)');
+    const sync = () => {
+      setIsCompactViewport(mq.matches);
+      if (!mq.matches) setMobileDrawerOpen(false);
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  const isCollapsedStrip = isCompactViewport ? !mobileDrawerOpen : desktopCollapsed;
+  const isDrawerDialog = isCompactViewport && mobileDrawerOpen;
+
+  const toggleJournal = () => {
+    soundEngine.playButtonClick();
+    if (isCollapsedStrip || !journalOpen) {
+      setLastReadJournalLen(view.journal.length);
+      setUi({ journalOpen: true });
+      if (isCompactViewport && !mobileDrawerOpen) {
+        setMobileDrawerOpen(true);
+      } else if (!isCompactViewport && desktopCollapsed) {
+        setDesktopCollapsed(false);
+      }
+    } else {
+      setUi({ journalOpen: false });
+    }
+  };
 
   useEffect(() => {
     setHeroImgError(false);
@@ -332,23 +366,98 @@ export function HudSidebar({ code }: HudSidebarProps) {
     }
   }, [view.status, desktopCollapsed]);
 
-  // Keyboard accessibility: Escape closes open menus/drawers
+  // Focus management, Tab trap & inert handling for compact overlay drawer
   useEffect(() => {
+    if (isDrawerDialog) {
+      wasDrawerOpenRef.current = true;
+      const arena = document.querySelector<HTMLElement>('.game-3d-main');
+      if (arena) arena.inert = true;
+      requestAnimationFrame(() => {
+        mobileCloseBtnRef.current?.focus();
+      });
+      return () => {
+        if (arena) arena.inert = false;
+      };
+    }
+    if (wasDrawerOpenRef.current) {
+      wasDrawerOpenRef.current = false;
+      requestAnimationFrame(() => {
+        expandBtnRef.current?.focus();
+      });
+    }
+  }, [isDrawerDialog]);
+
+  // Focus management for Emotes popover
+  useEffect(() => {
+    if (emotesOpen) {
+      wasEmotesOpenRef.current = true;
+      requestAnimationFrame(() => {
+        const firstBtn = emotesPopoverRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+        firstBtn?.focus();
+      });
+      return;
+    }
+    if (wasEmotesOpenRef.current) {
+      wasEmotesOpenRef.current = false;
+      requestAnimationFrame(() => {
+        emoteBtnRef.current?.focus();
+      });
+    }
+  }, [emotesOpen]);
+
+  // Keyboard accessibility: Escape & Tab focus containment for open drawer/emotes
+  useEffect(() => {
+    if (!emotesOpen && !isDrawerDialog) return;
+    const trapFocus = (container: HTMLElement | null, e: KeyboardEvent) => {
+      if (!container || e.key !== 'Tab') return;
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+      if (!container.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (emotesOpen) {
+          e.preventDefault();
+          e.stopPropagation();
           setEmotesOpen(false);
           return;
         }
-        if (mobileDrawerOpen) {
+        if (isDrawerDialog) {
+          e.preventDefault();
+          e.stopPropagation();
           setMobileDrawerOpen(false);
           return;
         }
       }
+      if (emotesOpen) {
+        trapFocus(emotesPopoverRef.current, e);
+      } else if (isDrawerDialog) {
+        trapFocus(sidebarRef.current, e);
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [emotesOpen, mobileDrawerOpen]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [emotesOpen, isDrawerDialog]);
 
   const handleEmoteSelect = (item: (typeof EMOTE_LINES)[number]) => {
     if (item.id === 'tomato') {
@@ -422,40 +531,24 @@ export function HudSidebar({ code }: HudSidebarProps) {
     setMobileDrawerOpen(false);
   };
 
+  const handleHeroPhotoTap = () => {
+    const now = performance.now();
+    if (now - lastHeroTapRef.current <= 320) {
+      lastHeroTapRef.current = 0;
+      openHeroZoom();
+      return;
+    }
+    lastHeroTapRef.current = now;
+    handleHeroPortraitClick();
+  };
+
   return (
     <>
-      {/* Mobile Floating Bottom Bar for quick combat & drawer toggle */}
-      <div className="hud-mobile-bottom-bar" role="toolbar" aria-label="Быстрые действия">
-        <button
-          className={`hud-mobile-btn-battle cw-btn-3d btn-red ${myMain && (!is2v2 || !me.battleReady) ? 'pulse' : ''} ${
-            actionsSpent ? 'actions-spent' : ''
-          }`}
-          disabled={battleBtnDisabled}
-          onClick={() => {
-            soundEngine.playGong();
-            sendCommand({ type: 'go_battle', player: view.me });
-          }}
-          onTouchStart={() => setUi({ combatForecastHover: true })}
-          onTouchEnd={() => setUi({ combatForecastHover: false })}
-          aria-label={battleBtnText}
-        >
-          <span className="btn-icon"><IconSword size={16} /></span>
-          <span className="btn-text">{battleBtnText}</span>
-        </button>
+      {/* Reserve right-edge strip width so opening compact overlay drawer never resizes/shifts the 3D canvas */}
+      {isDrawerDialog && <div className="hud-compact-rail-spacer" aria-hidden="true" />}
 
-        <button
-          className={`hud-mobile-btn-menu cw-btn-3d btn-paper btn-sm ${unreadCount > 0 ? 'has-badge' : ''}`}
-          onClick={() => setMobileDrawerOpen(true)}
-          aria-label="Открыть панель действий"
-        >
-          <span className="btn-icon"><IconBolt size={15} /></span>
-          <span className="btn-label">Панель</span>
-          {unreadCount > 0 && <span className="mobile-badge">{unreadCount}</span>}
-        </button>
-      </div>
-
-      {/* Mobile slide-over backdrop */}
-      {mobileDrawerOpen && (
+      {/* Compact/mobile slide-over backdrop */}
+      {isDrawerDialog && (
         <div
           className="hud-sidebar-backdrop"
           onClick={() => setMobileDrawerOpen(false)}
@@ -463,34 +556,35 @@ export function HudSidebar({ code }: HudSidebarProps) {
         />
       )}
 
-      {/* Dedicated Right Action Sidebar */}
+      {/* Dedicated Right Action Sidebar (slim 52px square strip on compact screens + clean overlay drawer) */}
       <aside
-        className={`game-sidebar hud-sidebar cw-sidebar-felt ${desktopCollapsed ? 'collapsed' : ''} ${
-          mobileDrawerOpen ? 'mobile-open' : ''
-        }`}
+        ref={sidebarRef}
+        className={`game-sidebar hud-sidebar cw-sidebar-felt ${isCollapsedStrip ? 'collapsed' : ''} ${
+          isCompactViewport ? 'is-compact' : ''
+        } ${isDrawerDialog ? 'mobile-open' : ''}`}
+        role={isDrawerDialog ? 'dialog' : undefined}
+        aria-modal={isDrawerDialog ? 'true' : undefined}
         aria-label="Панель действий матча"
       >
-        {/* Floating edge tab so collapsed sidebar can always be expanded with 1 click */}
-        {desktopCollapsed && (
-          <button
-            className="hud-sidebar-floating-tab"
-            onClick={toggleDesktopCollapse}
-            title="Развернуть панель действий"
-            aria-label="Развернуть панель действий"
-          >
-            <IconChevronLeft size={16} />
-          </button>
-        )}
-
-        {/* Header: Room Code, Round/Turn, Quality HD/SD, Collapse Button */}
+        {/* Header: Room Code, Round/Turn, Quality HD/SD, Single Collapse/Close Button */}
         <div className="hud-sidebar-header">
-          {desktopCollapsed ? (
+          {isCollapsedStrip ? (
             <div className="hud-sidebar-collapsed-head">
               <button
+                ref={expandBtnRef}
+                type="button"
                 className="hud-sidebar-toggle-btn is-expand-btn"
-                onClick={toggleDesktopCollapse}
+                onClick={() => {
+                  if (isCompactViewport) {
+                    soundEngine.playButtonClick();
+                    setMobileDrawerOpen(true);
+                  } else {
+                    toggleDesktopCollapse();
+                  }
+                }}
                 title="Развернуть панель"
-                aria-label="Развернуть панель"
+                aria-label="Развернуть панель действий"
+                aria-expanded={isCompactViewport ? mobileDrawerOpen : !desktopCollapsed}
               >
                 <IconChevronLeft size={16} />
               </button>
@@ -503,6 +597,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 </span>
                 <div className="hud-header-actions">
                   <button
+                    type="button"
                     className="hud-quality-toggle mini"
                     onClick={() => {
                       soundEngine.playModalOpen();
@@ -514,6 +609,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     ?
                   </button>
                   <button
+                    type="button"
                     className="hud-quality-toggle mini"
                     onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
                     title={`Качество графики: ${quality === 'high' ? 'высокое (HD)' : 'низкое (SD)'}`}
@@ -522,6 +618,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     {quality === 'high' ? 'HD' : 'SD'}
                   </button>
                   <button
+                    type="button"
                     className="hud-sidebar-toggle-btn"
                     onClick={toggleDesktopCollapse}
                     title="Свернуть панель"
@@ -530,6 +627,8 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     <IconChevronRight size={16} />
                   </button>
                   <button
+                    ref={mobileCloseBtnRef}
+                    type="button"
                     className="hud-sidebar-mobile-close"
                     onClick={() => setMobileDrawerOpen(false)}
                     aria-label="Закрыть панель"
@@ -553,7 +652,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
 
         <div className="hud-sidebar-scroll">
           {timer?.paused && (
-            <div className="hud-sidebar-section">
+            <div className="hud-sidebar-section pause-section">
               <div className="cw-paper-box" style={{ borderColor: '#f59e0b', padding: '8px 10px', fontSize: 13 }}>
                 <b>Игра на паузе</b> (игрок отключился)
               </div>
@@ -643,101 +742,158 @@ export function HudSidebar({ code }: HudSidebarProps) {
             </button>
 
             <div className="hud-status-card cw-paper-box">
-              <div
-                className="hud-hero-card"
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  openHeroZoom();
-                }}
-              >
-                <button
-                  type="button"
-                  className={`hud-hero-portrait-btn ${
-                    heroStatus.isActive && heroStatus.canActivate ? 'is-ready' : ''
-                  }`}
-                  disabled={heroStatus.isActive && !heroStatus.canActivate}
-                  onClick={handleHeroPortraitClick}
-                  title={heroStatus.tooltip}
-                  aria-label={
-                    heroStatus.isActive
-                      ? `Способность героя ${heroName}: ${heroStatus.label}`
-                      : `Осмотреть героя ${heroName}`
-                  }
-                >
-                  <div className="hud-hero-top-row">
-                    <div className="hud-hero-art-frame">
-                      {heroImage && !heroImgError ? (
-                        <img
-                          src={heroImage}
-                          alt=""
-                          className="hud-hero-art"
-                          onError={() => setHeroImgError(true)}
-                        />
-                      ) : (
-                        <span className="hud-hero-art-fallback" aria-hidden="true">
-                          <IconCrown size={22} />
-                        </span>
+              {isCompactViewport ? (
+                <div className="hud-hero-compact-row">
+                  <button
+                    type="button"
+                    className={`hud-hero-photo-btn ${
+                      heroStatus.isActive && heroStatus.canActivate ? 'is-ready' : ''
+                    }`}
+                    onClick={handleHeroPhotoTap}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openHeroZoom();
+                    }}
+                    title={`${heroName} — ${heroStatus.label}. Двойное нажатие/ПКМ — карта героя`}
+                    aria-label={
+                      heroStatus.isActive && heroStatus.canActivate
+                        ? `Герой ${heroName}: ${heroStatus.label} (нажмите для активации)`
+                        : `Осмотреть карту героя ${heroName}`
+                    }
+                  >
+                    {heroImage && !heroImgError ? (
+                      <img
+                        src={heroImage}
+                        alt={heroName}
+                        className="hud-hero-art"
+                        onError={() => setHeroImgError(true)}
+                      />
+                    ) : (
+                      <span className="hud-hero-art-fallback" aria-hidden="true">
+                        <IconCrown size={22} />
+                      </span>
+                    )}
+                    {heroStatus.isActive && heroStatus.canActivate && (
+                      <span className="hud-hero-photo-dot" aria-hidden="true" />
+                    )}
+                  </button>
+                  <div className="hud-status-metrics is-compact-col">
+                    <div className="metric-pill metric-lives" title="Жизни">
+                      <span className="metric-icon"><IconHeart size={13} /></span>
+                      <span className="metric-val">{me.lives}</span>
+                      {me.maxLives !== CONFIG.startingLives && (
+                        <span className="metric-sub">/{me.maxLives}</span>
                       )}
                     </div>
-                    <div className="hud-hero-meta">
-                      <span className="hud-hero-name">{heroName}</span>
-                      <span className="hud-hero-nick">{me.nickname} (вы)</span>
-                      <span className={`hud-hero-status-pill is-${heroStatus.tone}`}>
-                        {heroStatus.tone === 'ready' ? (
-                          <IconBolt size={11} />
-                        ) : heroStatus.tone === 'used' ? (
-                          <IconCheck size={11} />
-                        ) : heroStatus.tone === 'passive' ? (
-                          <IconSparkles size={11} />
-                        ) : (
-                          <IconCrown size={11} />
-                        )}
-                        <span>{heroStatus.label}</span>
-                      </span>
+                    <div className="metric-pill metric-actions" title={`Оставшиеся действия: ${me.actions}`}>
+                      <span className="metric-icon"><IconBolt size={13} /></span>
+                      <span className="metric-val">{me.actions}</span>
+                    </div>
+                    <div className="metric-pill metric-hand" title="Карт в руке">
+                      <span className="metric-icon"><IconCards size={13} /></span>
+                      <span className="metric-val">{me.handCount}</span>
                     </div>
                   </div>
-                  {heroAbilityText && (
-                    <div className="hud-hero-ability-desc">{heroAbilityText}</div>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="hud-hero-inspect-btn"
-                  onClick={openHeroZoom}
-                  title="Осмотреть карту героя (ПКМ)"
-                  aria-label={`Осмотреть карту героя ${heroName}`}
-                >
-                  <IconSearch size={13} />
-                </button>
-              </div>
-              <div className="hud-status-metrics">
-                <div className="metric-pill metric-lives" title="Жизни">
-                  <span className="metric-icon"><IconHeart size={14} /></span>
-                  <span className="metric-val">{me.lives}</span>
-                  {me.maxLives !== CONFIG.startingLives && (
-                    <span className="metric-sub">/{me.maxLives}</span>
-                  )}
                 </div>
-                <div className="metric-pill metric-actions cw-coin-container" title={`Оставшиеся действия: ${me.actions}`}>
-                  <div className="metric-coins" aria-hidden="true">
-                    {Array.from({ length: Math.max(CONFIG.actionsPerTurn, me.actions) }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={`cw-coin-token mini ${i < me.actions ? 'coin-active' : 'coin-spent'}`}
-                      >
-                        <span className="coin-rim">
-                          <span className="coin-core"><IconBolt size={10} /></span>
-                        </span>
-                      </span>
-                    ))}
+              ) : (
+                <>
+                  <div
+                    className="hud-hero-card"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openHeroZoom();
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={`hud-hero-portrait-btn ${
+                        heroStatus.isActive && heroStatus.canActivate ? 'is-ready' : ''
+                      }`}
+                      disabled={heroStatus.isActive && !heroStatus.canActivate}
+                      onClick={handleHeroPortraitClick}
+                      title={heroStatus.tooltip}
+                      aria-label={
+                        heroStatus.isActive
+                          ? `Способность героя ${heroName}: ${heroStatus.label}`
+                          : `Осмотреть героя ${heroName}`
+                      }
+                    >
+                      <div className="hud-hero-top-row">
+                        <div className="hud-hero-art-frame">
+                          {heroImage && !heroImgError ? (
+                            <img
+                              src={heroImage}
+                              alt=""
+                              className="hud-hero-art"
+                              onError={() => setHeroImgError(true)}
+                            />
+                          ) : (
+                            <span className="hud-hero-art-fallback" aria-hidden="true">
+                              <IconCrown size={22} />
+                            </span>
+                          )}
+                        </div>
+                        <div className="hud-hero-meta">
+                          <span className="hud-hero-name">{heroName}</span>
+                          <span className="hud-hero-nick">{me.nickname} (вы)</span>
+                          <span className={`hud-hero-status-pill is-${heroStatus.tone}`}>
+                            {heroStatus.tone === 'ready' ? (
+                              <IconBolt size={11} />
+                            ) : heroStatus.tone === 'used' ? (
+                              <IconCheck size={11} />
+                            ) : heroStatus.tone === 'passive' ? (
+                              <IconSparkles size={11} />
+                            ) : (
+                              <IconCrown size={11} />
+                            )}
+                            <span>{heroStatus.label}</span>
+                          </span>
+                        </div>
+                      </div>
+                      {heroAbilityText && (
+                        <div className="hud-hero-ability-desc">{heroAbilityText}</div>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-hero-inspect-btn"
+                      onClick={openHeroZoom}
+                      title="Осмотреть карту героя (ПКМ)"
+                      aria-label={`Осмотреть карту героя ${heroName}`}
+                    >
+                      <IconSearch size={13} />
+                    </button>
                   </div>
-                  <span className="metric-val">{me.actions}</span>
-                </div>
-                <div className="metric-pill metric-hand" title="Карт в руке">
-                  <span className="metric-icon"><IconCards size={14} /></span>
-                  <span className="metric-val">{me.handCount}</span>
-                </div>
-              </div>
+                  <div className="hud-status-metrics">
+                    <div className="metric-pill metric-lives" title="Жизни">
+                      <span className="metric-icon"><IconHeart size={14} /></span>
+                      <span className="metric-val">{me.lives}</span>
+                      {me.maxLives !== CONFIG.startingLives && (
+                        <span className="metric-sub">/{me.maxLives}</span>
+                      )}
+                    </div>
+                    <div className="metric-pill metric-actions cw-coin-container" title={`Оставшиеся действия: ${me.actions}`}>
+                      <div className="metric-coins" aria-hidden="true">
+                        {Array.from({ length: Math.max(CONFIG.actionsPerTurn, me.actions) }).map((_, i) => (
+                          <span
+                            key={i}
+                            className={`cw-coin-token mini ${i < me.actions ? 'coin-active' : 'coin-spent'}`}
+                          >
+                            <span className="coin-rim">
+                              <span className="coin-core"><IconBolt size={10} /></span>
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      <span className="metric-val">{me.actions}</span>
+                    </div>
+                    <div className="metric-pill metric-hand" title="Карт в руке">
+                      <span className="metric-icon"><IconCards size={14} /></span>
+                      <span className="metric-val">{me.handCount}</span>
+                    </div>
+                  </div>
+                </>
+              )}
               {myTeam && (
                 <div className="hud-team-status">
                   <span className="hint">Команда {myTeam.id === 'team-a' ? 'A' : 'B'}:</span>
@@ -788,8 +944,13 @@ export function HudSidebar({ code }: HudSidebarProps) {
                     <div className="player-row-right">
                       <span className="player-hp"><IconHeart size={12} /> {p.lives}</span>
                       {p.eliminated ? (
-                        <span className="badge badge-dead" title={p.surrendered ? 'Сдался' : 'Выбыл'}>
-                          <IconSkull size={12} />
+                        <span
+                          className="badge badge-dead"
+                          title={p.surrendered ? 'Сдался' : 'Выбыл'}
+                          aria-label={p.surrendered ? 'Сдался' : 'Выбыл'}
+                        >
+                          <IconSkull size={12} aria-hidden="true" />
+                          <span className="badge-dead-text">{p.surrendered ? 'сдался' : 'выбыл'}</span>
                         </span>
                       ) : !p.connected ? (
                         <span className="badge badge-offline" title="Отключён">офлайн</span>
@@ -827,6 +988,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
               disabled={battleBtnDisabled}
               onClick={() => {
                 soundEngine.playGong();
+                // Extension hook: optional `attackOrder?: number[]` on `go_battle` when manual attack ordering is enabled.
                 sendCommand({ type: 'go_battle', player: view.me });
               }}
               onMouseEnter={() => setUi({ combatForecastHover: true })}
@@ -872,8 +1034,10 @@ export function HudSidebar({ code }: HudSidebarProps) {
           {/* Section 3: Turn Actions */}
           <div className="hud-sidebar-section actions-section">
             <button
+              type="button"
               className="hud-sidebar-action-btn draw-btn cw-btn-3d btn-blue btn-block"
               disabled={!myMain || me.actions < CONFIG.extraDrawCost}
+              aria-label={`Добор (−${CONFIG.extraDrawCost} д.)`}
               onClick={() => {
                 soundEngine.playCardDraw();
                 sendCommand({ type: 'draw_extra', player: view.me });
@@ -899,7 +1063,9 @@ export function HudSidebar({ code }: HudSidebarProps) {
                 return (
                   <button
                     key={pid}
+                    type="button"
                     className="hud-sidebar-action-btn hurry-btn cw-btn-3d btn-orange btn-block"
+                    aria-label={`Поторопить игрока ${opp?.nickname ?? pid}`}
                     onClick={() => {
                       soundEngine.playButtonClick();
                       useGame.getState().hurry(pid);
@@ -919,9 +1085,11 @@ export function HudSidebar({ code }: HudSidebarProps) {
           {/* Section 4: History & Emotes */}
           <div className="hud-sidebar-section utils-section">
             <button
+              type="button"
               className={`hud-sidebar-action-btn journal-btn cw-btn-3d btn-paper btn-block ${journalOpen ? 'active' : ''}`}
               onClick={toggleJournal}
               title="Журнал боя и история ходов"
+              aria-label={unreadCount > 0 ? `История (${unreadCount} новых)` : 'История'}
               aria-expanded={journalOpen}
             >
               <span className="btn-icon"><IconScroll size={15} /></span>
@@ -960,6 +1128,8 @@ export function HudSidebar({ code }: HudSidebarProps) {
 
             <div className="emotes-container">
               <button
+                ref={emoteBtnRef}
+                type="button"
                 className={`hud-sidebar-action-btn emote-btn cw-btn-3d btn-paper btn-block ${emotesOpen ? 'active' : ''}`}
                 onClick={() => {
                   if (!emotesOpen) soundEngine.playModalOpen();
@@ -967,6 +1137,7 @@ export function HudSidebar({ code }: HudSidebarProps) {
                   setEmotesOpen((v) => !v);
                 }}
                 title="Эмоции и реплики героя"
+                aria-label="Эмоции и реплики героя"
                 aria-expanded={emotesOpen}
               >
                 <span className="btn-icon"><IconChat size={15} /></span>
@@ -980,12 +1151,14 @@ export function HudSidebar({ code }: HudSidebarProps) {
           {view.status === 'running' && (
             <div className="hud-sidebar-section danger-section">
               <button
+                type="button"
                 className="hud-sidebar-danger-btn cw-btn-3d btn-red btn-sm btn-block"
                 onClick={() => {
                   soundEngine.playModalOpen();
                   setSurrenderModalOpen(true);
                 }}
                 title="Сдаться в текущей партии"
+                aria-label="Сдаться"
               >
                 <span className="btn-icon"><IconFlag size={14} /></span>
                 <span className="btn-label">Сдаться</span>
@@ -997,8 +1170,10 @@ export function HudSidebar({ code }: HudSidebarProps) {
         {/* Emotes Popover rendered directly inside <aside> outside .hud-sidebar-scroll so it is never clipped */}
         {emotesOpen && (
           <div
+            ref={emotesPopoverRef}
             className="hud-emotes-popover cw-felt-box"
-            role="region"
+            role="dialog"
+            aria-modal="false"
             aria-label="Выбор эмоции или реплики"
           >
             <div className="emotes-popover-head">

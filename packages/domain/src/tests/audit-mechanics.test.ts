@@ -50,7 +50,7 @@ describe('Audited Mechanics Unit Tests', () => {
     });
 
     expect(next.players[P1]!.lands[2]!.frozen).toBe(true);
-    expect(next.players[P2]!.lands[2]!.frozen).toBe(true);
+    expect(next.players[P2]!.lands[1]!.frozen).toBe(true);
     expect(next.players[P1]!.lands[0]!.frozen).toBe(false);
   });
 

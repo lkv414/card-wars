@@ -14,6 +14,7 @@ import { handleKeepHand, handleMulligan } from './mulligan';
 import { handlePlayCard } from './play';
 import { endTurn } from './turn';
 import { enqueueLeavePlay, resolvePending, skipPending } from '../mechanics/dispatch';
+import { isMuted } from '../mechanics/modifiers';
 import { resetInstanceState } from '../damage';
 import { unfreezeLand } from '../mechanics/primitives';
 import { emit, instance, moveId, player } from '../util';
@@ -36,8 +37,23 @@ export function applyCommand(
   try {
     const next = produce(state, (draft) => {
       handle(draft, ctx, command);
-      if (draft.status === 'running' && draft.phase === 'combat' && !draft.pending) {
-        endTurn(draft, ctx);
+      if (draft.status === 'running' && !draft.pending) {
+        if (draft.endingTurn) {
+          endTurn(draft, ctx);
+        } else if (draft.phase === 'combat') {
+          if (draft.combatCursor) {
+            resolveCombat(draft, ctx);
+          }
+          if ((draft as MatchState).status === 'running' && draft.phase === 'combat' && !draft.pending && !draft.combatCursor) {
+            endTurn(draft, ctx);
+          }
+        } else if (
+          draft.activePlayers.length > 0 &&
+          draft.activePlayers.every((pid) => draft.players[pid]!.eliminated)
+        ) {
+          // Active player died mid-main (e.g. pay_life / self-damage) in FFA 3-4 -> advance turn cleanly.
+          endTurn(draft, ctx);
+        }
       }
     });
     return { ok: true, state: next, events };
@@ -89,16 +105,24 @@ function handleSurrender(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId)
   }
 
   const wasActive = isActive(draft, playerId);
+  // Clear pending if owned by surrendered or active player before eliminating/ending turn.
+  if (draft.pending && (draft.pending.player === playerId || wasActive)) {
+    draft.pending = null;
+  }
   eliminatePlayer(draft, ctx, playerId);
   const alive = draft.order.filter((pid) => !draft.players[pid]!.eliminated);
   if (alive.length <= 1) {
     finishMatch(draft, ctx, alive, 'surrender');
     return;
   }
-  if (wasActive) endTurn(draft, ctx);
+  if (wasActive) {
+    draft.endingTurn = false;
+    draft.combatCursor = null;
+    endTurn(draft, ctx);
+  }
 }
 
-/** Reconnect wait expired: the disconnected side loses immediately (docs/NETWORK.md). */
+/** Reconnect wait expired: in 2v2 loses the team; in FFA 3–4 eliminates ONLY the disconnected player and continues until 1 remains (TZ §2.5). */
 function handleDisconnectLoss(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
   if (draft.status === 'finished') throw new DomainError('match_finished', 'match is finished');
   if (draft.status !== 'running' && draft.status !== 'mulligan') {
@@ -118,9 +142,21 @@ function handleDisconnectLoss(draft: Draft<MatchState>, ctx: Ctx, playerId: Play
     return;
   }
 
+  const wasActive = draft.status === 'running' && isActive(draft, playerId);
+  if (draft.pending && (draft.pending.player === playerId || wasActive)) {
+    draft.pending = null;
+  }
   eliminatePlayer(draft, ctx, playerId);
-  const winners = draft.order.filter((pid) => !draft.players[pid]!.eliminated);
-  finishMatch(draft, ctx, winners, 'disconnect');
+  const alive = draft.order.filter((pid) => !draft.players[pid]!.eliminated);
+  if (alive.length <= 1) {
+    finishMatch(draft, ctx, alive, 'disconnect');
+    return;
+  }
+  if (wasActive) {
+    draft.endingTurn = false;
+    draft.combatCursor = null;
+    endTurn(draft, ctx);
+  }
 }
 
 /** Go to battle / timer: in 2v2 only marks this ally ready; combat starts when both are ready. */
@@ -129,12 +165,17 @@ function markBattleReady(
   ctx: Ctx,
   playerId: PlayerId,
   timedOut: boolean,
+  attackOrder?: number[],
 ): void {
   requireRunning(draft);
+  if (draft.players[playerId]?.eliminated) throw new DomainError('not_your_turn', 'player is eliminated');
   if (!isActive(draft, playerId)) throw new DomainError('not_your_turn', `not ${playerId}'s turn`);
   if (draft.phase !== 'main') throw new DomainError('wrong_phase', `phase is ${draft.phase}`);
   const p = player(draft, playerId);
   if (p.battleReady) return; // stale timer / duplicate press
+  if (attackOrder && attackOrder.length > 0 && draft.manualAttackOrder) {
+    draft.combatAttackOrder = { ...(draft.combatAttackOrder ?? {}), [playerId]: attackOrder };
+  }
   if (timedOut) emit(ctx, { type: 'timer_expired', player: playerId });
   if (draft.mode !== 'teams' || draft.activePlayers.length === 1) {
     resolveCombat(draft, ctx);
@@ -266,7 +307,10 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       const prevZone = inst.zone;
       const prevBurns = inst.burnTokens ?? 0;
       const wasFlipped = inst.flipped;
+      const wasMuted = isMuted(draft, ctx, command.instanceId);
       const from = inst.location === 'companion' ? 'companion' : 'field';
+      const attachedIds = [...(inst.attached ?? [])];
+      const absorbedIds = [...(inst.absorbed ?? [])];
       if (inst.zone !== null && inst.slot) {
         clearZoneSlot(p.zones[inst.zone]!, inst.slot, command.instanceId);
       }
@@ -276,21 +320,43 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       inst.slot = null;
       const ownerId = inst.owner ?? command.player;
       resetInstanceState(inst);
-      draft.players[ownerId]!.discard.push(command.instanceId);
+      const ownerAlive = !draft.players[ownerId]!.eliminated;
+      if (ownerAlive) {
+        draft.players[ownerId]!.discard.push(command.instanceId);
+      } else {
+        inst.location = 'removed';
+      }
+      for (const extraId of [...attachedIds, ...absorbedIds]) {
+        const extra = draft.instances[extraId];
+        if (!extra) continue;
+        const extraOwner = extra.owner ?? ownerId;
+        const extraAlive = !draft.players[extraOwner]!.eliminated;
+        extra.location = extraAlive ? 'discard' : 'removed';
+        extra.zone = null;
+        extra.slot = null;
+        resetInstanceState(extra);
+        if (extraAlive) draft.players[extraOwner]!.discard.push(extraId);
+      }
       emit(ctx, { type: 'card_discarded', player: command.player, instanceId: command.instanceId, cardId: inst.cardId, from });
       noteDiscard(draft, ctx, ownerId, { instanceId: command.instanceId, cardId: inst.cardId, from });
-      enqueueLeavePlay(draft, ctx, command.instanceId, inst.cardId, command.player, prevZone, false, prevBurns, wasFlipped);
+      enqueueLeavePlay(draft, ctx, command.instanceId, inst.cardId, command.player, prevZone, wasMuted, prevBurns, wasFlipped);
       afterEffects(draft, ctx);
       return;
     }
     case 'go_battle':
-      markBattleReady(draft, ctx, command.player, false);
+      markBattleReady(draft, ctx, command.player, false, command.attackOrder);
       return;
     case 'time_expired':
-      // Timer default for a paused choice (docs/MECHANICS-V2.md §6): skip/cancel
-      // the awaited ability, then resume the (possibly combat) transition.
+      // Timer default for a paused choice (docs/MECHANICS-V2.md §6): must match pending.player,
+      // skip/cancel the awaited ability, and if still in main phase, transition to battle!
       if (draft.pending) {
+        if (draft.pending.player !== command.player) {
+          throw new DomainError('not_your_choice', `waiting for ${draft.pending.player}`);
+        }
         skipPending(draft, ctx);
+        if (!draft.pending && draft.status === 'running' && draft.phase === 'main' && isActive(draft, command.player) && !draft.players[command.player]!.eliminated) {
+          markBattleReady(draft, ctx, command.player, true);
+        }
         return;
       }
       // Automatic transition sent by the adapter's timer state machine (docs/TECH.md).

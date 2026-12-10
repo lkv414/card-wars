@@ -5,6 +5,7 @@ import type { LandType } from '@card-wars/content';
 import type { LandView, PlayerView } from '@card-wars/protocol';
 import type { ThreeEvent } from '@react-three/fiber';
 import { CARD_H, CARD_W, HALF_H, HALF_W, LAND_H, LAND_W, NO_RAYCAST, slotLocalZ } from './layout';
+import { MESH_RAYCAST } from './sharedResources';
 import { landTexture, zoneActionBadgeTexture } from './textures';
 import { HAND_EFFECT_PALETTE, resolveDragHoverVisual } from '../handEffects';
 import { markCardPointerDown, sendCommand, setUi, useGame } from '../../store';
@@ -51,6 +52,8 @@ export function Land({
 
   // Выбор земли как цели (docs/MECHANICS-V2.md §5) + подсветка размещения.
   const targeting = useGame((st) => st.ui.targeting);
+  const laneCloseUp = useGame((st) => st.ui.laneCloseUp);
+  const isLaneFocused = laneCloseUp?.playerId === pid && laneCloseUp?.zone === zone;
   const currentAsk = selectActiveAsk(view, targeting);
   const isLandTarget = currentAsk && currentAsk.kind.includes('landscape')
     ? validTargets(
@@ -113,7 +116,7 @@ export function Land({
           }
         }}
         onClick={handleClick}
-        raycast={isLandTarget ? undefined : NO_RAYCAST}
+        raycast={isLandTarget ? MESH_RAYCAST : NO_RAYCAST}
       >
         <boxGeometry args={[LAND_W, 1.2, LAND_H]} />
         <meshLambertMaterial map={texture} />
@@ -129,6 +132,12 @@ export function Land({
             <meshBasicMaterial color="#38bdf8" transparent opacity={0.32} />
           </mesh>
         </group>
+      )}
+      {isLaneFocused && !isLandTarget && (
+        <mesh position={[0, 1.35, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[LAND_W + 8, LAND_H + 8]} />
+          <meshBasicMaterial color="#facc15" transparent opacity={0.28} />
+        </mesh>
       )}
       {isUnfreezeTargetZone && (
         <mesh position={[0, 1.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>

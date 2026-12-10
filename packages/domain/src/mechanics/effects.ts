@@ -1,17 +1,27 @@
 import type { Draft } from 'immer';
 import { drawCards, discardTopDeck, opponentDiscardsRandom } from '../draw';
-import { dealToCreature, dealToPlayer, healPlayer, currentLives, setLives, resetInstanceState, killInstance } from '../damage';
+import { dealToCreature, dealToPlayer, healPlayer, currentLives, setLives, resetInstanceState } from '../damage';
+import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { finishMatch } from '../finish';
 import { pickRandom, rngInt } from '../rng';
-import { clearZoneSlot, emit, instance, moveId, player } from '../util';
+import { addBuildingToZone, clearZoneSlot, emit, instance, moveId, player, zoneBuildings } from '../util';
 import { laneStrikeAllCore } from './handlers-h16';
 import type { Ctx } from '../util';
 import type { CardData, CardInstance, CardType, LandType, MatchState, PlayerId } from '../types';
 import { opponentsOf, teamOf } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
-import { freezeLand, unfreezeLand } from './primitives';
-import { countsAsTypes, conditionsHold, landFlipProtected, resolveStatAmount } from './modifiers';
+import { burnCreature, freezeLand, removeIceToken, unfreezeLand } from './primitives';
+import {
+  countsAsTypes,
+  conditionsHold,
+  frozenPlayPermitted,
+  isMuted,
+  landFlipProtected,
+  playRestricted,
+  resolveStatAmount,
+  zoneAllowsExtraBuilding,
+} from './modifiers';
 import { computeEff } from '../stats';
 import { countChoiceRefs } from './dispatch';
 import { resolveTarget, type ResolvedTarget } from './resolve';
@@ -133,73 +143,123 @@ function playFreeCard(
 ): void {
   const p = player(draft, source.player);
   const inst = instance(draft, playedId);
+  if (inst.location !== 'hand') {
+    bumpCounter(draft, 'non_hand_play', source.player);
+  }
+  if (card.type === 'spell' && draft.spellBansActive.some((b) => b.player === source.player && b.turn === draft.turn)) {
+    throw new DomainError('spells_banned', 'spells cannot be played this turn');
+  }
+  if (playRestricted(draft, ctx, source.player, card.cost ?? 0)) {
+    throw new DomainError('condition_not_met', 'playing this card is restricted');
+  }
   if (card.type === 'spell') {
-        inst.location = 'discard';
-        p.discard.push(playedId);
-        emit(ctx, { type: 'spell_cast', player: source.player, instanceId: playedId, cardId: card.id });
-        draft.castSpells.push(playedId);
-        bumpCounter(draft, 'spell_cast', source.player);
-        const casts = (card.abilities ?? []).filter((a) => a.kind === 'passive' && a.trigger === 'on_cast');
-        for (const ability of casts) {
-          const abilityIndex = (card.abilities ?? []).indexOf(ability);
-          ctx.frame.queue.push({
-            player: source.player,
-            instanceId: playedId,
-            cardId: card.id,
-            abilityIndex: Math.max(0, abilityIndex),
-            trigger: 'on_cast',
-            payload: { instanceId: playedId, cardId: card.id, player: source.player },
-          });
-        }
-        return;
+    inst.location = 'discard';
+    inst.controller = source.player;
+    p.discard.push(playedId);
+    emit(ctx, { type: 'spell_cast', player: source.player, instanceId: playedId, cardId: card.id });
+    draft.castSpells.push(playedId);
+    bumpCounter(draft, 'spell_cast', source.player);
+    if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', source.player);
+    enqueueTrigger(draft, ctx, 'on_spell_cast', { instanceId: playedId, cardId: card.id, player: source.player });
+    const casts = (card.abilities ?? []).filter((a) => a.kind === 'passive' && a.trigger === 'on_cast');
+    for (const ability of casts) {
+      const abilityIndex = (card.abilities ?? []).indexOf(ability);
+      ctx.frame.queue.push({
+        player: source.player,
+        instanceId: playedId,
+        cardId: card.id,
+        abilityIndex: Math.max(0, abilityIndex),
+        trigger: 'on_cast',
+        payload: { instanceId: playedId, cardId: card.id, player: source.player },
+      });
+    }
+    return;
+  }
+  if (card.type === 'companion') {
+    if (draft.mode !== 'teams') {
+      throw new DomainError('invalid_card_type', 'companions only allowed in 2v2');
+    }
+    const replaced = p.companion;
+    if (replaced) {
+      const oldInst = instance(draft, replaced);
+      const wasMuted = isMuted(draft, ctx, replaced);
+      const wasFlipped = oldInst.flipped;
+      const prevBurns = oldInst.burnTokens ?? 0;
+      const attachedIds = [...(oldInst.attached ?? [])];
+      const absorbedIds = [...(oldInst.absorbed ?? [])];
+      const oldOwner = oldInst.owner ?? source.player;
+      oldInst.location = draft.players[oldOwner]!.eliminated ? 'removed' : 'discard';
+      oldInst.zone = null;
+      oldInst.slot = null;
+      resetInstanceState(oldInst);
+      if (oldInst.location === 'discard') draft.players[oldOwner]!.discard.push(replaced);
+      for (const extraId of [...attachedIds, ...absorbedIds]) {
+        const extra = draft.instances[extraId];
+        if (!extra) continue;
+        const eo = extra.owner ?? oldOwner;
+        extra.location = draft.players[eo]!.eliminated ? 'removed' : 'discard';
+        extra.zone = null;
+        extra.slot = null;
+        resetInstanceState(extra);
+        if (extra.location === 'discard') draft.players[eo]!.discard.push(extraId);
       }
-      if (card.type === 'companion') {
-        const replaced = p.companion;
-        if (replaced) {
-          const oldInst = instance(draft, replaced);
-          oldInst.location = 'discard';
-          oldInst.zone = null;
-          oldInst.slot = null;
-          p.discard.push(replaced);
-          p.companion = null;
-          emit(ctx, { type: 'card_discarded', player: source.player, instanceId: replaced, cardId: oldInst.cardId, from: 'companion' });
-        }
-        inst.location = 'companion';
-        inst.zone = null;
-        inst.slot = null;
-        inst.playedTurn = draft.turn;
-        p.companion = playedId;
-        emit(ctx, { type: 'companion_played', player: source.player, instanceId: playedId, cardId: card.id, replacedInstanceId: replaced ?? null });
-        bumpCounter(draft, 'creature_entered', source.player);
-        enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: playedId, cardId: card.id, player: source.player, replaced: Boolean(replaced) });
-        return;
-      }
-      // Creature or building: destination required.
-      const dest = destination
-        ? resolveTarget(draft, ctx, destination, source, choices, payload).find((d) => d.kind === 'land')
-        : (choices ?? []).map((c) => (c.kind === 'landscape' ? { kind: 'land' as const, playerId: c.player, zone: c.zone } : null)).find((d) => d !== null);
-      if (!dest || dest.kind !== 'land') {
-        throw new DomainError('target_required', 'play_revealed needs a destination land');
-      }
-      const owner = draft.players[dest.playerId]!;
-      if (dest.zone < 0 || dest.zone >= owner.zones.length) {
-        throw new DomainError('invalid_choice', 'destination zone out of range');
-      }
-      const slot: 'creature' | 'building' = card.type === 'building' ? 'building' : 'creature';
-      if (owner.zones[dest.zone]![slot]) {
-        throw new DomainError('invalid_choice', `destination zone ${dest.zone} is occupied`);
-      }
-      inst.location = 'field';
-      inst.zone = dest.zone;
-      inst.slot = slot;
-      inst.playedTurn = draft.turn;
-      inst.enteredThisTurn = true;
-      owner.zones[dest.zone]![slot] = playedId;
-      emit(ctx, { type: 'card_played', player: source.player, instanceId: playedId, cardId: card.id, zone: dest.zone, slot, replacedInstanceId: null });
-      bumpCounter(draft, 'creature_entered', source.player);
-      if (card.type === 'creature' && card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', source.player);
-      enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: playedId, cardId: card.id, player: source.player, zone: dest.zone });
-      return;
+      p.companion = null;
+      emit(ctx, { type: 'card_discarded', player: source.player, instanceId: replaced, cardId: oldInst.cardId, from: 'companion' });
+      enqueueLeavePlay(draft, ctx, replaced, oldInst.cardId, source.player, null, wasMuted, prevBurns, wasFlipped);
+    }
+    inst.location = 'companion';
+    inst.controller = source.player;
+    inst.zone = null;
+    inst.slot = null;
+    inst.playedTurn = draft.turn;
+    p.companion = playedId;
+    emit(ctx, { type: 'companion_played', player: source.player, instanceId: playedId, cardId: card.id, replacedInstanceId: replaced ?? null });
+    enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: playedId, cardId: card.id, player: source.player, replaced: Boolean(replaced) });
+    return;
+  }
+  // Creature or building: destination required.
+  const dest = destination
+    ? resolveTarget(draft, ctx, destination, source, choices, payload).find((d) => d.kind === 'land')
+    : (choices ?? []).map((c) => (c.kind === 'landscape' ? { kind: 'land' as const, playerId: c.player, zone: c.zone } : null)).find((d) => d !== null);
+  if (!dest || dest.kind !== 'land') {
+    throw new DomainError('target_required', 'play_revealed needs a destination land');
+  }
+  const owner = draft.players[dest.playerId]!;
+  if (owner.eliminated || dest.zone < 0 || dest.zone >= owner.zones.length) {
+    throw new DomainError('invalid_choice', 'destination zone out of range');
+  }
+  const destLand = owner.lands[dest.zone]!;
+  if (card.type === 'creature' && (destLand.frozen || destLand.iceTokens > 0)) {
+    if (!frozenPlayPermitted(draft, ctx, source.player, dest.zone)) {
+      throw new DomainError('land_frozen', 'cannot play onto frozen zone');
+    }
+  }
+  const slot: 'creature' | 'building' = card.type === 'building' ? 'building' : 'creature';
+  if (slot === 'building') {
+    const existing = zoneBuildings(owner.zones[dest.zone]!);
+    if (existing.length > 0 && !zoneAllowsExtraBuilding(draft, ctx, dest.playerId, dest.zone)) {
+      throw new DomainError('invalid_choice', `destination zone ${dest.zone} is occupied`);
+    }
+    addBuildingToZone(owner.zones[dest.zone]!, playedId);
+  } else {
+    if (owner.zones[dest.zone]!.creature) {
+      throw new DomainError('invalid_choice', `destination zone ${dest.zone} is occupied`);
+    }
+    owner.zones[dest.zone]!.creature = playedId;
+  }
+  inst.location = 'field';
+  inst.controller = dest.playerId;
+  inst.zone = dest.zone;
+  inst.slot = slot;
+  inst.playedTurn = draft.turn;
+  inst.enteredThisTurn = true;
+  emit(ctx, { type: 'card_played', player: source.player, instanceId: playedId, cardId: card.id, zone: dest.zone, slot, replacedInstanceId: null });
+  if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', source.player);
+  if (card.type === 'creature') {
+    bumpCounter(draft, 'creature_entered', source.player);
+    if (card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', source.player);
+  }
+  enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: playedId, cardId: card.id, player: dest.playerId, zone: dest.zone });
 }
 
 /**
@@ -284,17 +344,18 @@ export function runEffect(
       const amount = resolveStatAmount(draft, ctx, source, effect.amount, undefined, choices);
       for (const target of targets) {
         if (target.kind !== 'creature' && target.kind !== 'building') continue;
+        if (effect.filter && !targetMatchesFilter(draft, ctx, source, target, effect.filter)) continue;
         // Per-target conditions of the effect (Мисс Пушинка: «пока 7 урона»).
         if (!conditionsHold(draft, ctx, source, effect.conditions, target.instanceId, payload)) continue;
         const inst = instance(draft, target.instanceId);
-        if (effect.duration === 'this_turn' || effect.duration === 'next_turn') {
+        if (effect.duration === 'this_turn' || effect.duration === 'next_turn' || effect.duration === 'until_battle_phase') {
           draft.turnBuffs.push({
             instanceId: target.instanceId,
             stat: effect.stat,
             amount,
             grantedOnTurn: draft.turn,
-            // 'next_turn' («до конца следующего хода») переживает конец текущего.
             untilTurn: effect.duration === 'next_turn' ? draft.turn + 1 : undefined,
+            untilBattlePhase: effect.duration === 'until_battle_phase' ? true : undefined,
             floorAttack: effect.floorAttack,
             multiplier: effect.multiplier,
           });
@@ -386,8 +447,7 @@ export function runEffect(
       for (const target of resolveTarget(draft, ctx, effect.target, source, choices, payload)) {
         if (target.kind !== 'creature' && target.kind !== 'building') continue;
         if (effect.filter && !targetMatchesFilter(draft, ctx, source, target, effect.filter)) continue;
-        const removed = killInstance(draft, ctx, target.instanceId);
-        emit(ctx, { type: 'creature_destroyed', instanceId: target.instanceId, cardId: removed.cardId });
+        destroyInstanceWithTriggers(draft, ctx, target.instanceId);
       }
       return;
     }
@@ -412,18 +472,19 @@ export function runEffect(
         throw new DomainError('invalid_choice', 'move_building needs a destination zone');
       }
       for (const mover of movers) {
-        // Building picks arrive with kind 'creature' (ask own_building answers
-        // are instance picks); the real slot is on the instance.
         if (mover.kind !== 'creature' && mover.kind !== 'building') continue;
         const inst = instance(draft, mover.instanceId);
         if (inst.location !== 'field' || inst.slot !== 'building' || inst.zone === null) continue;
         const fromZone = inst.zone;
+        const destZoneObj = draft.players[dest.playerId]!.zones[dest.zone]!;
         if (dest.playerId === inst.controller && dest.zone === fromZone) continue;
-        if (draft.players[dest.playerId]!.zones[dest.zone]!.building) continue; // destination must be empty
-        draft.players[inst.controller]!.zones[fromZone]!.building = null;
+        const existing = zoneBuildings(destZoneObj);
+        if (existing.length > 0 && !zoneAllowsExtraBuilding(draft, ctx, dest.playerId, dest.zone)) continue;
+        clearZoneSlot(draft.players[inst.controller]!.zones[fromZone]!, 'building', mover.instanceId);
+        inst.controller = dest.playerId;
         inst.zone = dest.zone;
         inst.movedThisTurn = true;
-        draft.players[dest.playerId]!.zones[dest.zone]!.building = mover.instanceId;
+        addBuildingToZone(destZoneObj, mover.instanceId);
         emit(ctx, { type: 'card_moved', player: dest.playerId, instanceId: mover.instanceId, fromZone, toZone: dest.zone });
       }
       return;
@@ -530,7 +591,10 @@ export function runEffect(
         if (effect.down && landFlipProtected(draft, ctx, target.playerId, target.zone, source.player)) continue;
         land.flipped = effect.down;
         if (effect.until === 'next_own_turn') {
-          draft.landFlipEffects.push({ owner: source.player, zone: target.zone, down: effect.down, grantedOnTurn: draft.turn });
+          draft.landFlipEffects.push({ owner: target.playerId, zone: target.zone, down: effect.down, grantedOnTurn: draft.turn });
+        }
+        if (effect.rememberLinked && source.instanceId) {
+          instance(draft, source.instanceId).linkedLand = { player: target.playerId, zone: target.zone };
         }
         emit(ctx, { type: 'land_changed', player: target.playerId, zone: target.zone, change: effect.down ? 'flipped' : 'unflipped' });
         enqueueTrigger(draft, ctx, 'on_flip', { player: target.playerId, zone: target.zone });
@@ -589,21 +653,41 @@ export function runEffect(
         const prevZone = inst.zone;
         const prevController = inst.controller;
         const prevBurns = inst.burnTokens ?? 0;
+        const wasFlipped = inst.flipped;
+        const wasMuted = isMuted(draft, ctx, target.instanceId);
+        const attachedIds = [...(inst.attached ?? [])];
+        const absorbedIds = [...(inst.absorbed ?? [])];
         if (inst.zone !== null && inst.slot) {
           const zoneOwner = draft.players[prevController]!;
           clearZoneSlot(zoneOwner.zones[inst.zone]!, inst.slot, target.instanceId);
         }
         if (inst.location === 'companion') draft.players[prevController]!.companion = null;
         const ownerId = inst.owner ?? prevController;
-        inst.location = 'hand';
+        const ownerAlive = !draft.players[ownerId]!.eliminated;
+        inst.location = ownerAlive ? 'hand' : 'removed';
         inst.zone = null;
         inst.slot = null;
         resetInstanceState(inst);
-        draft.players[ownerId]!.hand.push(target.instanceId);
-        emit(ctx, { type: 'card_returned', player: ownerId, instanceId: target.instanceId, cardId: inst.cardId });
-        bumpCounter(draft, 'returned_to_hand', ownerId);
-        enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: target.instanceId, cardId: inst.cardId, player: ownerId, zone: prevZone });
-        enqueueLeavePlay(draft, ctx, target.instanceId, inst.cardId, prevController, prevZone, false, prevBurns);
+        for (const extraId of [...attachedIds, ...absorbedIds]) {
+          const extra = draft.instances[extraId];
+          if (!extra) continue;
+          const eo = extra.owner ?? ownerId;
+          const eAlive = !draft.players[eo]!.eliminated;
+          extra.location = eAlive ? 'discard' : 'removed';
+          extra.zone = null;
+          extra.slot = null;
+          resetInstanceState(extra);
+          if (eAlive) draft.players[eo]!.discard.push(extraId);
+        }
+        if (ownerAlive) {
+          draft.players[ownerId]!.hand.push(target.instanceId);
+          emit(ctx, { type: 'card_returned', player: ownerId, instanceId: target.instanceId, cardId: inst.cardId });
+          bumpCounter(draft, 'returned_to_hand', ownerId);
+          enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: target.instanceId, cardId: inst.cardId, player: ownerId, zone: prevZone });
+        } else {
+          emit(ctx, { type: 'card_removed', player: ownerId, instanceId: target.instanceId, cardId: inst.cardId });
+        }
+        enqueueLeavePlay(draft, ctx, target.instanceId, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
       }
       return;
     }
@@ -935,8 +1019,6 @@ export function runEffect(
       return;
     }
     case 'discard_chosen': {
-      // The card may come from a hand-card ask (answer kind 'card', any zone)
-      // or from a static ref on the board (creature/building kinds only).
       let id: string | null = null;
       if (effect.card.kind === 'choice') {
         const answer = choices?.[effect.card.index];
@@ -957,30 +1039,46 @@ export function runEffect(
       const prevZone = inst.zone;
       const prevBurns = inst.burnTokens ?? 0;
       const wasFlipped = inst.flipped;
+      const wasMuted = (inst.location === 'field' || inst.location === 'companion') ? isMuted(draft, ctx, id) : false;
+      const attachedIds = [...(inst.attached ?? [])];
+      const absorbedIds = [...(inst.absorbed ?? [])];
       if (inst.location === 'hand') {
         const p = draft.players[prevController]!;
         p.hand = p.hand.filter((x) => x !== id);
         from = 'hand';
       } else if (inst.location === 'field' || inst.location === 'companion') {
-        // Leaving play: clear the slot and fire on_leave_play (docs §3).
         if (inst.zone !== null && inst.slot) {
           const zoneCtrl = draft.players[prevController]!;
           clearZoneSlot(zoneCtrl.zones[inst.zone]!, inst.slot, id);
         }
         if (inst.location === 'companion') draft.players[prevController]!.companion = null;
         from = inst.location;
-        enqueueLeavePlay(draft, ctx, id, inst.cardId, prevController, prevZone, false, prevBurns, wasFlipped);
+        enqueueLeavePlay(draft, ctx, id, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
       } else {
         return; // deck / discard / removed — nothing to discard
       }
       const ownerId = inst.owner ?? prevController;
-      inst.location = 'discard';
+      const ownerAlive = !draft.players[ownerId]!.eliminated;
+      inst.location = ownerAlive ? 'discard' : 'removed';
       inst.zone = null;
       inst.slot = null;
       resetInstanceState(inst);
-      draft.players[ownerId]!.discard.push(id);
-      emit(ctx, { type: 'card_discarded', player: ownerId, instanceId: id, cardId: inst.cardId, from });
-      noteDiscard(draft, ctx, ownerId, { instanceId: id, cardId: inst.cardId, from });
+      for (const extraId of [...attachedIds, ...absorbedIds]) {
+        const extra = draft.instances[extraId];
+        if (!extra) continue;
+        const eo = extra.owner ?? ownerId;
+        const eAlive = !draft.players[eo]!.eliminated;
+        extra.location = eAlive ? 'discard' : 'removed';
+        extra.zone = null;
+        extra.slot = null;
+        resetInstanceState(extra);
+        if (eAlive) draft.players[eo]!.discard.push(extraId);
+      }
+      if (ownerAlive) {
+        draft.players[ownerId]!.discard.push(id);
+        emit(ctx, { type: 'card_discarded', player: ownerId, instanceId: id, cardId: inst.cardId, from });
+        noteDiscard(draft, ctx, ownerId, { instanceId: id, cardId: inst.cardId, from });
+      }
       return;
     }
     case 'pay_life': {
@@ -1039,11 +1137,12 @@ export function runEffect(
         inst.slot = null;
         p.discard.push(id);
         emit(ctx, { type: 'card_discarded', player: source.player, instanceId: id, cardId: inst.cardId, from: 'deck' });
+        noteDiscard(draft, ctx, source.player, { instanceId: id, cardId: inst.cardId, from: 'deck' });
       }
       return;
     }
     case 'lane_strike_all': {
-      laneStrikeAllCore(draft, ctx, source.player);
+      laneStrikeAllCore(draft, ctx, source.player, source, effect.filter);
       return;
     }
     case 'ready_creature': {
@@ -1082,7 +1181,7 @@ export function runEffect(
         .map((z) => z.creature)
         .filter((id): id is string => id !== null)
         .slice(0, count);
-      for (const id of own) killInstance(draft, ctx, id);
+      for (const id of own) destroyInstanceWithTriggers(draft, ctx, id);
       if (own.length > 0) drawCards(draft, ctx, source.player, own.length);
       return;
     }
@@ -1097,6 +1196,84 @@ export function runEffect(
         duration: effect.duration ?? 'this_turn',
       });
       return;
+    case 'arm_free_play':
+      draft.armedFreePlays.push({
+        player: source.player,
+        cardType: effect.cardType,
+        minCost: effect.minCost,
+        exactCost: effect.exactCost,
+        expiresTurn: draft.turn,
+      });
+      return;
+    case 'burn_creature': {
+      const amount = effect.amount ?? 1;
+      for (const t of resolveTarget(draft, ctx, effect.target, source, choices, payload)) {
+        if (t.kind === 'creature') burnCreature(draft, ctx, t.instanceId, amount, source.player);
+      }
+      return;
+    }
+    case 'remove_tokens': {
+      const pickChoice = choices?.find(
+        (c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal',
+      );
+      if (pickChoice) {
+        for (const pick of pickChoice.removals) {
+          if (pick.kind === 'creature' && pick.instanceId) {
+            const inst = instance(draft, pick.instanceId);
+            if (pick.token === 'burn') {
+              const take = Math.min(inst.burnTokens ?? 0, pick.count);
+              inst.burnTokens = (inst.burnTokens ?? 0) - take;
+              if (take > 0) emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
+            } else if (pick.token === 'damage') {
+              const take = Math.min(inst.damage, pick.count);
+              inst.damage -= take;
+              if (take > 0) emit(ctx, { type: 'creature_healed', instanceId: inst.id, amount: take });
+            } else if (pick.token === 'shield') {
+              const take = Math.min(inst.shield, pick.count);
+              inst.shield -= take;
+              if (take > 0) emit(ctx, { type: 'shield_changed', instanceId: inst.id, cardId: inst.cardId, shield: inst.shield });
+            } else if (pick.token === 'attack_token') {
+              const take = Math.min(Math.max(0, inst.bonusAttack), pick.count);
+              inst.bonusAttack -= take;
+              if (take > 0) emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
+            } else if (pick.token === 'defense_token') {
+              const take = Math.min(Math.max(0, inst.bonusDefense), pick.count);
+              inst.bonusDefense -= take;
+              if (take > 0) emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
+            }
+          } else if (pick.kind === 'land' && pick.playerId && pick.zone !== undefined) {
+            if (pick.token === 'ice') removeIceToken(draft, ctx, pick.playerId, pick.zone, pick.count);
+          } else if (pick.kind === 'player' && pick.playerId) {
+            const tp = draft.players[pick.playerId];
+            if (tp) {
+              if (pick.token === 'ice') {
+                const take = Math.min(tp.heroIceTokens ?? 0, pick.count);
+                tp.heroIceTokens = (tp.heroIceTokens ?? 0) - take;
+              } else if (pick.token === 'burn') {
+                const take = Math.min(tp.burnTokens ?? 0, pick.count);
+                tp.burnTokens = (tp.burnTokens ?? 0) - take;
+                if (take > 0) emit(ctx, { type: 'burn_changed', player: pick.playerId, burnTokens: tp.burnTokens ?? 0 });
+              }
+            }
+          }
+        }
+        return;
+      }
+      if (effect.target) {
+        for (const t of resolveTarget(draft, ctx, effect.target, source, choices, payload)) {
+          if (t.kind === 'creature') {
+            const inst = instance(draft, t.instanceId);
+            if ((inst.burnTokens ?? 0) > 0) {
+              inst.burnTokens = (inst.burnTokens ?? 0) - 1;
+              emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
+            }
+          } else if (t.kind === 'land') {
+            removeIceToken(draft, ctx, t.playerId, t.zone, 1);
+          }
+        }
+      }
+      return;
+    }
   }
 }
 
@@ -1183,12 +1360,33 @@ export function noteDiscard(
   playerId: string,
   card: { instanceId: string; cardId: string; from: 'hand' | 'field' | 'companion' | 'deck' },
 ): void {
-  bumpCounter(draft, 'cards_discarded', playerId);
-  enqueueTrigger(draft, ctx, 'on_card_discarded', {
-    player: playerId,
-    instanceId: card.instanceId,
-    cardId: card.cardId,
-  });
+  if (card.from === 'hand') {
+    bumpCounter(draft, 'cards_discarded', playerId);
+    enqueueTrigger(draft, ctx, 'on_card_discarded', {
+      player: playerId,
+      instanceId: card.instanceId,
+      cardId: card.cardId,
+    });
+  }
+  const discardedCard = ctx.catalog.getCard(card.cardId);
+  const possumIdx = discardedCard?.abilities?.findIndex(
+    (a) => a.kind === 'passive' && a.trigger === 'on_card_discarded' && a.mechanic === 'discard_to_return_self',
+  ) ?? -1;
+  if (possumIdx >= 0 && !draft.players[playerId]?.eliminated) {
+    ctx.frame.queue.push({
+      player: playerId,
+      beneficiary: playerId,
+      instanceId: card.instanceId,
+      cardId: card.cardId,
+      abilityIndex: possumIdx,
+      trigger: 'on_card_discarded',
+      payload: {
+        player: playerId,
+        instanceId: card.instanceId,
+        cardId: card.cardId,
+      },
+    });
+  }
 }
 
 /** Board filter for damage targets: card or zone-land based, invertible. */
@@ -1212,12 +1410,12 @@ function targetMatchesFilter(
   }
   if (match && filter.zoneLandType) {
     const owner = draft.players[inst.controller]!;
-    const zoneLand = inst.zone !== null ? owner.lands[inst.zone]!.type : null;
-    if (zoneLand !== filter.zoneLandType) match = false;
+    const land = inst.zone !== null ? owner.lands[inst.zone] : undefined;
+    if (!land || land.flipped || land.type !== filter.zoneLandType) match = false;
   }
   if (match && filter.zoneBuilding) {
     const owner = draft.players[inst.controller]!;
-    if (inst.zone === null || !owner.lands[inst.zone] || !owner.zones[inst.zone]!.building) match = false;
+    if (inst.zone === null || !owner.lands[inst.zone] || zoneBuildings(owner.zones[inst.zone]!).length === 0) match = false;
   }
   if (match && filter.zoneFlipped) {
     const owner = draft.players[inst.controller]!;
@@ -1232,6 +1430,9 @@ function targetMatchesFilter(
     if (!card || card.id !== ownCardId) match = false;
   }
   if (match && filter.cardIds && (!card || !filter.cardIds.includes(card.id))) match = false;
+  if (match && filter.cardType && (!card || card.type !== filter.cardType)) match = false;
+  if (match && filter.maxCost !== undefined && (!card || card.cost > filter.maxCost)) match = false;
+  if (match && filter.exactCost !== undefined && (!card || card.cost !== filter.exactCost)) match = false;
   if (match && filter.movedThisTurn === true && !inst.movedThisTurn) match = false;
   if (match && filter.enteredThisTurn === true && !inst.enteredThisTurn) match = false;
   return filter.negate ? !match : match;

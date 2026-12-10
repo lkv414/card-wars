@@ -10,5 +10,19 @@
   "id": "magic-man-162058f",
   "kind": "hero",
   "image": "/content/heroes/magic-man-162058f.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "magic_man_spell_draw",
+    "targets": [
+      {
+        "kind": "own_hand_card",
+        "filter": {
+          "cardType": "spell"
+        }
+      }
+    ],
+    "text": "Сбрось заклинание >>> Возьми 1 карту.\n(Лимит: Один раз за ход.)",
+    "oncePerTurn": true
+  }
 }

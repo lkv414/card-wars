@@ -111,8 +111,35 @@
     "id": "ancient-healer-ed68dca",
     "kind": "card",
     "image": "/content/cards/blue-plains/ancient-healer-ed68dca.webp",
-    "abilities": [],
-    "flavorOnly": true
+    "abilities": [
+      {
+        "kind": "passive",
+        "trigger": "on_enters_play",
+        "conditions": [
+          {
+            "kind": "while_on_flipped_land",
+            "scope": "self"
+          }
+        ],
+        "effect": [
+          {
+            "op": "flip_land",
+            "target": {
+              "kind": "this_lane_land"
+            },
+            "down": false
+          },
+          {
+            "op": "heal",
+            "target": {
+              "kind": "self_player"
+            },
+            "amount": 4
+          }
+        ],
+        "text": "Если древний лекарь входит в игру на перевёрнутую землю, переверни её лицевой стороной вверх, восстанови 4 жизни."
+      }
+    ]
   },
   {
     "name": "Древний грамотей",
@@ -925,7 +952,7 @@
           "target": {
             "kind": "adjacent_creatures"
           },
-          "attacks": true
+          "incomingAttacks": true
         },
         "text": "На твоих существ в соседних зонах нельзя нападать."
       }
@@ -2191,7 +2218,15 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "start_of_next_turn",
+        "trigger": "end_of_turn",
+        "conditions": [
+          {
+            "kind": "while_counter_at_least",
+            "counter": "card_played_non_blue",
+            "min": 2,
+            "scope": "own"
+          }
+        ],
         "mechanic": "mystical_spellcaster_heal",
         "targets": [
           {
@@ -4079,12 +4114,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "bale_out_retreat",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
+        "mechanic": "assassin_stilts_buff_action",
         "text": "Твои существа за 1 действие получают +1 к атаке в этот ход. Если ты контролируешь 3 или больше существ за 1 действие, получи 1 действие."
       }
     ]
@@ -4786,6 +4816,21 @@
     "abilities": [
       {
         "kind": "passive",
+        "conditions": [
+          {
+            "kind": "while_any_player_hand_at_most",
+            "max": 1
+          }
+        ],
+        "effect": {
+          "op": "cost_mod",
+          "self": true,
+          "amount": -2
+        },
+        "text": "Если у любого игрока на руке не больше 1 карты, то можешь разыграть кукурузную крепость бесплатно."
+      },
+      {
+        "kind": "passive",
         "effect": {
           "op": "stat_buff",
           "target": {
@@ -5296,13 +5341,13 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
+        "additionalCost": {
+          "discardFromHand": 1
+        },
         "mechanic": "reaper_discard_and_move_lane_creature",
         "targets": [
           {
-            "kind": "own_hand_card"
-          },
-          {
-            "kind": "own_landscape"
+            "kind": "lane_creature"
           }
         ],
         "text": "Чтобы разыграть эту карту, сбрось карту. Когда Жнец входит в игру, перемести выбранное существо в этой зоне в соседнюю пустую зону под твоим контролем."
@@ -6117,13 +6162,17 @@
         "kind": "active",
         "cost": 0,
         "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": 3,
-          "duration": "end_of_turn"
+          "op": "grant_modifier",
+          "duration": "while_flipped",
+          "modifier": {
+            "op": "stat_buff",
+            "target": {
+              "kind": "this_creature"
+            },
+            "stat": "attack",
+            "amount": 3,
+            "duration": "aura"
+          }
         },
         "text": "ФЛЮП >>> +3 к атаке пока Флюпнуто."
       }
@@ -7014,7 +7063,12 @@
             }
           }
         ],
-        "text": "Когда Пирог Дудец атакует существо под контролем соперника, вместо этого можешь атаковать это существо флюпнутым существом под твоим контролем."
+        "text": "Когда Пирог Дудец атакует существо под контролем соперника, вместо этого можешь атаковать это существо флюпнутым существом под твоим контролем.",
+        "conditions": [
+          {
+            "kind": "if_payload_targets_creature"
+          }
+        ]
       }
     ]
   },
@@ -7077,17 +7131,67 @@
       {
         "kind": "active",
         "cost": 0,
-        "effect": {
-          "op": "heal",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "amount": 2
-        },
         "targets": [
           {
             "kind": "own_creature"
+          },
+          {
+            "kind": "choose_option",
+            "options": [
+              "Снять 2 урона",
+              "Убрать 1 жетон"
+            ],
+            "label": "Выбери эффект"
+          },
+          {
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "exact_k",
+              "tokenTypes": [
+                "burn",
+                "shield",
+                "attack_token",
+                "defense_token"
+              ],
+              "min": 1,
+              "max": 1,
+              "targetRef": {
+                "kind": "choice",
+                "index": 0
+              }
+            },
+            "label": "Убери 1 жетон (кроме урона)"
+          }
+        ],
+        "effect": [
+          {
+            "op": "heal",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
+            "amount": 2,
+            "conditions": [
+              {
+                "kind": "if_option",
+                "index": 1,
+                "option": "Снять 2 урона"
+              }
+            ]
+          },
+          {
+            "op": "remove_tokens",
+            "removal": {
+              "kind": "choice",
+              "index": 2
+            },
+            "conditions": [
+              {
+                "kind": "if_option",
+                "index": 1,
+                "option": "Убрать 1 жетон"
+              }
+            ]
           }
         ],
         "text": "Поглощение ФЛЮП >>> Сними 2 урона или убери 1 жетон (кроме урона) с выбранного дружественного существа."
@@ -7159,12 +7263,31 @@
       {
         "kind": "active",
         "cost": 0,
-        "mechanic": "revered_corn_goblin_convert",
         "targets": [
           {
             "kind": "any_creature"
+          },
+          {
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "up_to_n",
+              "tokenTypes": [
+                "burn",
+                "shield",
+                "attack_token",
+                "defense_token"
+              ],
+              "min": 1,
+              "max": 2,
+              "targetRef": {
+                "kind": "choice",
+                "index": 0
+              }
+            },
+            "label": "Убери 1 или 2 жетона (кроме урона)"
           }
         ],
+        "mechanic": "revered_corn_goblin_convert",
         "text": "Поглощение ФЛЮП >>> Убери 1 или 2 жетона (кроме урона) с выбранного существа. Затем положи столько же урона на выбранное существо."
       }
     ]
@@ -7227,12 +7350,19 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "effect": {
           "op": "flip_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           },
-          "down": true
+          "down": true,
+          "rememberLinked": true
         },
         "text": "Когда Рок-н-рольщик вступает в игру, переверни землю в этой зоне лицом вниз."
       },
@@ -7242,7 +7372,7 @@
         "effect": {
           "op": "flip_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "linked_land"
           },
           "down": false
         },
@@ -7271,12 +7401,19 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "effect": {
           "op": "flip_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           },
-          "down": true
+          "down": true,
+          "rememberLinked": true
         },
         "text": "Когда Крушитель земли вступает в игру, переверни землю в этой зоне лицом вниз. Когда он покидает игру, переверни ее лицом вверх."
       },
@@ -7286,7 +7423,7 @@
         "effect": {
           "op": "flip_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "linked_land"
           },
           "down": false
         },
@@ -8450,8 +8587,18 @@
     "id": "kozlik-satany-e606e8e",
     "kind": "card",
     "image": "/content/cards/halloween/kozlik-satany-e606e8e.webp",
-    "abilities": [],
-    "flavorOnly": true
+    "abilities": [
+      {
+        "kind": "passive",
+        "trigger": "on_death",
+        "oncePerTurn": true,
+        "effect": {
+          "op": "draw_cards",
+          "count": 2
+        },
+        "text": "Когда первый раз за ход козлик Сатаны уничтожается, возьми 2 карты."
+      }
+    ]
   },
   {
     "name": "Кровь вампира",
@@ -8579,8 +8726,18 @@
     "id": "likho-besoglazoe-11146c9",
     "kind": "card",
     "image": "/content/cards/halloween/likho-besoglazoe-11146c9.webp",
-    "abilities": [],
-    "flavorOnly": true
+    "abilities": [
+      {
+        "kind": "passive",
+        "trigger": "on_death",
+        "oncePerTurn": true,
+        "mechanic": "self_rescue_on_death",
+        "params": {
+          "destination": "hand"
+        },
+        "text": "Когда первый раз за ход лихо бесоглазое уничтожается, верни его на руку."
+      }
+    ]
   },
   {
     "name": "Лилит",
@@ -8638,6 +8795,27 @@
         "kind": "passive",
         "trigger": "start_of_turn",
         "optional": true,
+        "targets": [
+          {
+            "kind": "own_creature"
+          },
+          {
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "up_to_n",
+              "tokenTypes": [
+                "damage"
+              ],
+              "min": 0,
+              "max": 3,
+              "targetRef": {
+                "kind": "choice",
+                "index": 0
+              }
+            },
+            "label": "Сними до 3 урона"
+          }
+        ],
         "effect": [
           {
             "op": "return_to_owner",
@@ -8646,17 +8824,11 @@
             }
           },
           {
-            "op": "heal",
-            "target": {
+            "op": "remove_tokens",
+            "removal": {
               "kind": "choice",
-              "index": 0
-            },
-            "amount": 3
-          }
-        ],
-        "targets": [
-          {
-            "kind": "own_creature"
+              "index": 1
+            }
           }
         ],
         "text": "В начале твоего хода можешь вернуть мисс вампию на руку владельца. Тогда сними с выбранного существа под твоим контролем до 3 урона."
@@ -8682,13 +8854,15 @@
     "image": "/content/cards/halloween/ognemingo-prizrachnyy-tkach-132bee3.webp",
     "abilities": [
       {
-        "kind": "passive",
-        "trigger": "on_creature_attacks",
-        "mechanic": "splash_chosen_target_ally",
-        "params": {
-          "amount": 2
-        },
-        "text": "ФЛЮП >>> Подожжи выбранное существо. Если огнеминго, призрачный ткач находится на земле призраков, то также подожжи соперника."
+        "kind": "active",
+        "cost": 0,
+        "mechanic": "burn_creature_and_lava_opponent",
+        "targets": [
+          {
+            "kind": "any_creature"
+          }
+        ],
+        "text": "ФЛЮП >>> Подожги выбранное существо. Если огнеминго, призрачный ткач находится на земле призраков, то также подожги соперника."
       }
     ]
   },
@@ -10446,7 +10620,24 @@
         "kind": "passive",
         "trigger": "on_cast",
         "mechanic": "frostbitten_token_heal",
-        "text": "Убери любое количество жетонов мороза со своих земель и героя, затем восстанови 2 жизни за каждый убранный жетон мороза таким способом."
+        "text": "Убери любое количество жетонов мороза со своих земель и героя, затем восстанови 2 жизни за каждый убранный жетон мороза таким способом.",
+        "targets": [
+          {
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "up_to_n",
+              "tokenTypes": [
+                "ice"
+              ],
+              "min": 0,
+              "max": 99,
+              "targetRef": {
+                "kind": "each_own_land_and_hero"
+              }
+            },
+            "label": "Убери жетоны мороза"
+          }
+        ]
       }
     ]
   },
@@ -10958,7 +11149,10 @@
           "actives": true,
           "attacks": true,
           "target": {
-            "kind": "this_lane_creature"
+            "kind": "this_lane_creatures"
+          },
+          "filter": {
+            "zoneToken": true
           },
           "duration": "aura"
         },
@@ -11437,10 +11631,17 @@
         "kind": "passive",
         "conditions": [
           {
-            "kind": "while_adjacent_lanes_empty"
+            "kind": "while_lane_empty_opponent"
           }
         ],
-        "mechanic": "mint_ice_cream_spell_and_ability_immunity",
+        "effect": {
+          "op": "suppress",
+          "target": {
+            "kind": "this_creature"
+          },
+          "spells": true,
+          "creatureAbilities": true
+        },
         "text": "Если соперник не контролирует существо в этой зоне, мятный шпион не может получать урон от заклинаний или способностей существ соперника."
       }
     ]
@@ -13009,10 +13210,23 @@
         "mechanic": "flamingo_fire_keeper_burn_drain",
         "targets": [
           {
-            "kind": "opponent_creature"
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "exact_k",
+              "tokenTypes": [
+                "burn"
+              ],
+              "min": 1,
+              "max": 1,
+              "targetRef": {
+                "kind": "each_creature_opponent"
+              }
+            },
+            "label": "Убери жетон ожога с существа соперника"
           },
           {
-            "kind": "opponent_player"
+            "kind": "opponent_player",
+            "label": "Выбери соперника"
           }
         ],
         "text": "Убери жетон ожога с существа под контролем соперника >>> Нанеси 1 урон выбранному сопернику."
@@ -13182,7 +13396,8 @@
     "id": "giant-red-salamander-cb355ff",
     "kind": "card",
     "image": "/content/cards/lava/giant-red-salamander-cb355ff.webp",
-    "abilities": []
+    "abilities": [],
+    "flavorOnly": true
   },
   {
     "name": "Горнило Великана",
@@ -16018,7 +16233,36 @@
     "abilities": [
       {
         "kind": "passive",
-        "mechanic": "cotton_fort_lane_buff",
+        "trigger": "start_of_turn",
+        "optional": true,
+        "targets": [
+          {
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "exact_k",
+              "tokenTypes": [
+                "burn",
+                "ice",
+                "shield",
+                "attack_token",
+                "defense_token"
+              ],
+              "min": 1,
+              "max": 1,
+              "targetRef": {
+                "kind": "each_own_creature_and_land"
+              }
+            },
+            "label": "Убери 1 жетон (кроме урона)"
+          }
+        ],
+        "effect": {
+          "op": "remove_tokens",
+          "removal": {
+            "kind": "choice",
+            "index": 0
+          }
+        },
         "text": "В начале твоего хода ты можешь убрать 1 жетон (кроме урона) с дружественного существа или земли под твоим контролем."
       }
     ]
@@ -16460,12 +16704,18 @@
             "target": {
               "kind": "each_creature_yours"
             },
+            "filter": {
+              "landType": "good"
+            },
             "stat": "attack",
             "amount": 1,
-            "duration": "this_turn"
+            "duration": "until_battle_phase"
           },
           {
-            "op": "lane_strike_all"
+            "op": "lane_strike_all",
+            "filter": {
+              "landType": "good"
+            }
           }
         ],
         "text": "Дружественные существа получают +1 к атаке до начала фазы атаки. Затем каждое существо наносит урон, равный своей атаке, существу под контролем соперника в своей зоне."
@@ -17898,16 +18148,22 @@
     "abilities": [
       {
         "kind": "passive",
+        "trigger": "on_creature_attacked",
+        "conditions": [
+          {
+            "kind": "if_payload_zone_own_creature"
+          }
+        ],
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_lane_creature"
+            "kind": "this_lane_own_creature"
           },
           "stat": "attack",
           "amount": 1,
-          "duration": "aura"
+          "duration": "permanent"
         },
-        "text": "Каждый раз когда существо под контролем соперника в этой зоне получает урон, увеличьте его на 1."
+        "text": "Каждый раз когда твоё существо в этой зоне атакуют, оно получает +1 к атаке."
       }
     ]
   },
@@ -18865,7 +19121,7 @@
         },
         "targets": [
           {
-            "kind": "own_landscape",
+            "kind": "lane_landscape",
             "filter": {
               "landType": "good"
             }
@@ -19803,7 +20059,15 @@
             "kind": "own_creature"
           }
         ],
-        "mechanic": "arm_damage_echo",
+        "effect": {
+          "op": "set_instance_flag",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "flag": "absorbThisTurn",
+          "value": true
+        },
         "text": "Существо получает Поглощение в этот ход. (Если то существо заменяется в этот ход, положи его под существо, которое его заменило. Новое существо получает его атаку, защиту и все жетоны, включая урон.)"
       }
     ]
@@ -20386,7 +20650,7 @@
         },
         "targets": [
           {
-            "kind": "own_landscape",
+            "kind": "lane_landscape",
             "filter": {
               "landType": "lava"
             }
@@ -20427,7 +20691,7 @@
         },
         "targets": [
           {
-            "kind": "own_landscape",
+            "kind": "lane_landscape",
             "filter": {
               "landType": "ice"
             }
@@ -20975,7 +21239,8 @@
     "id": "one-eyed-liho-10c2214",
     "kind": "card",
     "image": "/content/cards/rainbow/one-eyed-liho-10c2214.webp",
-    "abilities": []
+    "abilities": [],
+    "flavorOnly": true
   },
   {
     "name": "Открытие бокса",
@@ -21213,7 +21478,7 @@
         },
         "targets": [
           {
-            "kind": "landscape",
+            "kind": "lane_landscape",
             "filter": {
               "landType": "corn"
             }
@@ -21255,7 +21520,7 @@
         },
         "targets": [
           {
-            "kind": "own_landscape",
+            "kind": "lane_landscape",
             "filter": {
               "landType": "corn"
             }
@@ -21711,7 +21976,7 @@
     "typeCategory": "creature",
     "attack": 3,
     "defense": 3,
-    "description": "Если носорог первая карта,\nкоторую ты разыграл в этот ход,\nположи на него 1.",
+    "description": "Если носорог первая карта,\nкоторую ты разыграл в этот ход,\nположи на него 1 ⚔.",
     "flavor": "",
     "set_code": null,
     "sha256": "100a2060d439b75b89643a262f584d77b24731f6a65f12c44292917c6322f7b5",
@@ -21719,8 +21984,27 @@
     "id": "rhino-100a206",
     "kind": "card",
     "image": "/content/cards/rainbow/rhino-100a206.webp",
-    "abilities": [],
-    "flavorOnly": true
+    "abilities": [
+      {
+        "kind": "passive",
+        "trigger": "on_enters_play",
+        "conditions": [
+          {
+            "kind": "while_first_card_played"
+          }
+        ],
+        "effect": {
+          "op": "stat_buff",
+          "target": {
+            "kind": "this_creature"
+          },
+          "stat": "attack",
+          "amount": 1,
+          "duration": "permanent"
+        },
+        "text": "Если носорог первая карта, которую ты разыграл в этот ход, положи на него 1 ⚔."
+      }
+    ]
   },
   {
     "name": "Королевская пирушка",
@@ -22213,7 +22497,8 @@
     "id": "sparkly-neck-eye-7168e60",
     "kind": "card",
     "image": "/content/cards/rainbow/sparkly-neck-eye-7168e60.webp",
-    "abilities": []
+    "abilities": [],
+    "flavorOnly": true
   },
   {
     "name": "Погром-кола",
@@ -22301,7 +22586,8 @@
     "id": "swoll-cyclops-8c0e138",
     "kind": "card",
     "image": "/content/cards/rainbow/swoll-cyclops-8c0e138.webp",
-    "abilities": []
+    "abilities": [],
+    "flavorOnly": true
   },
   {
     "name": "Водопад мечей",
@@ -22768,10 +23054,17 @@
         "mechanic": "wind_blown_wanderer_move_token",
         "targets": [
           {
-            "kind": "landscape"
-          },
-          {
-            "kind": "landscape"
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "exact_k",
+              "tokenTypes": [
+                "burn",
+                "ice"
+              ],
+              "min": 1,
+              "max": 1
+            },
+            "label": "Убери жетон ожога или мороза"
           }
         ],
         "text": "ФЛЮП >>> Перемести один любой жетон (кроме урона) с любого существа или земли на другое существо или землю."
@@ -25047,23 +25340,14 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "effect": {
-          "op": "play_from_hand",
-          "maxCost": 1,
-          "match": {
-            "type": "creature"
-          }
+        "optional": true,
+        "mechanic": "arm_free_play",
+        "params": {
+          "cardType": "creature",
+          "exactCost": 1,
+          "expires": "this_turn"
         },
-        "text": "Когда песчаный краб моряк входит в игру, ты можешь бесплатно разыграть существо за 1 действие.",
-        "targets": [
-          {
-            "kind": "own_hand_card"
-          },
-          {
-            "kind": "landscape"
-          }
-        ],
-        "optional": true
+        "text": "Когда песчаный краб моряк входит в игру, ты можешь бесплатно разыграть существо за 1 действие."
       }
     ]
   },
@@ -26105,8 +26389,7 @@
         "text": "Сбрось карту >>> Сними 1 урон с лысого приседуна. (Используй сколько угодно раз за твой ход.)",
         "additionalCost": {
           "discardFromHand": 1
-        },
-        "oncePerTurn": true
+        }
       }
     ]
   },
@@ -28788,11 +29071,11 @@
       {
         "kind": "active",
         "effect": {
-          "op": "deal_damage",
+          "op": "heal",
           "target": {
-            "kind": "each_creature_opponent"
+            "kind": "this_creature"
           },
-          "amount": 1
+          "amount": 3
         },
         "text": "Сбрось карту >>> Сними 3 урона с тушкуная вымогателя. (Лимит: 1 раз за ход.)",
         "additionalCost": {
@@ -29263,7 +29546,7 @@
         "trigger": "on_leave_play",
         "conditions": [
           {
-            "kind": "while_self_flipped"
+            "kind": "while_self_ready"
           }
         ],
         "effect": {
@@ -29670,7 +29953,7 @@
         "trigger": "on_leave_play",
         "conditions": [
           {
-            "kind": "while_self_flipped"
+            "kind": "while_self_ready"
           }
         ],
         "effect": {
@@ -30161,14 +30444,23 @@
     "ability": {
       "kind": "active",
       "cost": 0,
+      "oncePerTurn": true,
       "mechanic": "adult_finn_unleash",
       "targets": [
         {
           "kind": "any_creature"
         }
       ],
-      "text": "В начале твоего хода положи 1 ⚔ на Взрослого Финна.\nОдин раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."
-    }
+      "text": "Один раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."
+    },
+    "abilities": [
+      {
+        "kind": "passive",
+        "trigger": "start_of_turn",
+        "mechanic": "adult_finn_turn_token",
+        "text": "В начале твоего хода положи 1 ⚔ на Взрослого Финна."
+      }
+    ]
   },
   {
     "name": "Малыши Финн и Джейк",
@@ -30238,7 +30530,8 @@
           "label": "Нижняя карта колоды"
         }
       ],
-      "text": "Один раз за ход, ты можешь посмотреть нижнюю карту своей колоды и сбросить её, либо положить на наверх колоды."
+      "text": "Один раз за ход, ты можешь посмотреть нижнюю карту своей колоды и сбросить её, либо положить на наверх колоды.",
+      "oncePerTurn": true
     }
   },
   {
@@ -30257,7 +30550,8 @@
       "kind": "active",
       "cost": 1,
       "mechanic": "betty_notes_play",
-      "text": "Минимальный размер твоей колоды +5. Начни игру, удалив из колоды 5 разных заклинаний за 1 действие. Отложи их в сторону. Это твои Исследовательские Заметки.\nПотрать 1 действие >>> Раскрой случайную карту из Исследовательских Заметок и разыграй её бесплатно.\n(Лимит: Один раз за ход.)"
+      "text": "Минимальный размер твоей колоды +5. Начни игру, удалив из колоды 5 разных заклинаний за 1 действие. Отложи их в сторону. Это твои Исследовательские Заметки.\nПотрать 1 действие >>> Раскрой случайную карту из Исследовательских Заметок и разыграй её бесплатно.\n(Лимит: Один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -30295,7 +30589,6 @@
     "image": "/content/heroes/bmo-f0dc351.webp",
     "ability": {
       "kind": "active",
-      "oncePerTurn": true,
       "additionalCost": {
         "discardFromHand": 1
       },
@@ -30331,7 +30624,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "cmr_mill_pie_creature",
-      "text": "Один раз за ход ты можешь сбросить верхнюю карту своей колоды. Если это существо или на её изображении есть пирог, положи её на руку."
+      "text": "Один раз за ход ты можешь сбросить верхнюю карту своей колоды. Если это существо или на её изображении есть пирог, положи её на руку.",
+      "oncePerTurn": true
     }
   },
   {
@@ -30426,7 +30720,8 @@
           "kind": "own_creature"
         }
       ],
-      "text": "Нанеси 2 урона одному из твоих\nсуществ >>> Восстанови 2 жизни.\n(Лимит: Один раз за ход.)"
+      "text": "Нанеси 2 урона одному из твоих\nсуществ >>> Восстанови 2 жизни.\n(Лимит: Один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -30538,7 +30833,11 @@
       "kind": "active",
       "cost": 0,
       "additionalCost": {
-        "discardFromHand": 2
+        "discardFromHandOrName": {
+          "count": 2,
+          "nameCount": 1,
+          "name": "тыкв"
+        }
       },
       "mechanic": "darren_flip_land",
       "targets": [
@@ -30546,7 +30845,8 @@
           "kind": "landscape"
         }
       ],
-      "text": "Сбрось 2 карты или 1 карту с тыквой >>> Переверни выбранную землю лицевой стороной вниз, до начала твоего следующего хода.\n(Не больше 1 раза за ход.)"
+      "text": "Сбрось 2 карты или 1 карту с тыквой >>> Переверни выбранную землю лицевой стороной вниз, до начала твоего следующего хода.\n(Не больше 1 раза за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -30573,7 +30873,8 @@
           "kind": "opponent_player"
         }
       ],
-      "text": "Переверни лицевой стороной вниз любую землю под твоим контролем >>> Нанеси 4 урона сопернику.\n(Лимит: Один раз за ход.)"
+      "text": "Переверни лицевой стороной вниз любую землю под твоим контролем >>> Нанеси 4 урона сопернику.\n(Лимит: Один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -30600,7 +30901,8 @@
           "kind": "opponent_creature"
         }
       ],
-      "text": "Сбрось 3 карты >>> Удали выбранное существо под контролем соперника из игры, если ты контролируешь существо в этой зоне с большей защитой. (Лимит: Один раз за ход.)"
+      "text": "Сбрось 3 карты >>> Удали выбранное существо под контролем соперника из игры, если ты контролируешь существо в этой зоне с большей защитой. (Лимит: Один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -30616,9 +30918,25 @@
     "kind": "hero",
     "image": "/content/heroes/don-john-f73dd9e.webp",
     "ability": {
-      "kind": "active",
-      "cost": 0,
-      "mechanic": "don_john_grant_burn_floop",
+      "kind": "passive",
+      "effect": {
+        "op": "grant_ability",
+        "target": {
+          "kind": "each_creature_yours"
+        },
+        "ability": {
+          "kind": "active",
+          "cost": 0,
+          "conditions": [
+            {
+              "kind": "while_has_bonus_attack",
+              "min": 1
+            }
+          ],
+          "mechanic": "don_john_burn_facing",
+          "text": "ФЛЮП и убери ⚔ с этого существа >>> Подожги существо соперника в этой зоне."
+        }
+      },
       "text": "Каждое существо под твоим контролем получает способность «ФЛЮП и убери ⚔ с этого существа >>> Подожги существо соперника в этой зоне.»"
     }
   },
@@ -30735,8 +31053,7 @@
     "kind": "hero",
     "image": "/content/heroes/flame-king-37d414d.webp",
     "ability": {
-      "kind": "active",
-      "cost": 0,
+      "kind": "passive",
       "mechanic": "flame_king_burn_to_timeout",
       "text": "Когда существо соперника должно получить урон от любого количества жетонов ожога в начале хода, ты можешь предотвратить этот урон. Вместо этого его владелец должен положить такое же количество карт с нижней части своей колоды в тайм-аут."
     }
@@ -30757,7 +31074,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "flame_princess_mass_burn",
-      "text": "Подожги всех существ\nпод контролем соперника.\n(Лимит: Один раз за игру.)"
+      "text": "Подожги всех существ\nпод контролем соперника.\n(Лимит: Один раз за игру.)",
+      "oncePerGame": true
     }
   },
   {
@@ -30776,7 +31094,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "flame_princess_mass_burn",
-      "text": "Подожги всех существ соперника.\n(Используй только 1 раз за игру.)"
+      "text": "Подожги всех существ соперника.\n(Используй только 1 раз за игру.)",
+      "oncePerGame": true
     }
   },
   {
@@ -30795,7 +31114,13 @@
       "kind": "passive",
       "trigger": "on_draw",
       "mechanic": "football_draw_heal",
-      "text": "За каждую карту, которую ты берёшь из колоды в свой ход после первой, ты можешь снять 1 урон у выбранного существа."
+      "text": "За каждую карту, которую ты берёшь из колоды в свой ход после первой, ты можешь снять 1 урон у выбранного существа.",
+      "optional": true,
+      "targets": [
+        {
+          "kind": "any_creature"
+        }
+      ]
     }
   },
   {
@@ -30814,7 +31139,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "ghost_princess_resurrect_shuffle",
-      "text": "Выбери любое количество игроков, они берут 3 случайные карты из своего сброса себе на руку, раскрывая существ. За каждое существо они восстанавливают 2 жизни.\nВ конце они замешивают свой сброс в колоду.\n(Лимит: Один раз за игру.)"
+      "text": "Выбери любое количество игроков, они берут 3 случайные карты из своего сброса себе на руку, раскрывая существ. За каждое существо они восстанавливают 2 жизни.\nВ конце они замешивают свой сброс в колоду.\n(Лимит: Один раз за игру.)",
+      "oncePerGame": true
     }
   },
   {
@@ -30831,10 +31157,66 @@
     "image": "/content/heroes/golb-09f4a95.webp",
     "ability": {
       "kind": "passive",
-      "trigger": "on_coin_flip",
-      "mechanic": "golb_burn_immunity_and_coin",
-      "text": "Жетоны ожога не наносят урон твоим существам в начале хода. Один раз за ход, когда ты впервые подкидываешь монету, ты можешь поджечь одно из своих существ или заморозить одну свою землю."
-    }
+      "mechanic": "golb_burn_immunity",
+      "text": "Жетоны ожога не наносят урон твоим существам в начале хода."
+    },
+    "abilities": [
+      {
+        "kind": "passive",
+        "trigger": "on_coin_flip",
+        "optional": true,
+        "oncePerTurn": true,
+        "targets": [
+          {
+            "kind": "choose_option",
+            "options": [
+              "Подожги существо",
+              "Заморозь землю"
+            ],
+            "label": "ГОЛБ: выбери эффект"
+          },
+          {
+            "kind": "own_creature"
+          },
+          {
+            "kind": "own_landscape"
+          }
+        ],
+        "effect": [
+          {
+            "op": "burn_creature",
+            "target": {
+              "kind": "choice",
+              "index": 1
+            },
+            "amount": 1,
+            "conditions": [
+              {
+                "kind": "if_option",
+                "index": 0,
+                "option": "Подожги существо"
+              }
+            ]
+          },
+          {
+            "op": "freeze_land",
+            "target": {
+              "kind": "choice",
+              "index": 2
+            },
+            "frozen": true,
+            "conditions": [
+              {
+                "kind": "if_option",
+                "index": 0,
+                "option": "Заморозь землю"
+              }
+            ]
+          }
+        ],
+        "text": "Один раз за ход, когда ты впервые подкидываешь монету, ты можешь поджечь одно из своих существ или заморозить одну свою землю."
+      }
+    ]
   },
   {
     "name": "Гусь Выберусь",
@@ -30963,9 +31345,16 @@
     "image": "/content/heroes/hunson-abadeer-014211b.webp",
     "ability": {
       "kind": "passive",
-      "trigger": "on_heal",
+      "trigger": "on_lives_changed",
       "mechanic": "hunson_life_change_freeze",
-      "text": "Один раз за ход, при первом изменении общего количества твоих жизней, ты можешь заморозить 1 незамороженную землю."
+      "text": "Один раз за ход, при первом изменении общего количества твоих жизней, ты можешь заморозить 1 незамороженную землю.",
+      "optional": true,
+      "oncePerTurn": true,
+      "targets": [
+        {
+          "kind": "landscape"
+        }
+      ]
     }
   },
   {
@@ -30992,7 +31381,8 @@
           "kind": "opponent_player"
         }
       ],
-      "text": "Один раз за ход, можешь уничтожить существо под твоим контролем, чтобы поджечь соперника."
+      "text": "Один раз за ход, можешь уничтожить существо под твоим контролем, чтобы поджечь соперника.",
+      "oncePerTurn": true
     }
   },
   {
@@ -31165,7 +31555,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "james_baxter_mutual_draw",
-      "text": "Один раз за ход, ты можешь взять 1 карту.\nЕсли ты это делаешь, твой соперник\nможет взять 1 карту."
+      "text": "Один раз за ход, ты можешь взять 1 карту.\nЕсли ты это делаешь, твой соперник\nможет взять 1 карту.",
+      "oncePerTurn": true
     }
   },
   {
@@ -31183,7 +31574,8 @@
     "ability": {
       "kind": "passive",
       "mechanic": "king_of_mars_coin_save",
-      "text": "Когда твоё количество жизней достигло 0, подкинь монету. Если тебе выпал орёл, убери все жетоны (кроме урона) из игры и установи свои жизни на 1. Если тебе выпала решка, установи свои жизни на 7.\n(Лимит: Один раз за игру.)"
+      "text": "Когда твоё количество жизней достигло 0, подкинь монету. Если тебе выпал орёл, убери все жетоны (кроме урона) из игры и установи свои жизни на 1. Если тебе выпала решка, установи свои жизни на 7.\n(Лимит: Один раз за игру.)",
+      "oncePerGame": true
     }
   },
   {
@@ -31332,7 +31724,8 @@
           }
         }
       ],
-      "text": "Сбрось заклинание >>> Возьми 1 карту.\n(Лимит: Один раз за ход.)"
+      "text": "Сбрось заклинание >>> Возьми 1 карту.\n(Лимит: Один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -31425,7 +31818,13 @@
       "kind": "passive",
       "trigger": "on_death",
       "mechanic": "marshall_lee_death_ping",
-      "text": "Каждый раз, когда в твой ход уничтожается существо под твоим контролем, ты можешь нанести 1 урон выбранной цели."
+      "text": "Каждый раз, когда в твой ход уничтожается существо под твоим контролем, ты можешь нанести 1 урон выбранной цели.",
+      "optional": true,
+      "targets": [
+        {
+          "kind": "creature_or_player"
+        }
+      ]
     }
   },
   {
@@ -31444,7 +31843,13 @@
       "kind": "passive",
       "trigger": "on_damage_dealt",
       "mechanic": "me_mow_mill_timeout",
-      "text": "Во время каждого твоего хода, если в первый раз наносишь 1 урон существу соперника, удали из игры нижнюю карту колоды выбранного соперника.\n(Лимит: 1 раз за существо в ход.)"
+      "text": "Во время каждого твоего хода, если в первый раз наносишь 1 урон существу соперника, удали из игры нижнюю карту колоды выбранного соперника.\n(Лимит: 1 раз за существо в ход.)",
+      "optional": false,
+      "targets": [
+        {
+          "kind": "opponent_player"
+        }
+      ]
     }
   },
   {
@@ -31496,7 +31901,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "mr_fox_reveal_zero",
-      "text": "Один раз за ход, ты можешь раскрыть 1 карту твоей колоды. Если она стоит 0, ты можешь взять её на руку."
+      "text": "Один раз за ход, ты можешь раскрыть 1 карту твоей колоды. Если она стоит 0, ты можешь взять её на руку.",
+      "oncePerTurn": true
     }
   },
   {
@@ -31520,7 +31926,8 @@
           "kind": "any_creature"
         }
       ],
-      "text": "Потрать 1 действие >>> Положи ⚔ на дружественное существо и/или перемести существо под контролем соперника на пустую землю под контролем соперника.\n(Лимит: один раз за ход.)"
+      "text": "Потрать 1 действие >>> Положи ⚔ на дружественное существо и/или перемести существо под контролем соперника на пустую землю под контролем соперника.\n(Лимит: один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -31600,7 +32007,13 @@
       "kind": "passive",
       "trigger": "on_leave_play",
       "mechanic": "peppermint_butler_leave_ping",
-      "text": "Один раз за ход, если одно из твоих существ выходит из игры, нанеси 2 урона существу под контролем соперника."
+      "text": "Один раз за ход, если одно из твоих существ выходит из игры, нанеси 2 урона существу под контролем соперника.",
+      "oncePerTurn": true,
+      "targets": [
+        {
+          "kind": "opponent_creature"
+        }
+      ]
     }
   },
   {
@@ -31624,7 +32037,8 @@
           "kind": "any_creature"
         }
       ],
-      "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу."
+      "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу.",
+      "oncePerTurn": true
     }
   },
   {
@@ -31705,7 +32119,14 @@
       "kind": "passive",
       "trigger": "on_card_played",
       "mechanic": "prismo_land_variety_buff",
-      "text": "Один раз за ход, если ты разыграл 2 карты с разным типом земель, ты можешь положить ⚔ на своё существо."
+      "text": "Один раз за ход, если ты разыграл 2 карты с разным типом земель, ты можешь положить ⚔ на своё существо.",
+      "optional": true,
+      "oncePerTurn": true,
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ]
     }
   },
   {
@@ -31797,7 +32218,8 @@
     "ability": {
       "kind": "passive",
       "mechanic": "ricardio_lethal_save",
-      "text": "Когда тебе наносят смертельный урон,\nты получаешь 10 здоровья.\nИспользуй только 1 раз за игру."
+      "text": "Когда тебе наносят смертельный урон,\nты получаешь 10 здоровья.\nИспользуй только 1 раз за игру.",
+      "oncePerGame": true
     }
   },
   {
@@ -31814,7 +32236,7 @@
     "image": "/content/heroes/simon-petrikov-0ecd71f.webp",
     "ability": {
       "kind": "passive",
-      "trigger": "on_freeze",
+      "trigger": "on_ice_token_removed",
       "mechanic": "simon_petrikov_ice_draw",
       "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту."
     }
@@ -31862,7 +32284,8 @@
           }
         }
       ],
-      "text": "Один раз за ход, ты можешь удалить из игры\nвыбранное существо из стопки сброса\nи возьми 1 карту."
+      "text": "Один раз за ход, ты можешь удалить из игры\nвыбранное существо из стопки сброса\nи возьми 1 карту.",
+      "oncePerTurn": true
     }
   },
   {
@@ -31905,7 +32328,8 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "the_lich_hand_advantage",
-      "text": "Один раз за ход, если у тебя больше карт на руке, чем у соперника, нанеси ему 1 урон и ты восстанавливаешь 1 жизнь."
+      "text": "Один раз за ход, если у тебя больше карт на руке, чем у соперника, нанеси ему 1 урон и ты восстанавливаешь 1 жизнь.",
+      "oncePerTurn": true
     }
   },
   {
@@ -31929,7 +32353,8 @@
           "kind": "own_creature"
         }
       ],
-      "text": "Уничтожь одно из твоих\nсуществ >>> Получи 1 действие.\n(Лимит: Один раз за ход.)"
+      "text": "Уничтожь одно из твоих\nсуществ >>> Получи 1 действие.\n(Лимит: Один раз за ход.)",
+      "oncePerTurn": true
     }
   },
   {
@@ -32029,7 +32454,8 @@
           "kind": "opponent_creature"
         }
       ],
-      "text": "Нанеси 2 урона существу под твоим\nконтролем >>> нанеси 2 урона существу\nпод контролем соперника.\n(Не больше 3 раз за ход.)"
+      "text": "Нанеси 2 урона существу под твоим\nконтролем >>> нанеси 2 урона существу\nпод контролем соперника.\n(Не больше 3 раз за ход.)",
+      "maxUsesPerTurn": 3
     }
   },
   {

@@ -10,5 +10,16 @@
   "id": "marshall-lee-5d6315a",
   "kind": "hero",
   "image": "/content/heroes/marshall-lee-5d6315a.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_death",
+    "mechanic": "marshall_lee_death_ping",
+    "text": "Каждый раз, когда в твой ход уничтожается существо под твоим контролем, ты можешь нанести 1 урон выбранной цели.",
+    "optional": true,
+    "targets": [
+      {
+        "kind": "creature_or_player"
+      }
+    ]
+  }
 }

@@ -237,7 +237,7 @@ export function Lobby({ code }: { code: string }) {
         <div className="lobby-main-col">
           {error && <div className="lobby-error">{error.message}</div>}
           {saveNotice && (
-            <div className="cw-editor-toast" role="status" aria-live="polite">
+            <div className="lobby-save-notice" role="status" aria-live="polite">
               {saveNotice}
             </div>
           )}
@@ -362,33 +362,24 @@ export function Lobby({ code }: { code: string }) {
                             <span className="offline-mark">офлайн</span>
                           )}
                         </div>
-                        <div
-                          className={`lobby-player__deck ${slot?.deck ? 'ok clickable' : ''}`}
-                          onClick={(e) => {
-                            if (slot?.deck) {
+                        {slot?.deck ? (
+                          <button
+                            type="button"
+                            className="lobby-player__deck ok clickable"
+                            onClick={(e) => {
                               e.stopPropagation();
                               soundEngine.playCardDraw();
                               setPreviewSeat((cur) => (cur === seat ? null : seat));
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (slot?.deck && (e.key === 'Enter' || e.key === ' ')) {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              soundEngine.playCardDraw();
-                              setPreviewSeat((cur) => (cur === seat ? null : seat));
-                            }
-                          }}
-                          role={slot?.deck ? 'button' : undefined}
-                          tabIndex={slot?.deck ? 0 : undefined}
-                          title={slot?.deck ? 'Нажмите для просмотра колоды' : undefined}
-                        >
-                          {slot
-                            ? slot.deck
-                              ? <>{heroName(slot.deck.heroId)} · {slot.deck.cards.length} карт <IconEye size={13} /></>
-                              : 'колода скрыта'
-                            : 'Перетащите игрока сюда'}
-                        </div>
+                            }}
+                            title="Нажмите для просмотра колоды"
+                          >
+                            {heroName(slot.deck.heroId)} · {slot.deck.cards.length} карт <IconEye size={13} />
+                          </button>
+                        ) : (
+                          <div className="lobby-player__deck">
+                            {slot ? 'колода скрыта' : 'Перетащите игрока сюда'}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -465,7 +456,7 @@ export function Lobby({ code }: { code: string }) {
                               <select
                                 aria-label={`Колода для ${slot.nickname}`}
                                 className="lobby-bot-deck-select"
-                                defaultValue=""
+                                value=""
                                 onChange={(e) => {
                                   const val = e.target.value;
                                   if (!val) return;
@@ -485,7 +476,11 @@ export function Lobby({ code }: { code: string }) {
                                   });
                                 }}
                               >
-                                <option value="">Тема бота…</option>
+                                <option value="">
+                                  {slot.deck?.lands[0]
+                                    ? `Тема: ${LAND_META[slot.deck.lands[0] as keyof typeof LAND_META]?.shortLabel ?? slot.deck.lands[0]}`
+                                    : 'Тема бота…'}
+                                </option>
                                 {PLAYABLE_LAND_TYPES.map((lt) => (
                                   <option key={lt} value={lt}>{LAND_META[lt].shortLabel}</option>
                                 ))}

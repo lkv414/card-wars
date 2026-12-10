@@ -100,7 +100,26 @@ describe('golden: expansion mechanics audit fixes', () => {
     m.players.p1!.lands[1]!.iceTokens = 1;
     m.players.p1!.actions = 5;
 
-    const after = mustOk(applyCommand(m, { type: 'play_card', player: 'p1', instanceId: spellId }, deps)).state;
+    const after = mustOk(
+      applyCommand(
+        m,
+        {
+          type: 'play_card',
+          player: 'p1',
+          instanceId: spellId,
+          targets: [
+            {
+              kind: 'token_removal',
+              removals: [
+                { kind: 'land', playerId: 'p1', zone: 0, token: 'ice', count: 2 },
+                { kind: 'land', playerId: 'p1', zone: 1, token: 'ice', count: 1 },
+              ],
+            },
+          ],
+        },
+        deps,
+      ),
+    ).state;
     expect(after.players.p1!.lands[0]!.iceTokens).toBe(0);
     expect(after.players.p1!.lands[1]!.iceTokens).toBe(0);
     expect(after.players.p1!.lives).toBe(21);

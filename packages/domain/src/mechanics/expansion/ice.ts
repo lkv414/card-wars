@@ -148,12 +148,32 @@ export const frostbittenTokenHeal: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
 ): void => {
   const p = player(draft, source.player);
   let removed = 0;
-  for (let z = 0; z < p.lands.length; z++) {
-    if (p.lands[z]!.iceTokens > 0) {
-      removed += removeIceToken(draft, ctx, source.player, z, p.lands[z]!.iceTokens);
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal');
+  if (pick) {
+    for (const r of pick.removals) {
+      if (r.token !== 'ice') continue;
+      if (r.kind === 'land' && r.playerId === source.player && r.zone !== undefined) {
+        removed += removeIceToken(draft, ctx, source.player, r.zone, r.count);
+      } else if (r.kind === 'player' && r.playerId === source.player) {
+        const take = Math.min(p.heroIceTokens ?? 0, r.count);
+        p.heroIceTokens = (p.heroIceTokens ?? 0) - take;
+        removed += take;
+      }
+    }
+  } else {
+    for (let z = 0; z < p.lands.length; z++) {
+      if (p.lands[z]!.iceTokens > 0) {
+        removed += removeIceToken(draft, ctx, source.player, z, p.lands[z]!.iceTokens);
+      }
+    }
+    if ((p.heroIceTokens ?? 0) > 0) {
+      removed += p.heroIceTokens ?? 0;
+      p.heroIceTokens = 0;
     }
   }
   if (removed > 0) {

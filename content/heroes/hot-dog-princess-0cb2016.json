@@ -10,5 +10,10 @@
   "id": "hot-dog-princess-0cb2016",
   "kind": "hero",
   "image": "/content/heroes/hot-dog-princess-0cb2016.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "start_of_turn",
+    "mechanic": "hot_dog_princess_turn_buff",
+    "text": "В начале твоего хода положи ⚔ на каждое дружественное существо с 5 и более урона."
+  }
 }

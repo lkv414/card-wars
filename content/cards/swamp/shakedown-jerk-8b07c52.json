@@ -19,11 +19,11 @@
     {
       "kind": "active",
       "effect": {
-        "op": "deal_damage",
+        "op": "heal",
         "target": {
-          "kind": "each_creature_opponent"
+          "kind": "this_creature"
         },
-        "amount": 1
+        "amount": 3
       },
       "text": "Сбрось карту >>> Сними 3 урона с тушкуная вымогателя. (Лимит: 1 раз за ход.)",
       "additionalCost": {

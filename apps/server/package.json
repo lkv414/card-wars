@@ -8,7 +8,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
-    "smoke:bots": "node scripts/bots-smoke.mjs"
+    "smoke:bots": "node scripts/bots-smoke.mjs",
+    "smoke:ci": "node scripts/ci-smoke.mjs"
   },
   "dependencies": {
     "@card-wars/application": "workspace:*",

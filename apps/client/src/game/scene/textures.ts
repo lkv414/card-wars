@@ -339,6 +339,118 @@ export function tokenTexture(face: 1 | 3): THREE.CanvasTexture {
   return texture;
 }
 
+/** Burn token disc texture (creature / hero burn stacks). */
+export function burnTokenTexture(count: number = 1): THREE.CanvasTexture {
+  const key = `burn-${count}`;
+  const cached = tokenCache.get(key);
+  if (cached) return cached;
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+  const grad = ctx.createRadialGradient(S / 2, S / 2 - 8, 8, S / 2, S / 2, S / 2 - 4);
+  grad.addColorStop(0, '#fde047');
+  grad.addColorStop(0.55, '#f97316');
+  grad.addColorStop(1, '#b91c1c');
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 4, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#ffedd5';
+  ctx.stroke();
+
+  // Stylized flame silhouette
+  ctx.fillStyle = '#fff7ed';
+  ctx.beginPath();
+  ctx.moveTo(S / 2, 22);
+  ctx.bezierCurveTo(S / 2 + 24, 46, S / 2 + 26, 78, S / 2, 98);
+  ctx.bezierCurveTo(S / 2 - 26, 78, S / 2 - 24, 46, S / 2, 22);
+  ctx.fill();
+
+  if (count > 1) {
+    ctx.fillStyle = '#7c2d12';
+    ctx.font = '900 42px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(count), S / 2, S / 2 + 12);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  tokenCache.set(key, texture);
+  return texture;
+}
+
+/** Attack / Defense bonus modifier token disc texture. */
+export function modifierTokenTexture(kind: 'attack_token' | 'defense_token', amount: number): THREE.CanvasTexture {
+  const key = `mod-${kind}-${amount}`;
+  const cached = tokenCache.get(key);
+  if (cached) return cached;
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const isAtk = kind === 'attack_token';
+  ctx.clearRect(0, 0, S, S);
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 4, 0, Math.PI * 2);
+  ctx.fillStyle = isAtk ? '#991b1b' : '#115e59';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = isAtk ? '#fbbf24' : '#5eead4';
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 34px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(isAtk ? '⚔' : '♥', S / 2, 40);
+  ctx.font = '900 40px system-ui, sans-serif';
+  ctx.fillStyle = isAtk ? '#fde68a' : '#ccfbf1';
+  ctx.fillText(amount >= 0 ? `+${amount}` : String(amount), S / 2, 82);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  tokenCache.set(key, texture);
+  return texture;
+}
+
+/** Floating caption sprite for interactive discard prompts (e.g. Possum). */
+export function discardTooltipTexture(text: string): THREE.CanvasTexture {
+  const key = `discard-tip-${text}`;
+  const cached = spriteCache.get(key);
+  if (cached) return cached;
+  const W = 512;
+  const H = 136;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+  roundRect(ctx, 6, 6, W - 12, H - 12, 20);
+  ctx.fillStyle = 'rgba(20, 27, 42, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#facc15';
+  ctx.stroke();
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  wrapText(ctx, text, W / 2, 46, W - 44, 2, 36);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  spriteCache.set(key, texture);
+  return texture;
+}
+
 export function frostTexture(): THREE.CanvasTexture {
   const key = 'frost';
   const cached = tokenCache.get(key);

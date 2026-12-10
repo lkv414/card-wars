@@ -22,10 +22,23 @@
       "mechanic": "flamingo_fire_keeper_burn_drain",
       "targets": [
         {
-          "kind": "opponent_creature"
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "exact_k",
+            "tokenTypes": [
+              "burn"
+            ],
+            "min": 1,
+            "max": 1,
+            "targetRef": {
+              "kind": "each_creature_opponent"
+            }
+          },
+          "label": "Убери жетон ожога с существа соперника"
         },
         {
-          "kind": "opponent_player"
+          "kind": "opponent_player",
+          "label": "Выбери соперника"
         }
       ],
       "text": "Убери жетон ожога с существа под контролем соперника >>> Нанеси 1 урон выбранному сопернику."

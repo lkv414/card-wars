@@ -4,8 +4,10 @@ import { rngNext } from '../rng';
 import type { MatchState, PlayerId } from '../types';
 import type { Ctx } from '../util';
 import { clearZoneSlot, emit, instance, player } from '../util';
+import { alivePlayerIds } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
 import { bumpCounter, noteDiscard } from './effects';
+import { isMuted } from './modifiers';
 import type { EffectSource } from './registry';
 
 export function sourceZone(draft: Draft<MatchState>, source: EffectSource): number | null {
@@ -19,21 +21,40 @@ export function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string)
   const prevController = inst.controller;
   const prevBurns = inst.burnTokens ?? 0;
   const wasFlipped = inst.flipped;
+  const wasMuted = isMuted(draft, ctx, instId);
+  const attachedIds = [...(inst.attached ?? [])];
+  const absorbedIds = [...(inst.absorbed ?? [])];
   if (inst.zone !== null && inst.slot) {
     const zoneOwner = draft.players[prevController]!;
     clearZoneSlot(zoneOwner.zones[inst.zone]!, inst.slot, instId);
   }
   if (inst.location === 'companion') draft.players[prevController]!.companion = null;
   const ownerId = inst.owner ?? prevController;
-  inst.location = 'hand';
+  const ownerAlive = !draft.players[ownerId]!.eliminated;
+  inst.location = ownerAlive ? 'hand' : 'removed';
   inst.zone = null;
   inst.slot = null;
   resetInstanceState(inst);
-  draft.players[ownerId]!.hand.push(instId);
-  emit(ctx, { type: 'card_returned', player: ownerId, instanceId: instId, cardId: inst.cardId });
-  bumpCounter(draft, 'returned_to_hand', ownerId);
-  enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: instId, cardId: inst.cardId, player: ownerId, zone: prevZone });
-  enqueueLeavePlay(draft, ctx, instId, inst.cardId, prevController, prevZone, false, prevBurns, wasFlipped);
+  for (const extraId of [...attachedIds, ...absorbedIds]) {
+    const extra = draft.instances[extraId];
+    if (!extra) continue;
+    const extraOwner = extra.owner ?? ownerId;
+    const extraAlive = !draft.players[extraOwner]!.eliminated;
+    extra.location = extraAlive ? 'discard' : 'removed';
+    extra.zone = null;
+    extra.slot = null;
+    resetInstanceState(extra);
+    if (extraAlive) draft.players[extraOwner]!.discard.push(extraId);
+  }
+  if (ownerAlive) {
+    draft.players[ownerId]!.hand.push(instId);
+    emit(ctx, { type: 'card_returned', player: ownerId, instanceId: instId, cardId: inst.cardId });
+    bumpCounter(draft, 'returned_to_hand', ownerId);
+    enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: instId, cardId: inst.cardId, player: ownerId, zone: prevZone });
+  } else {
+    emit(ctx, { type: 'card_removed', player: ownerId, instanceId: instId, cardId: inst.cardId });
+  }
+  enqueueLeavePlay(draft, ctx, instId, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
 }
 
 export function healPlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, amount: number): number {
@@ -60,9 +81,13 @@ export function freezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerI
 export function unfreezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, zone: number): boolean {
   const land = draft.players[playerId]?.lands[zone];
   if (!land || (!land.frozen && (land.iceTokens ?? 0) <= 0)) return false;
+  const prevIce = land.iceTokens ?? 0;
   land.frozen = false;
   land.iceTokens = 0;
   emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'unfrozen' });
+  if (prevIce > 0) {
+    enqueueTrigger(draft, ctx, 'on_ice_token_removed', { player: playerId, zone, amount: prevIce });
+  }
   return true;
 }
 
@@ -91,6 +116,7 @@ export function removeIceToken(draft: Draft<MatchState>, ctx: Ctx, playerId: Pla
     if (wasFrozen && !land.frozen) {
       emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'unfrozen' });
     }
+    enqueueTrigger(draft, ctx, 'on_ice_token_removed', { player: playerId, zone, amount: removed });
   }
   return removed;
 }
@@ -138,7 +164,7 @@ export function burnPlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerI
 
 export function totalBurnTokens(draft: Draft<MatchState>): number {
   let count = 0;
-  for (const pid of draft.order) {
+  for (const pid of alivePlayerIds(draft)) {
     const p = draft.players[pid]!;
     count += p.burnTokens ?? 0;
     for (const z of p.zones) {
@@ -174,6 +200,12 @@ export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: strin
   if (!inst) return;
   const prevZone = inst.zone;
   const ctrl = inst.controller;
+  const wasOnField = inst.location === 'field' || inst.location === 'companion';
+  const wasMuted = wasOnField ? isMuted(draft, ctx, instId) : false;
+  const prevBurns = inst.burnTokens ?? 0;
+  const wasFlipped = inst.flipped;
+  const attachedIds = [...(inst.attached ?? [])];
+  const absorbedIds = [...(inst.absorbed ?? [])];
   if (inst.location === 'field' && inst.zone !== null && inst.slot) {
     clearZoneSlot(player(draft, ctrl).zones[inst.zone]!, inst.slot, instId);
   } else if (inst.location === 'companion') {
@@ -188,15 +220,22 @@ export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: strin
     const p = player(draft, ctrl);
     p.deck = p.deck.filter((id) => id !== instId);
   }
-  const wasOnField = inst.location === 'field' || inst.location === 'companion';
-  const prevBurns = inst.burnTokens ?? 0;
-  const wasFlipped = inst.flipped;
   inst.location = 'removed';
   inst.zone = null;
   inst.slot = null;
+  resetInstanceState(inst);
+  for (const extraId of [...attachedIds, ...absorbedIds]) {
+    const extra = draft.instances[extraId];
+    if (!extra) continue;
+    extra.location = 'removed';
+    extra.zone = null;
+    extra.slot = null;
+    resetInstanceState(extra);
+    emit(ctx, { type: 'card_removed', player: ctrl, instanceId: extraId, cardId: extra.cardId });
+  }
   emit(ctx, { type: 'card_removed', player: ctrl, instanceId: instId, cardId: inst.cardId });
   if (wasOnField) {
-    enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone, false, prevBurns, wasFlipped);
+    enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone, wasMuted, prevBurns, wasFlipped);
   }
 }
 

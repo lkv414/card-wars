@@ -10,5 +10,9 @@
   "id": "king-of-ooo-3a25142",
   "kind": "hero",
   "image": "/content/heroes/king-of-ooo-3a25142.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "king_of_ooo_non_hand_discount",
+    "text": "Первая карта, которую ты разыгрываешь\nкаждый ход не из руки, стоит\nна 1 действие меньше."
+  }
 }

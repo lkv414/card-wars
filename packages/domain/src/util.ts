@@ -4,7 +4,7 @@ import type { GameConfig } from './config';
 import { DomainError } from './errors';
 import type { GameEvent } from './events';
 import type { QueuedAbility } from './mechanics/types';
-import type { CardData, CardInstance, MatchState, PlayerId, PlayerState } from './types';
+import type { CardData, CardInstance, MatchState, PlayerId, PlayerState, ZoneState } from './types';
 
 /** Per-command trigger frame: the queue drains within one applyCommand call. */
 export interface EngineFrame {
@@ -42,14 +42,32 @@ export function cardOf(ctx: Pick<Ctx, 'config' | 'catalog'>, inst: CardInstance)
   return card;
 }
 
+/** All building instance IDs currently in a zone (supports multi-building via Здоровенный лесоруб). */
+export function zoneBuildings(zone: Pick<ZoneState, 'building' | 'buildings'>): string[] {
+  const list = zone.buildings ? [...zone.buildings] : [];
+  if (zone.building && !list.includes(zone.building)) {
+    list.unshift(zone.building);
+  }
+  return list;
+}
+
+/** Add a building instance ID to a zone while keeping `building` and `buildings` synchronized. */
+export function addBuildingToZone(zone: ZoneState, id: string): void {
+  const list = zoneBuildings(zone);
+  if (!list.includes(id)) list.push(id);
+  zone.buildings = list;
+  zone.building = list[0] ?? null;
+}
+
 /** All instance ids currently in play (field cards + companions), in seating order. */
 export function inPlayInstanceIds(draft: Draft<MatchState>): string[] {
   const ids: string[] = [];
   for (const pid of draft.order) {
     const p = draft.players[pid]!;
+    if (p.eliminated) continue;
     for (const zone of p.zones) {
       if (zone.creature) ids.push(zone.creature);
-      if (zone.building) ids.push(zone.building);
+      for (const bid of zoneBuildings(zone)) ids.push(bid);
     }
     if (p.companion) ids.push(p.companion);
   }
@@ -65,11 +83,15 @@ export function moveId(from: string[], to: string[], id: string): void {
 
 /** Clear a zone slot for a card leaving play (creature / building). */
 export function clearZoneSlot(
-  zone: { creature: string | null; building: string | null },
+  zone: ZoneState,
   slot: 'creature' | 'building',
   id: string,
 ): void {
-  if (zone[slot] === id) {
-    zone[slot] = null;
+  if (slot === 'creature') {
+    if (zone.creature === id) zone.creature = null;
+    return;
   }
+  const list = zoneBuildings(zone).filter((b) => b !== id);
+  zone.buildings = list;
+  zone.building = list[0] ?? null;
 }

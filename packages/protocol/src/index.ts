@@ -20,6 +20,11 @@ export const LandViewSchema = z.object({
   artId: z.string().optional(),
 });
 
+export const AbsorbedCardViewSchema = z.object({
+  instanceId: z.string(),
+  cardId: z.string(),
+});
+
 export const CardViewSchema = z.object({
   instanceId: z.string(),
   cardId: z.string(),
@@ -31,11 +36,14 @@ export const CardViewSchema = z.object({
   flipped: z.boolean(),
   effAttack: z.number(),
   effDefense: z.number(),
+  absorbed: z.array(AbsorbedCardViewSchema).default([]),
+  muted: z.boolean().default(false),
 });
 
 export const ZoneViewSchema = z.object({
   creature: CardViewSchema.nullable(),
   building: CardViewSchema.nullable(),
+  buildings: z.array(CardViewSchema).default([]),
 });
 
 export const DiscardCardViewSchema = z.object({
@@ -116,6 +124,28 @@ export const DamageDistributionViewSchema = z.object({
 
 export type DamageDistributionView = z.infer<typeof DamageDistributionViewSchema>;
 
+export const TokenKindSchema = z.enum(['damage', 'burn', 'ice', 'shield', 'attack_token', 'defense_token']);
+export type TokenKindView = z.infer<typeof TokenKindSchema>;
+
+export const TokenRemovalTargetViewSchema = z.object({
+  kind: z.enum(['creature', 'land', 'player']),
+  instanceId: z.string().optional(),
+  playerId: z.string(),
+  zone: z.number().optional(),
+  available: z.record(z.string(), z.number()),
+});
+
+export const TokenRemovalViewSchema = z.object({
+  mode: z.enum(['up_to_n', 'exact_k']),
+  tokenTypes: z.array(TokenKindSchema),
+  min: z.number(),
+  max: z.number(),
+  label: z.string().optional(),
+  targets: z.array(TokenRemovalTargetViewSchema),
+});
+
+export type TokenRemovalView = z.infer<typeof TokenRemovalViewSchema>;
+
 /** Paused transition awaiting a decision (docs/MECHANICS-V2.md §6). */
 export const PendingChoiceViewSchema = z.object({
   player: z.string(),
@@ -126,7 +156,13 @@ export const PendingChoiceViewSchema = z.object({
   cardId: z.string().optional(),
   instanceId: z.string().nullable().optional(),
   abilityIndex: z.number().optional(),
+  askKind: z.string().optional(),
+  askLabel: z.string().optional(),
+  askOptions: z.array(z.string()).optional(),
+  askMin: z.number().optional(),
+  askMax: z.number().optional(),
   damageDistribution: DamageDistributionViewSchema.optional(),
+  tokenRemoval: TokenRemovalViewSchema.optional(),
 });
 
 export const PlayerViewSchema = z.object({
@@ -145,6 +181,8 @@ export const PlayerViewSchema = z.object({
   me: z.string(),
   players: z.record(z.string(), PlayerPublicViewSchema),
   myHand: z.array(HandCardViewSchema),
+  /** Instance IDs in `myHand` currently playable for 0 actions (free play / discount to 0 / printed 0). */
+  playableFreeIds: z.array(z.string()).default([]),
   castSpells: z.array(SpellViewSchema),
   /** Public revealed deck windows, keyed by player id (e.g. Газы Огрa). */
   revealed: z.record(z.string(), z.array(RevealedCardViewSchema)),
@@ -158,6 +196,7 @@ export const PlayerViewSchema = z.object({
   myWord: z.string().nullable().default(null),
 });
 
+export type AbsorbedCardView = z.infer<typeof AbsorbedCardViewSchema>;
 export type LandView = z.infer<typeof LandViewSchema>;
 export type CardView = z.infer<typeof CardViewSchema>;
 export type ZoneView = z.infer<typeof ZoneViewSchema>;
@@ -174,6 +213,15 @@ export type PlayerView = z.infer<typeof PlayerViewSchema>;
 
 // --- Match commands (mirror of the domain Command union; adapter validates then forwards) ---
 
+export const TokenRemovalPickSchema = z.object({
+  kind: z.enum(['creature', 'land', 'player']),
+  instanceId: z.string().optional(),
+  playerId: z.string().optional(),
+  zone: z.number().optional(),
+  token: TokenKindSchema,
+  count: z.number().int().min(1),
+});
+
 export const TargetChoiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('creature'), instanceId: z.string() }),
   z.object({ kind: z.literal('player'), playerId: z.string() }),
@@ -187,6 +235,8 @@ export const TargetChoiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('option'), option: z.string() }),
   /** Damage values for every creature of a redistribution ask. */
   z.object({ kind: z.literal('amounts'), values: z.array(z.number().int().min(0)).max(16) }),
+  /** Interactive token/damage removal picks (up-to-N / exact-K). */
+  z.object({ kind: z.literal('token_removal'), removals: z.array(TokenRemovalPickSchema).max(16) }),
 ]);
 
 export const ChoiceAnswerSchema = z.object({
@@ -236,7 +286,11 @@ export const CommandSchema = z.discriminatedUnion('type', [
     instanceId: z.string(),
     unfreezeZone: z.number().optional(),
   }),
-  z.object({ type: z.literal('go_battle'), player: z.string() }),
+  z.object({
+    type: z.literal('go_battle'),
+    player: z.string(),
+    attackOrder: z.array(z.number().int().min(0).max(7)).max(8).optional(),
+  }),
   z.object({ type: z.literal('time_expired'), player: z.string() }),
   z.object({ type: z.literal('surrender'), player: z.string() }),
 ]);

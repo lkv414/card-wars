@@ -10,5 +10,15 @@
   "id": "orgalorg-6285ceb",
   "kind": "hero",
   "image": "/content/heroes/orgalorg-6285ceb.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 2,
+    "mechanic": "orgalorg_sacrifice_dig",
+    "targets": [
+      {
+        "kind": "own_creature"
+      }
+    ],
+    "text": "Потрать 2 действия и уничтожь существо под твоим контролем >>> Положи карты с верха своей колоды в сброс, пока не найдёшь существо с более высокой атакой. Положи его на свободную землю под твоим контролем."
+  }
 }

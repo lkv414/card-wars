@@ -10,5 +10,19 @@
   "id": "hunson-abadeer-3613a3a",
   "kind": "hero",
   "image": "/content/heroes/hunson-abadeer-3613a3a.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "hunson_sacrifice_burn",
+    "targets": [
+      {
+        "kind": "own_creature"
+      },
+      {
+        "kind": "opponent_player"
+      }
+    ],
+    "text": "Один раз за ход, можешь уничтожить существо под твоим контролем, чтобы поджечь соперника.",
+    "oncePerTurn": true
+  }
 }

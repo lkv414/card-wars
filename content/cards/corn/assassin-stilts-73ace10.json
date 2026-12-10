@@ -19,12 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "bale_out_retreat",
-      "targets": [
-        {
-          "kind": "any_creature"
-        }
-      ],
+      "mechanic": "assassin_stilts_buff_action",
       "text": "Твои существа за 1 действие получают +1 к атаке в этот ход. Если ты контролируешь 3 или больше существ за 1 действие, получи 1 действие."
     }
   ]

@@ -97,16 +97,19 @@ const TYPE_LABELS: Record<CardData['type'], string> = {
 
 const HOLD_ZOOM_DELAY_MS = 400;
 const HOLD_MOVE_TOLERANCE_PX = 10;
-const INITIAL_CHUNK = 240;
-const CHUNK_SIZE = 120;
+const SAVE_DATA_MODE =
+  typeof navigator !== 'undefined' &&
+  Boolean((navigator as { connection?: { saveData?: boolean } }).connection?.saveData);
+const INITIAL_CHUNK = SAVE_DATA_MODE ? 60 : 140;
+const CHUNK_SIZE = SAVE_DATA_MODE ? 40 : 90;
+const SCROLL_PREFETCH_THRESHOLD = SAVE_DATA_MODE ? 700 : 1200;
+const OBSERVER_ROOT_MARGIN = SAVE_DATA_MODE ? '600px' : '1200px';
 
 function hasFloop(card: CardData): boolean {
   if (card.abilities?.some((a) => a.kind === 'active')) return true;
   if (!card.description) return false;
   return /при[её]м|флюп|floop/i.test(card.description);
 }
-
-const cardById = new Map(cards.map((c) => [c.id, c]));
 
 export const DEFAULT_EDITOR_DRAFT_KEY = 'cw-editor-draft';
 
@@ -271,7 +274,7 @@ export function DeckEditor({
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [floopOnly, setFloopOnly] = useState(false);
   const [showCompanions, setShowCompanions] = useState(() =>
-    deck.cards.some((id) => cardById.get(id)?.type === 'companion'),
+    deck.cards.some((id) => catalog.getCard(id)?.type === 'companion'),
   );
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
 
@@ -493,7 +496,7 @@ export function DeckEditor({
 
     const handleScroll = () => {
       if (!scrollEl) return;
-      if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1600) {
+      if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - SCROLL_PREFETCH_THRESHOLD) {
         setVisibleCount((prev) => Math.min(prev + CHUNK_SIZE, filtered.length));
       }
     };
@@ -510,7 +513,7 @@ export function DeckEditor({
             setVisibleCount((prev) => Math.min(prev + CHUNK_SIZE, filtered.length));
           }
         },
-        { root: scrollEl, rootMargin: '2400px', threshold: 0.01 },
+        { root: scrollEl, rootMargin: OBSERVER_ROOT_MARGIN, threshold: 0.01 },
       );
       observer.observe(sentinel);
     }
@@ -656,7 +659,7 @@ export function DeckEditor({
     const slotCount = Math.max(CONFIG.deckSize, draft.cards.length);
     return Array.from({ length: slotCount }, (_, index) => {
       const cardId = draft.cards[index];
-      return cardId ? { index, card: cardById.get(cardId) ?? null, cardId } : { index, card: null, cardId: null };
+      return cardId ? { index, card: catalog.getCard(cardId) ?? null, cardId } : { index, card: null, cardId: null };
     });
   }, [draft.cards]);
 
@@ -668,7 +671,7 @@ export function DeckEditor({
         existing.count += 1;
         existing.indices.push(index);
       } else {
-        const card = cardById.get(id);
+        const card = catalog.getCard(id);
         if (card) {
           map.set(id, { card, count: 1, indices: [index] });
         }
@@ -767,7 +770,13 @@ export function DeckEditor({
               title={`Зона ${i + 1}: ${LAND_META[landType].label} — нажмите, чтобы выбрать землю и арт`}
             >
               {imgUrl && (
-                <img src={imgUrl} alt={LAND_META[landType].label} draggable={false} fetchPriority="high" />
+                <img
+                  src={imgUrl}
+                  alt={LAND_META[landType].label}
+                  decoding="async"
+                  draggable={false}
+                  fetchPriority="high"
+                />
               )}
               <span className="cw-land-slot-badge">
                 {i + 1}. {LAND_META[landType].shortLabel}
@@ -995,7 +1004,7 @@ export function DeckEditor({
     >
       <span className="cw-hero-thumb">
         {hero?.image ? (
-          <img className="cw-hero-thumb-img" src={hero.image} alt="" draggable={false} fetchPriority="high" />
+          <img className="cw-hero-thumb-img" src={hero.image} alt="" decoding="async" draggable={false} fetchPriority="high" />
         ) : (
           <span className="cw-hero-thumb-fallback">{hero?.name ?? 'Герой'}</span>
         )}
@@ -1515,6 +1524,7 @@ export function DeckEditor({
                       src={inspectedCard.image}
                       alt={inspectedCard.name}
                       className="card-zoom-art"
+                      decoding="async"
                       draggable={false}
                     />
                   ) : (
@@ -1636,7 +1646,10 @@ export function DeckEditor({
                   ) : (
                     <span>{item.name}</span>
                   )}
-                  <span className="cw-hero-picker-name">{item.name}</span>
+                  <span className="cw-hero-picker-card__name">{item.name}</span>
+                  {item.text && (
+                    <span className="cw-hero-picker-card__ability">{item.text}</span>
+                  )}
                 </button>
               );
             })}
@@ -1660,16 +1673,31 @@ export function DeckEditor({
           <>
             <div className="cw-dialog__body">
               <div className="cw-land-type-tabs" role="tablist" aria-label="Типы земель">
-                {PLAYABLE_LAND_TYPES.map((type) => {
+                {PLAYABLE_LAND_TYPES.map((type, idx) => {
                   const isActive = activeLandTab === type;
                   return (
                     <button
                       key={type}
+                      id={`cw-land-tab-${type}`}
                       type="button"
                       role="tab"
                       aria-selected={isActive}
+                      tabIndex={isActive ? 0 : -1}
                       className={`cw-land-type-tab ${isActive ? 'is-active' : ''}`}
                       onClick={() => setActiveLandTab(type)}
+                      onKeyDown={(e) => {
+                        let nextIdx: number | null = null;
+                        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % PLAYABLE_LAND_TYPES.length;
+                        else if (e.key === 'ArrowLeft')
+                          nextIdx = (idx - 1 + PLAYABLE_LAND_TYPES.length) % PLAYABLE_LAND_TYPES.length;
+                        else if (e.key === 'Home') nextIdx = 0;
+                        else if (e.key === 'End') nextIdx = PLAYABLE_LAND_TYPES.length - 1;
+                        if (nextIdx === null) return;
+                        e.preventDefault();
+                        const nextType = PLAYABLE_LAND_TYPES[nextIdx]!;
+                        setActiveLandTab(nextType);
+                        document.getElementById(`cw-land-tab-${nextType}`)?.focus();
+                      }}
                     >
                       {LAND_META[type].shortLabel}
                     </button>
@@ -2048,8 +2076,14 @@ const CatalogCardTile = memo(
             e.preventDefault();
             onInspect(card);
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'i' || e.key === 'I' || (e.shiftKey && e.key === 'Enter')) {
+              e.preventDefault();
+              onInspect(card);
+            }
+          }}
           onClick={(e) => handleTapClick(e, () => onAdd(card))}
-          aria-label={`Добавить ${card.name}`}
+          aria-label={`Добавить ${card.name} (I — осмотр)`}
         />
 
         {!isCoarsePointer && (
@@ -2131,8 +2165,14 @@ const DeckSlotCard = memo(
           e.preventDefault();
           onInspect(card);
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'i' || e.key === 'I' || (e.shiftKey && e.key === 'Enter')) {
+            e.preventDefault();
+            onInspect(card);
+          }
+        }}
         onClick={(e) => handleTapClick(e, () => onRemove(index))}
-        aria-label={`Убрать ${card.name}`}
+        aria-label={`Убрать ${card.name} (I — осмотр)`}
       >
         <div className="cw-card-visual" style={visualStyle}>
           {card.image ? (

@@ -10,5 +10,9 @@
   "id": "patient-saint-pimm-7063679",
   "kind": "hero",
   "image": "/content/heroes/patient-saint-pimm-7063679.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "patient_saint_pimm_ice_win",
+    "text": "Каждый раз, когда в свой ход ты должен заморозить землю, вместо этого ты можешь положить жетон мороза на Терпеливую Святую Пим. В начале своего хода, если на Терпеливой Святой Пим жетонов мороза больше, чем жизней у соперника, ты выиграл."
+  }
 }

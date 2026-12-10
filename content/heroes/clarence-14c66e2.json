@@ -10,5 +10,10 @@
   "id": "clarence-14c66e2",
   "kind": "hero",
   "image": "/content/heroes/clarence-14c66e2.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_card_played",
+    "mechanic": "clarence_ghost_draw",
+    "text": "Когда ты первый раз за ход разыгрываешь карту с призраком, возьми 1 карту."
+  }
 }

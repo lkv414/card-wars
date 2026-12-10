@@ -10,5 +10,11 @@
   "id": "the-lich-36c9704",
   "kind": "hero",
   "image": "/content/heroes/the-lich-36c9704.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "the_lich_hand_advantage",
+    "text": "Один раз за ход, если у тебя больше карт на руке, чем у соперника, нанеси ему 1 урон и ты восстанавливаешь 1 жизнь.",
+    "oncePerTurn": true
+  }
 }

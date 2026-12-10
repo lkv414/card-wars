@@ -224,6 +224,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -426,11 +427,25 @@
   /* Rules Reference Dialog */
   .cw-dialog--rules {
     width: min(94vw, 740px);
-    max-height: min(88dvh, 760px);
+    max-height: calc(100dvh - 24px);
   }
 
   .cw-rules-tab {
     min-height: 44px;
+  }
+
+  @media (max-width: 440px) {
+    .cw-dialog--rules .cw-land-type-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .cw-rules-tab {
+      justify-content: center;
+      padding: 6px 8px;
+      font-size: 12px;
+      text-align: center;
+    }
   }
 
   .cw-rules-panel {
@@ -462,10 +477,17 @@
     gap: 5px;
   }
 
+  .card-zoom-title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
   .card-zoom-layout {
     display: grid;
-    grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-    gap: 20px;
+    grid-template-columns: minmax(176px, 224px) minmax(0, 1fr);
+    gap: 16px;
     align-items: start;
   }
 
@@ -477,6 +499,7 @@
 
   .card-zoom-art {
     width: 100%;
+    max-height: min(380px, 68dvh);
     aspect-ratio: 63 / 89;
     object-fit: contain;
     border-radius: 12px;
@@ -489,7 +512,7 @@
   .card-zoom-info {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
   }
 
@@ -585,16 +608,29 @@
 
   .card-zoom-stat-pill {
     display: inline-flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    min-width: 68px;
-    padding: 6px 12px;
+    gap: 5px;
+    min-width: 0;
+    padding: 5px 10px;
     border-radius: 10px;
     background: var(--cw-paper);
     border: 2px solid var(--cw-ink);
     color: var(--cw-ink);
     font-size: 13px;
     font-weight: 800;
+    line-height: 1.2;
+  }
+
+  .card-zoom-stat-pill .stat-icon {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .card-zoom-stat-pill .stat-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.78;
   }
 
   .card-zoom-status {
@@ -613,7 +649,7 @@
   .card-zoom-abilities {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     padding: 10px 12px;
     border-radius: 10px;
     background: var(--cw-paper);
@@ -621,13 +657,47 @@
     color: var(--cw-ink);
   }
 
+  .card-zoom-abilities .section-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.72;
+  }
+
   .card-zoom-ability {
-    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 8px 10px;
     border-radius: 8px;
     background: rgba(59, 41, 33, 0.06);
     border-left: 3px solid var(--cw-blue);
     font-size: 13px;
     line-height: 1.4;
+    color: var(--cw-ink);
+  }
+
+  .card-zoom-ability .ability-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    background: rgba(59, 41, 33, 0.12);
+    color: var(--cw-ink);
+  }
+
+  .card-zoom-ability.active .ability-badge  { background: rgba(217, 119, 6, 0.18); color: #7c2d12; }
+  .card-zoom-ability.passive .ability-badge { background: rgba(128, 84, 191, 0.16); color: #4c1d95; }
+  .card-zoom-ability.trigger .ability-badge { background: rgba(22, 163, 74, 0.16); color: #14532d; }
+
+  .card-zoom-ability .ability-desc {
+    display: block;
+    font-weight: 600;
     color: var(--cw-ink);
   }
 

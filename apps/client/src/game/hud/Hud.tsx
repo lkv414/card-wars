@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalog } from '@card-wars/content';
 import type { TargetChoice } from '@card-wars/protocol';
-import { sendCommand, setUi, toggleHandCollapsed, useGame } from '../../store';
-import { pick, selectActiveAsk, startForPending } from '../targeting';
+import {
+  cancelLaneCloseUp,
+  isPossumDiscardPending,
+  sendCommand,
+  setUi,
+  toggleHandCollapsed,
+  useGame,
+} from '../../store';
+import { pick, resolveTokenRemovalSpec, selectActiveAsk, startForPending } from '../targeting';
 import { CardZoomModal } from './CardZoomModal';
 import { MatchFinishOverlay, OrientationGate } from './DiegeticHud';
 import { soundEngine } from '../../sound/SoundEngine';
@@ -18,6 +25,8 @@ import { CardShowcaseOverlay } from './CardShowcaseOverlay';
 export function Hud({ code }: { code: string }) {
   const view = useGame((s) => s.view)!;
   const error = useGame((s) => s.error);
+  const hint = useGame((s) => s.hint);
+  const timer = useGame((s) => s.timer);
   const handCollapsed = useGame((s) => s.ui.handCollapsed);
   const targeting = useGame((st) => st.ui.targeting);
   const activeEmote = useGame((st) => st.ui.activeEmote);
@@ -28,7 +37,9 @@ export function Hud({ code }: { code: string }) {
 
   const [triggerToast, setTriggerToast] = useState<string | null>(null);
   const [visibleDiscardOpen, setVisibleDiscardOpen] = useState(false);
+  const [possumShowcaseOpen, setPossumShowcaseOpen] = useState(false);
   const lastEventCountRef = useRef(eventsLog.length);
+  const lastTokenRemovalKeyRef = useRef('');
 
   useEffect(() => {
     if (eventsLog.length <= lastEventCountRef.current) {
@@ -120,6 +131,7 @@ export function Hud({ code }: { code: string }) {
     : '';
   useEffect(() => {
     setVisibleDiscardOpen(false);
+    setPossumShowcaseOpen(false);
     if (useGame.getState().ui.showcaseMinimized) {
       setUi({ showcaseMinimized: false });
     }
@@ -154,6 +166,82 @@ export function Hud({ code }: { code: string }) {
     }
   }, [activeAskKind, distTargetKey, view, me.zones]);
 
+  // Keep tokenRemovalDraft & laneCloseUp in sync with token_removal ask
+  const tokenRemovalSourceId = view.pending?.player === view.me
+    ? (view.pending.instanceId ?? null)
+    : (targeting?.sourceInstanceId ?? null);
+  const tokenRemovalCollected = useMemo(
+    () => (!view.pending && targeting?.mode === 'active' ? targeting.collected : []),
+    [view.pending, targeting],
+  );
+  const tokenRemovalSpec = useMemo(
+    () =>
+      activeAskKind === 'token_removal'
+        ? resolveTokenRemovalSpec(view, activeAsk, tokenRemovalSourceId, tokenRemovalCollected)
+        : null,
+    [activeAskKind, view, activeAsk, tokenRemovalSourceId, tokenRemovalCollected],
+  );
+  const tokenRemovalKey = activeAskKind === 'token_removal'
+    ? `${pendingPlayer ?? ''}:${pendingAskIndex ?? ''}:${pendingInstanceId ?? ''}:${targetingKey}`
+    : '';
+
+  useEffect(() => {
+    const ui = useGame.getState().ui;
+    if (activeAskKind !== 'token_removal' || !tokenRemovalSpec) {
+      lastTokenRemovalKeyRef.current = '';
+      if (ui.tokenRemovalDraft !== null || ui.laneCloseUp !== null) {
+        setUi({ tokenRemovalDraft: null, laneCloseUp: null });
+      }
+      return;
+    }
+
+    const hasPlayerTarget = tokenRemovalSpec.targets.some((t) => t.kind === 'player');
+    const laneMap = new Map<string, { playerId: string; zone: number }>();
+    for (const t of tokenRemovalSpec.targets) {
+      if (t.zone !== undefined) {
+        laneMap.set(`${t.playerId}:${t.zone}`, { playerId: t.playerId, zone: t.zone });
+      }
+    }
+    const autoLane = !hasPlayerTarget && laneMap.size === 1 ? [...laneMap.values()][0]! : null;
+
+    if (tokenRemovalKey !== lastTokenRemovalKeyRef.current) {
+      lastTokenRemovalKeyRef.current = tokenRemovalKey;
+      setUi({
+        tokenRemovalDraft: {
+          removals: [],
+          mode: tokenRemovalSpec.mode,
+          tokenTypes: tokenRemovalSpec.tokenTypes,
+          min: tokenRemovalSpec.min,
+          max: tokenRemovalSpec.max,
+        },
+        laneCloseUp: autoLane,
+      });
+    } else if (ui.tokenRemovalDraft === null) {
+      setUi({
+        tokenRemovalDraft: {
+          removals: [],
+          mode: tokenRemovalSpec.mode,
+          tokenTypes: tokenRemovalSpec.tokenTypes,
+          min: tokenRemovalSpec.min,
+          max: tokenRemovalSpec.max,
+        },
+      });
+    }
+  }, [activeAskKind, tokenRemovalKey, tokenRemovalSpec]);
+
+  const laneCloseUpActive = useGame((s) => s.ui.laneCloseUp !== null);
+  useEffect(() => {
+    if (!laneCloseUpActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const ui = useGame.getState().ui;
+      if (ui.zoomedCard !== null || ui.discardModalPlayer !== null) return;
+      e.preventDefault();
+      cancelLaneCloseUp();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [laneCloseUpActive]);
   // Auto-exit unfreezeMode when phase/pending/frozen state invalidates it, or on Escape
   const myMain =
     view.status === 'running' &&
@@ -222,9 +310,11 @@ export function Hud({ code }: { code: string }) {
     [targetingPick, view.me, view.pending?.player],
   );
 
+  const possumDiscard = isPossumDiscardPending(view);
   const showcaseOwned =
     (view.pending?.player === view.me && view.myPeek.length > 0) ||
-    SHOWCASE_ASK_KINDS.has(activeAsk?.kind ?? '') ||
+    (!possumDiscard && SHOWCASE_ASK_KINDS.has(activeAsk?.kind ?? '')) ||
+    (possumDiscard && possumShowcaseOpen) ||
     (activeAsk?.kind === 'visible_card' && visibleDiscardOpen);
 
   return (
@@ -291,7 +381,22 @@ export function Hud({ code }: { code: string }) {
         </div>
       )}
 
-      {error && <div className="error-line hud-error">{error.message}</div>}
+      {timer?.paused && (
+        <div className="hud-pause-banner cw-felt-box" role="status" aria-live="polite">
+          <b>Игра на паузе:</b> ожидание возврата отключённого игрока
+        </div>
+      )}
+
+      {error && (
+        <div className="error-line hud-error" role="alert">
+          {error.message}
+        </div>
+      )}
+      {hint && (
+        <div className="hud-hint" role="status" aria-live="polite">
+          {hint}
+        </div>
+      )}
 
       <AnchoredPromptLayer
         view={view}
@@ -300,6 +405,7 @@ export function Hud({ code }: { code: string }) {
         showcaseActive={showcaseOwned}
         onSubmitChoice={submitChoice}
         onOpenVisibleDiscard={() => setVisibleDiscardOpen(true)}
+        onOpenPossumHand={() => setPossumShowcaseOpen(true)}
       />
 
       <CardShowcaseOverlay
@@ -308,6 +414,8 @@ export function Hud({ code }: { code: string }) {
         targeting={targeting}
         visibleDiscardOpen={visibleDiscardOpen}
         onCloseVisibleDiscard={() => setVisibleDiscardOpen(false)}
+        possumShowcaseOpen={possumShowcaseOpen}
+        onClosePossumShowcase={() => setPossumShowcaseOpen(false)}
         onSubmitChoice={submitChoice}
       />
 
@@ -356,7 +464,7 @@ export function Hud({ code }: { code: string }) {
             title="Скрыть/показать карты руки (H)"
           >
             <span className="btn-icon">{handCollapsed ? '▲' : '▼'}</span>
-            <span className="btn-text">{handCollapsed ? `Рука (${view.myHand.length})` : 'Свернуть руку'}</span>
+            <span className="btn-text">{handCollapsed ? `Рука (${view.myHand.length})` : 'Свернуть'}</span>
           </button>
         </div>
       )}

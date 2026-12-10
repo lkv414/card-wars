@@ -115,7 +115,7 @@
     overscroll-behavior: contain;
     margin: auto;
     max-width: min(92vw, 760px);
-    max-height: 90dvh;
+    max-height: calc(100dvh - 24px);
     overflow: hidden;
   }
 
@@ -124,5 +124,9 @@
     backdrop-filter: blur(4px);
     overflow: hidden;
     overscroll-behavior: contain;
+  }
+
+  html[data-quality='low'] dialog::backdrop {
+    backdrop-filter: none;
   }
 }

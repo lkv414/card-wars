@@ -1,12 +1,19 @@
 ﻿import { DomainError } from '../errors';
-import { instance, player } from '../util';
+import { instance, player, zoneBuildings } from '../util';
 import type { Ctx } from '../util';
 import type { MatchState, PlayerId } from '../types';
 import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import type { EffectSource } from './source';
 import { countsAsTypes, targetingSuppressed } from './modifiers';
 import { computeEff } from '../stats';
-import type { TargetAsk, TargetChoice, TargetFilter, TargetRef } from './types';
+import type {
+  TargetAsk,
+  TargetChoice,
+  TargetFilter,
+  TargetRef,
+  TokenKind,
+  TokenRemovalAskSpec,
+} from './types';
 export type { TargetRef };
 
 /** Concrete target after resolution. */
@@ -48,7 +55,7 @@ function validateSingleChoice(
   choices: TargetChoice[],
   labelIndex: number,
 ): void {
-  if (!choiceMatchesAsk(draft, source, ask, choice, choices)) {
+  if (!choiceMatchesAsk(draft, ctx, source, ask, choice, choices)) {
     throw new DomainError('invalid_choice', `target ${labelIndex} does not match ask ${ask.kind}`);
   }
   // Защищённое существо нельзя выбрать врагом (Пещера одиночества).
@@ -145,6 +152,35 @@ export function hasLegalChoice(
         }
       }
       break;
+    case 'lane_landscape': {
+      const lane = laneZone(draft, source, collected);
+      if (lane) {
+        candidates.push({ kind: 'landscape', player: lane.player, zone: lane.zone });
+        const opp = opponentZoneFor(draft, lane.player, lane.zone);
+        if (opp) candidates.push({ kind: 'landscape', player: opp.player, zone: opp.zone });
+      }
+      break;
+    }
+    case 'token_removal': {
+      if (!ask.tokenRemoval) return false;
+      const targets = resolveTokenRemovalTargets(draft, ctx, source, ask.tokenRemoval);
+      const totalAvailable = targets.reduce((sum, t) => sum + t.available, 0);
+      const minNeed =
+        ask.tokenRemoval.mode === 'exact_k'
+          ? (ask.tokenRemoval.min ?? 1)
+          : Math.max(1, ask.tokenRemoval.min ?? 0);
+      return totalAvailable >= minNeed;
+    }
+    case 'creature_or_player':
+      for (const pid of alivePlayerIds(draft)) {
+        candidates.push({ kind: 'player', playerId: pid });
+        const p = draft.players[pid];
+        if (!p) continue;
+        for (const z of p.zones) {
+          if (z.creature) candidates.push({ kind: 'creature', instanceId: z.creature });
+        }
+      }
+      break;
     case 'own_creature':
     case 'opponent_creature':
     case 'any_creature':
@@ -158,10 +194,12 @@ export function hasLegalChoice(
     case 'lane_building':
       for (const pid of draft.order) {
         const p = draft.players[pid];
-        if (!p) continue;
+        if (!p || p.eliminated) continue;
         for (const z of p.zones) {
           if (z.creature) candidates.push({ kind: 'creature', instanceId: z.creature });
-          if (z.building) candidates.push({ kind: 'creature', instanceId: z.building });
+          for (const bid of zoneBuildings(z)) {
+            candidates.push({ kind: 'creature', instanceId: bid });
+          }
         }
       }
       break;
@@ -182,7 +220,7 @@ export function hasLegalChoice(
       }
       break;
     case 'any_discard_card':
-      for (const pid of draft.order) {
+      for (const pid of alivePlayerIds(draft)) {
         for (const id of draft.players[pid]?.discard ?? []) {
           candidates.push({ kind: 'card', instanceId: id });
         }
@@ -191,10 +229,12 @@ export function hasLegalChoice(
     case 'visible_card':
       for (const pid of draft.order) {
         const p = draft.players[pid];
-        if (!p) continue;
+        if (!p || p.eliminated) continue;
         for (const z of p.zones) {
           if (z.creature) candidates.push({ kind: 'card', instanceId: z.creature });
-          if (z.building) candidates.push({ kind: 'card', instanceId: z.building });
+          for (const bid of zoneBuildings(z)) {
+            candidates.push({ kind: 'card', instanceId: bid });
+          }
         }
         if (p.companion) candidates.push({ kind: 'card', instanceId: p.companion });
         for (const id of p.discard) {
@@ -224,6 +264,15 @@ function askFilterPasses(
   choice: TargetChoice,
   filter: TargetFilter,
 ): boolean {
+  if (choice.kind === 'landscape') {
+    const land = draft.players[choice.player]?.lands[choice.zone];
+    if (!land) return false;
+    if (filter.ready && land.flipped) return false;
+    if (filter.flipped !== undefined && Boolean(land.flipped) !== filter.flipped) return false;
+    if (filter.landType && (land.flipped || land.type !== filter.landType)) return false;
+    if (filter.zoneToken && land.iceTokens <= 0) return false;
+    return true;
+  }
   if (choice.kind !== 'creature' && choice.kind !== 'card') return true;
   const inst = instance(draft, choice.instanceId);
   if (filter.ready && inst.flipped) return false;
@@ -235,11 +284,17 @@ function askFilterPasses(
     if (inst.zone === null || owner.lands[inst.zone]!.iceTokens <= 0) return false;
   }
   // Тип и стоимость карты (выбор из сброса: «строение», «существо стоимостью 2 или менее»).
-  if (filter.cardType || filter.maxCost !== undefined || filter.cardIds) {
+  if (
+    filter.cardType ||
+    filter.maxCost !== undefined ||
+    filter.exactCost !== undefined ||
+    filter.cardIds
+  ) {
     const card = ctx.catalog.getCard(inst.cardId);
     if (!card) return false;
     if (filter.cardType && card.type !== filter.cardType) return false;
     if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
+    if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
     if (filter.cardIds && !filter.cardIds.includes(card.id)) return false;
   }
   return true;
@@ -258,8 +313,189 @@ function landTypeMatches(
   return countsAsTypes(draft, ctx, instanceId).includes(landType);
 }
 
+export interface TokenRemovalTargetInfo {
+  kind: 'creature' | 'land' | 'player';
+  playerId: PlayerId;
+  zone?: number;
+  instanceId?: string;
+  token: TokenKind;
+  available: number;
+}
+
+function tokenRemovalPickKey(p: {
+  kind: 'creature' | 'land' | 'player';
+  playerId?: PlayerId;
+  zone?: number;
+  instanceId?: string;
+  token: TokenKind;
+}): string {
+  if (p.kind === 'creature') return `creature:${p.instanceId ?? ''}:${p.token}`;
+  if (p.kind === 'land') return `land:${p.playerId ?? ''}:${p.zone ?? ''}:${p.token}`;
+  return `player:${p.playerId ?? ''}:${p.token}`;
+}
+
+function collectInstanceTokens(
+  inst: ReturnType<typeof instance>,
+  tokenTypes: TokenKind[],
+  out: TokenRemovalTargetInfo[],
+): void {
+  const push = (token: TokenKind, available: number): void => {
+    if (available > 0 && tokenTypes.includes(token)) {
+      out.push({
+        kind: 'creature',
+        playerId: inst.controller,
+        zone: inst.zone ?? undefined,
+        instanceId: inst.id,
+        token,
+        available,
+      });
+    }
+  };
+  push('damage', inst.damage);
+  push('burn', inst.burnTokens ?? 0);
+  push('shield', inst.shield);
+  push('attack_token', inst.bonusAttack);
+  push('defense_token', inst.bonusDefense);
+}
+
+export function resolveTokenRemovalTargets(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  source: EffectSource,
+  spec: TokenRemovalAskSpec,
+): TokenRemovalTargetInfo[] {
+  const out: TokenRemovalTargetInfo[] = [];
+  const allowIce = spec.tokenTypes.includes('ice');
+  const allowBurn = spec.tokenTypes.includes('burn');
+  const allowPlayer = !spec.targetRef || spec.targetRef.kind === 'each_own_land_and_hero';
+
+  if (spec.targetRef) {
+    const targets = resolveTarget(draft, ctx, spec.targetRef, source, undefined);
+    for (const t of targets) {
+      if (t.kind === 'creature') {
+        const inst = draft.instances[t.instanceId];
+        if (inst) collectInstanceTokens(inst, spec.tokenTypes, out);
+      } else if (t.kind === 'land' && allowIce) {
+        const land = draft.players[t.playerId]?.lands[t.zone];
+        if (land && land.iceTokens > 0) {
+          out.push({
+            kind: 'land',
+            playerId: t.playerId,
+            zone: t.zone,
+            token: 'ice',
+            available: land.iceTokens,
+          });
+        }
+      } else if (t.kind === 'player') {
+        const p = draft.players[t.playerId];
+        if (p && !p.eliminated) {
+          if (allowIce && (p.heroIceTokens ?? 0) > 0) {
+            out.push({ kind: 'player', playerId: t.playerId, token: 'ice', available: p.heroIceTokens ?? 0 });
+          }
+          if (allowBurn && (p.burnTokens ?? 0) > 0) {
+            out.push({ kind: 'player', playerId: t.playerId, token: 'burn', available: p.burnTokens ?? 0 });
+          }
+        }
+      }
+    }
+    if (allowPlayer && allowIce && spec.targetRef.kind === 'each_own_land_and_hero') {
+      const p = draft.players[source.player];
+      if (p && !p.eliminated && (p.heroIceTokens ?? 0) > 0) {
+        out.push({
+          kind: 'player',
+          playerId: source.player,
+          token: 'ice',
+          available: p.heroIceTokens ?? 0,
+        });
+      }
+    }
+    return out;
+  }
+
+  for (const pid of alivePlayerIds(draft)) {
+    const p = draft.players[pid]!;
+    for (let z = 0; z < p.zones.length; z += 1) {
+      const cid = p.zones[z]?.creature;
+      if (cid) {
+        const inst = draft.instances[cid];
+        if (inst) collectInstanceTokens(inst, spec.tokenTypes, out);
+      }
+      const land = p.lands[z];
+      if (land && allowIce && land.iceTokens > 0) {
+        out.push({
+          kind: 'land',
+          playerId: pid,
+          zone: z,
+          token: 'ice',
+          available: land.iceTokens,
+        });
+      }
+    }
+    if (allowIce && (p.heroIceTokens ?? 0) > 0) {
+      out.push({
+        kind: 'player',
+        playerId: pid,
+        token: 'ice',
+        available: p.heroIceTokens ?? 0,
+      });
+    }
+    if (allowBurn && (p.burnTokens ?? 0) > 0) {
+      out.push({
+        kind: 'player',
+        playerId: pid,
+        token: 'burn',
+        available: p.burnTokens ?? 0,
+      });
+    }
+  }
+  return out;
+}
+
+export function isValidTokenRemovalChoice(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  source: EffectSource,
+  spec: TokenRemovalAskSpec,
+  choice: TargetChoice,
+): boolean {
+  if (choice.kind !== 'token_removal') return false;
+  const targets = resolveTokenRemovalTargets(draft, ctx, source, spec);
+  const availMap = new Map<string, number>();
+  for (const t of targets) {
+    availMap.set(tokenRemovalPickKey(t), t.available);
+  }
+  const usedMap = new Map<string, number>();
+  let total = 0;
+  for (const pick of choice.removals) {
+    if (!Number.isInteger(pick.count) || pick.count <= 0) return false;
+    if (!spec.tokenTypes.includes(pick.token)) return false;
+    const key = tokenRemovalPickKey(pick);
+    const avail = availMap.get(key) ?? 0;
+    const nextUsed = (usedMap.get(key) ?? 0) + pick.count;
+    if (nextUsed > avail) return false;
+    usedMap.set(key, nextUsed);
+    total += pick.count;
+  }
+  const min = spec.min ?? (spec.mode === 'exact_k' ? 1 : 0);
+  const max = spec.max ?? (spec.mode === 'exact_k' ? min : 99);
+  return total >= min && total <= max;
+}
+
+function isInSameLane(
+  draft: MatchState,
+  lane: { player: PlayerId; zone: number },
+  targetPlayer: PlayerId,
+  targetZone: number | null,
+): boolean {
+  if (targetZone === null) return false;
+  if (targetPlayer === lane.player && targetZone === lane.zone) return true;
+  const opp = opponentZoneFor(draft, lane.player, lane.zone);
+  return Boolean(opp && opp.player === targetPlayer && opp.zone === targetZone);
+}
+
 function choiceMatchesAsk(
   draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
   source: EffectSource,
   ask: TargetAsk,
   choice: TargetChoice,
@@ -284,33 +520,54 @@ function choiceMatchesAsk(
       if (choice.kind !== 'creature' || !isFieldCreature(draft, choice.instanceId)) return false;
       const inst = instance(draft, choice.instanceId);
       const lane = laneZone(draft, source, choices);
-      return lane !== null && inst.zone === lane;
+      return lane !== null && isInSameLane(draft, lane, inst.controller, inst.zone);
     }
     case 'lane_opponent_creature': {
       if (choice.kind !== 'creature' || !isFieldCreature(draft, choice.instanceId)) return false;
       const inst = instance(draft, choice.instanceId);
       const lane = laneZone(draft, source, choices);
-      return lane !== null && inst.zone === lane && isOpponent(draft, source.player, inst.controller);
+      return (
+        lane !== null &&
+        isInSameLane(draft, lane, inst.controller, inst.zone) &&
+        isOpponent(draft, source.player, inst.controller)
+      );
     }
     case 'opponent_player':
       return choice.kind === 'player' && isOpponent(draft, source.player, choice.playerId);
     case 'any_player':
       return choice.kind === 'player' && alivePlayerIds(draft).includes(choice.playerId);
+    case 'creature_or_player':
+      if (choice.kind === 'player') return alivePlayerIds(draft).includes(choice.playerId);
+      if (choice.kind === 'creature') return isFieldCreature(draft, choice.instanceId);
+      return false;
     case 'landscape': {
       if (choice.kind !== 'landscape') return false;
       const p = draft.players[choice.player];
-      return Boolean(p && choice.zone >= 0 && choice.zone < p.lands.length);
+      return Boolean(p && !p.eliminated && choice.zone >= 0 && choice.zone < p.lands.length);
     }
     case 'own_landscape': {
       if (choice.kind !== 'landscape') return false;
-      return choice.player === source.player;
+      const p = draft.players[choice.player];
+      return Boolean(p && !p.eliminated && choice.player === source.player && choice.zone >= 0 && choice.zone < p.lands.length);
     }
+    case 'lane_landscape': {
+      if (choice.kind !== 'landscape') return false;
+      const lane = laneZone(draft, source, choices);
+      return lane !== null && isInSameLane(draft, lane, choice.player, choice.zone);
+    }
+    case 'token_removal':
+      return Boolean(ask.tokenRemoval && isValidTokenRemovalChoice(draft, ctx, source, ask.tokenRemoval, choice));
     case 'adjacent_any_creature': {
       if (choice.kind !== 'creature' || !isFieldCreature(draft, choice.instanceId)) return false;
       const inst = instance(draft, choice.instanceId);
       const src = source.instanceId ? instance(draft, source.instanceId) : null;
       if (!src || src.zone === null || inst.zone === null) return false;
-      return Math.abs(inst.zone - src.zone) === 1;
+      if (inst.controller === src.controller && Math.abs(inst.zone - src.zone) === 1) return true;
+      for (const nz of [src.zone - 1, src.zone + 1]) {
+        const opp = opponentZoneFor(draft, src.controller, nz);
+        if (opp && opp.player === inst.controller && opp.zone === inst.zone) return true;
+      }
+      return false;
     }
     case 'adjacent_creature': {
       if (choice.kind !== 'creature' || !isFieldCreature(draft, choice.instanceId)) return false;
@@ -335,7 +592,8 @@ function choiceMatchesAsk(
         lane !== null &&
         inst.location === 'field' &&
         inst.slot === 'building' &&
-        inst.zone === lane
+        !draft.players[inst.controller]?.eliminated &&
+        isInSameLane(draft, lane, inst.controller, inst.zone)
       );
     }
     case 'revealed_card': {
@@ -381,8 +639,15 @@ function choiceMatchesAsk(
         Array.isArray(choice.values) &&
         choice.values.every((v) => Number.isInteger(v) && v >= 0)
       );
-    case 'any_building':
-      return choice.kind === 'creature' && instance(draft, choice.instanceId).slot === 'building';
+    case 'any_building': {
+      if (choice.kind !== 'creature') return false;
+      const inst = instance(draft, choice.instanceId);
+      return (
+        inst.location === 'field' &&
+        inst.slot === 'building' &&
+        !draft.players[inst.controller]?.eliminated
+      );
+    }
     case 'peek_card': {
       if (choice.kind !== 'card') return false;
       return (draft.peeks[source.player] ?? []).includes(choice.instanceId);
@@ -393,27 +658,34 @@ function choiceMatchesAsk(
 
 /**
  * Lane reference for lane-asks: the source's zone; spells (in hand, zone null)
- * fall back to the first creature choice (Отрази угроза: «на этой линии»
+ * fall back to the first creature or landscape choice (Отрази угроза: «на этой линии»
  * относительно выбранного существа).
  */
-function laneZone(draft: MatchState, source: EffectSource, choices: TargetChoice[]): number | null {
+function laneZone(
+  draft: MatchState,
+  source: EffectSource,
+  choices: TargetChoice[],
+): { player: PlayerId; zone: number } | null {
   const src = source.instanceId ? instance(draft, source.instanceId) : null;
-  if (src?.zone != null) return src.zone;
+  if (src?.zone != null) return { player: src.controller, zone: src.zone };
   const firstLandscape = choices.find((c) => c.kind === 'landscape');
-  if (firstLandscape) return firstLandscape.zone;
+  if (firstLandscape) return { player: firstLandscape.player, zone: firstLandscape.zone };
   const firstCreature = choices.find((c) => c.kind === 'creature');
-  if (firstCreature) return instance(draft, firstCreature.instanceId).zone;
+  if (firstCreature) {
+    const inst = instance(draft, firstCreature.instanceId);
+    if (inst.zone !== null) return { player: inst.controller, zone: inst.zone };
+  }
   return null;
 }
 
 function isOwnFieldCard(draft: MatchState, instanceId: string, playerId: string, slot: 'creature' | 'building'): boolean {
   const inst = instance(draft, instanceId);
-  return inst.location === 'field' && inst.slot === slot && inst.controller === playerId;
+  return inst.location === 'field' && inst.slot === slot && inst.controller === playerId && !draft.players[inst.controller]?.eliminated;
 }
 
 function isFieldCreature(draft: MatchState, instanceId: string): boolean {
   const inst = instance(draft, instanceId);
-  return inst.location === 'field' && inst.slot === 'creature';
+  return inst.location === 'field' && inst.slot === 'creature' && !draft.players[inst.controller]?.eliminated;
 }
 
 /**
@@ -467,6 +739,8 @@ export function resolveTarget(
           // card picks (discard_chosen, banish_card, …). Board-only effects
           // filter it out by kind downstream.
           return [{ kind: 'card', instanceId: choice!.instanceId }];
+        case 'token_removal':
+          return [];
       }
       return [];
     }
@@ -474,16 +748,43 @@ export function resolveTarget(
       return src && src.location === 'field' && src.slot === 'creature'
         ? [{ kind: 'creature', instanceId: source.instanceId! }]
         : [];
-    case 'this_lane_creature': {
-      if (srcZone === null) return [];
-      const id = player(draft, source.player).zones[srcZone]?.creature;
-      return id ? [{ kind: 'creature', instanceId: id }] : [];
-    }
+    case 'this_lane_creature':
     case 'this_lane_own_creature': {
       if (srcZone === null) return [];
       const id = player(draft, source.player).zones[srcZone]?.creature;
       return id ? [{ kind: 'creature', instanceId: id }] : [];
     }
+    case 'this_lane_creatures': {
+      if (srcZone === null) return [];
+      const out: ResolvedTarget[] = [];
+      const ownId = player(draft, source.player).zones[srcZone]?.creature;
+      if (ownId) out.push({ kind: 'creature', instanceId: ownId });
+      const opp = opponentZoneFor(draft, source.player, srcZone);
+      if (opp) {
+        const oppId = player(draft, opp.player).zones[opp.zone]?.creature;
+        if (oppId) out.push({ kind: 'creature', instanceId: oppId });
+      }
+      return out;
+    }
+    case 'linked_land': {
+      if (!src?.linkedLand) return [];
+      const p = draft.players[src.linkedLand.player];
+      if (!p || p.eliminated) return [];
+      return [{ kind: 'land', playerId: src.linkedLand.player, zone: src.linkedLand.zone }];
+    }
+    case 'each_own_creature_and_land': {
+      const p = player(draft, source.player);
+      return [
+        ...creaturesOf(draft, source.player),
+        ...p.lands.map((_, zone) => ({ kind: 'land' as const, playerId: source.player, zone })),
+      ];
+    }
+    case 'each_own_land_and_hero':
+      return player(draft, source.player).lands.map((_, zone) => ({
+        kind: 'land' as const,
+        playerId: source.player,
+        zone,
+      }));
     case 'each_creature_of_choice_player': {
       const picked = choices?.find((c) => c.kind === 'player');
       if (!picked) return [];
@@ -552,8 +853,10 @@ export function resolveTarget(
       if (srcZone === null) return [];
       const target = opponentZoneFor(draft, source.player, srcZone);
       if (!target) return [];
-      const id = player(draft, target.player).zones[target.zone]?.building;
-      return id ? [{ kind: 'building', instanceId: id }] : [];
+      return zoneBuildings(player(draft, target.player).zones[target.zone]!).map((id) => ({
+        kind: 'building' as const,
+        instanceId: id,
+      }));
     }
     case 'this_lane_opponent_land': {
       // Встречная земля линии источника (Крок-зачинщик).
@@ -595,7 +898,7 @@ export function resolveTarget(
     case 'each_creature_opponent':
       return opponentsOf(draft, source.player).flatMap((pid) => creaturesOf(draft, pid));
     case 'each_creature':
-      return draft.order.flatMap((pid) => creaturesOf(draft, pid));
+      return alivePlayerIds(draft).flatMap((pid) => creaturesOf(draft, pid));
     case 'teammate_player':
       return teammatesOf(draft, source.player).map((playerId) => ({ kind: 'player' as const, playerId }));
     case 'opponent_team': {
@@ -616,7 +919,7 @@ export function resolveTarget(
       return partners.map((playerId) => ({ kind: 'player' as const, playerId }));
     }
     case 'each_player':
-      return draft.order.map((pid) => ({ kind: 'player' as const, playerId: pid }));
+      return alivePlayerIds(draft).map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'each_opponent_player':
       return opponentsOf(draft, source.player).map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'each_building_yours':
@@ -628,7 +931,7 @@ export function resolveTarget(
         (t) => t.kind === 'creature' && draft.instances[t.instanceId]!.damage > 0,
       );
     case 'each_creature_moved_this_turn':
-      return draft.order.flatMap((pid) => creaturesOf(draft, pid)).filter(
+      return alivePlayerIds(draft).flatMap((pid) => creaturesOf(draft, pid)).filter(
         (t) => t.kind === 'creature' && draft.instances[t.instanceId]!.movedThisTurn === true,
       );
     case 'each_own_creature_moved_this_turn':
@@ -636,9 +939,9 @@ export function resolveTarget(
         (t) => t.kind === 'creature' && draft.instances[t.instanceId]!.movedThisTurn === true,
       );
     case 'each_building':
-      return draft.order.flatMap((pid) => buildingsOf(draft, pid));
+      return alivePlayerIds(draft).flatMap((pid) => buildingsOf(draft, pid));
     case 'each_land':
-      return draft.order.flatMap((pid) =>
+      return alivePlayerIds(draft).flatMap((pid) =>
         draft.players[pid]!.lands.map((_land, zone) => ({ kind: 'land' as const, playerId: pid, zone })),
       );
     case 'attached_cards': {
@@ -690,8 +993,9 @@ function creaturesOf(draft: MatchState, playerId: PlayerId): ResolvedTarget[] {
 }
 
 function buildingsOf(draft: MatchState, playerId: PlayerId): ResolvedTarget[] {
-  return player(draft, playerId)
-    .zones.map((z) => z.building)
-    .filter((id): id is string => id !== null)
-    .map((id) => ({ kind: 'building' as const, instanceId: id }));
+  const p = player(draft, playerId);
+  if (p.eliminated) return [];
+  return p.zones.flatMap((z) =>
+    zoneBuildings(z).map((id) => ({ kind: 'building' as const, instanceId: id })),
+  );
 }

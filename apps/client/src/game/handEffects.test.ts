@@ -78,4 +78,31 @@ describe('handEffects', () => {
     expect(frozenOnly.badgeText).toBe('❄');
     expect(frozenOnly.zoneLabel).toBe('Без сброса ❄');
   });
+
+  it('highlights cards in view.playableFreeIds dynamically and clears glow when removed', () => {
+    const sandCrabTarget = {
+      instanceId: 'h-cost1',
+      cardId: 'c-cost1',
+      baseCost: 1,
+      effectiveCost: 1,
+    };
+
+    const armed = resolveHandCardVisual(sandCrabTarget, 1, true);
+    expect(armed.primaryKind).toBe('free');
+    expect(armed.costBadgeKind).toBe('free');
+    expect(armed.costBadgeText).toBe('0⚡');
+
+    const cleared = resolveHandCardVisual(sandCrabTarget, 1, false);
+    expect(cleared.primaryKind).toBeNull();
+    expect(cleared.costBadgeKind).toBeNull();
+    expect(cleared.costBadgeText).toBeNull();
+
+    const printedZero = resolveHandCardVisual({ instanceId: 'h0', cardId: 'c0', baseCost: 0, effectiveCost: 0 }, 0, true);
+    expect(printedZero.primaryKind).toBe('free');
+    expect(printedZero.costBadgeText).toBe('0⚡');
+
+    const dragFree = resolveDragHoverVisual(sandCrabTarget, 1, null, undefined, true);
+    expect(dragFree.borderKind).toBe('free');
+    expect(dragFree.badgeText).toBe('0⚡');
+  });
 });

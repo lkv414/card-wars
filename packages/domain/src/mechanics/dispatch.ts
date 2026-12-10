@@ -5,12 +5,12 @@ import { emit, instance } from '../util';
 import type { Ctx } from '../util';
 import type { MatchState } from '../types';
 import { teammatesOf } from '../zones';
-import { conditionsHold, forSource, isTriggerSuppressed, resolveStatAmount } from './modifiers';
+import { conditionsHold, forEachInheritedBuildingAbility, forSource, isTriggerSuppressed, resolveStatAmount } from './modifiers';
 import { clearRevealedToDeck, findRevealedMatch, hasPlayableDestination, runEffect } from './effects';
 import { runMechanic } from './registry';
-import { hasLegalChoice, resolveTarget, validateChoices, type ResolvedTarget } from './resolve';
+import { hasLegalChoice, resolveTarget, resolveTokenRemovalTargets, validateChoices, type ResolvedTarget } from './resolve';
 import type { EffectSource } from './source';
-import type { AbilitySpec, PlayerId, QueuedAbility, TargetChoice, Trigger, TriggerPayload, EffectSpec } from './types';
+import type { AbilitySpec, PlayerId, QueuedAbility, TargetChoice, TokenKind, Trigger, TriggerPayload, EffectSpec } from './types';
 
 /**
  * Trigger queue (docs/MECHANICS-V2.md §2Б/§6): hooks enqueue, `drainTriggers`
@@ -101,6 +101,10 @@ export function enqueueTrigger(
     ) {
       return;
     }
+    if (trigger === 'start_of_next_turn' && source.instanceId) {
+      const srcInst = instance(draft, source.instanceId);
+      if ((srcInst.playedTurn ?? 0) >= draft.turn) return;
+    }
     // Боевые триггеры и триггеры движения — по умолчанию только у источника
     // события; реакции чужих источников — при явных if_payload_*-условиях
     // (Косячья Девятка: урон, пришедший именно по ней).
@@ -132,6 +136,45 @@ export function enqueueTrigger(
       payload,
     });
   });
+  // Inherited building triggers (Исследовательский центр / Кисонька-Вязанька).
+  forEachInheritedBuildingAbility(draft, ctx, (carrierSource, donorSource, ability, inheritedAbilityIndex, carrierIsCreature) => {
+    if (ability.kind !== 'passive' || ability.trigger !== trigger) return;
+    if (carrierIsCreature) return;
+    if (
+      payload.player &&
+      carrierSource.player !== payload.player &&
+      !ability.conditions?.some((c) =>
+        c.kind === 'if_payload_ally' ||
+        c.kind === 'if_payload_other' ||
+        c.kind === 'if_payload_player_opponent')
+    ) {
+      return;
+    }
+    if (
+      (trigger === 'on_enters_play' || trigger === 'on_leave_play' || trigger === 'on_death') &&
+      payload.instanceId &&
+      carrierSource.instanceId &&
+      carrierSource.instanceId !== payload.instanceId &&
+      !ability.conditions?.some((c) => c.kind === 'if_payload_other' || c.kind === 'if_payload_player_self')
+    ) {
+      return;
+    }
+    if (isTriggerSuppressed(draft, ctx, carrierSource, trigger)) return;
+    const donorCardId = donorSource.instanceId ? instance(draft, donorSource.instanceId).cardId : undefined;
+    if (!donorCardId) return;
+    const beneficiary = beneficiaryOf(draft, ability, payload, carrierSource.player);
+    ctx.frame.queue.push({
+      player: carrierSource.player,
+      beneficiary,
+      instanceId: carrierSource.instanceId,
+      cardId: carrierSource.instanceId ? instance(draft, carrierSource.instanceId).cardId : null,
+      abilityIndex: 0,
+      inheritedCardId: donorCardId,
+      inheritedAbilityIndex,
+      trigger,
+      payload,
+    });
+  });
   // Компаньоны 2v2 (docs §H16): события игрока волонтёрятся тиммейту через
   // on_companion_event с обёрнутым payload.
   if (payload.player && trigger !== 'on_companion_event') {
@@ -158,20 +201,31 @@ function abilityOf(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   qa: QueuedAbility,
 ): AbilitySpec | null {
+  if (qa.inheritedCardId !== undefined && qa.inheritedAbilityIndex !== undefined) {
+    if (qa.instanceId) {
+      const inst = draft.instances[qa.instanceId];
+      if (!inst || (inst.location !== 'field' && inst.location !== 'companion')) return null;
+    }
+    return ctx.catalog.getCard(qa.inheritedCardId)?.abilities?.[qa.inheritedAbilityIndex] ?? null;
+  }
   if (qa.instanceId) {
     const inst = draft.instances[qa.instanceId];
     const cardId = inst?.cardId ?? qa.cardId;
     if (!cardId) return null;
-    // on_death / on_leave_play / on_cast sources may be out of play already
-    // (spell goes to discard on cast); other triggers require the source to
-    // still be in play (docs/MECHANICS-V2.md §2Б).
-    if (qa.trigger !== 'on_death' && qa.trigger !== 'on_leave_play' && qa.trigger !== 'on_cast') {
+    // on_death / on_leave_play / on_cast / on_card_discarded sources may be out of play already.
+    if (
+      qa.trigger !== 'on_death' &&
+      qa.trigger !== 'on_leave_play' &&
+      qa.trigger !== 'on_cast' &&
+      qa.trigger !== 'on_card_discarded'
+    ) {
       if (!inst || (inst.location !== 'field' && inst.location !== 'companion')) return null;
     }
     return ctx.catalog.getCard(cardId)?.abilities?.[qa.abilityIndex] ?? null;
   }
   const hero = ctx.catalog.getHero(draft.players[qa.player]!.heroId);
-  return hero?.ability ?? null;
+  if (qa.abilityIndex === 0) return hero?.ability ?? null;
+  return hero?.abilities?.[qa.abilityIndex - 1] ?? null;
 }
 
 /** Run one queued ability: conditions checked now, effect or named mechanic. */
@@ -313,6 +367,73 @@ function checkStepPrecondition(
   return 'proceed';
 }
 
+function stepChoiceIndices(effect: EffectSpec): number[] {
+  const indices = new Set<number>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value === null || typeof value !== 'object') return;
+    const record = value as Record<string, unknown>;
+    if (
+      (record.kind === 'choice' || record.kind === 'choice_zone_creature' || record.kind === 'chosen_amount') &&
+      typeof record.index === 'number'
+    ) {
+      indices.add(record.index);
+    }
+    for (const item of Object.values(record)) visit(item);
+  };
+  visit(effect);
+  if (effect.op === 'discard_from_hand') {
+    for (let k = 0; k < effect.count; k += 1) indices.add(k);
+  }
+  if (
+    effect.op === 'play_from_hand' ||
+    effect.op === 'play_from_discard' ||
+    effect.op === 'redistribute_damage' ||
+    (effect.op === 'set_land_type' && effect.landType === 'chosen') ||
+    effect.op === 'discard_chosen' ||
+    effect.op === 'resolve_peek'
+  ) {
+    indices.add(0);
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+
+function nextStepAskIndex(step: EffectSpec, collected: TargetChoice[]): number | null {
+  const gateIndices = (step.conditions ?? [])
+    .filter((c): c is Extract<typeof c, { kind: 'if_option' }> => c.kind === 'if_option')
+    .map((c) => c.index)
+    .sort((a, b) => a - b);
+  for (const idx of gateIndices) {
+    const answer = collected[idx];
+    if (!answer || answer.kind !== 'option') return idx;
+  }
+  if (step.op === 'distribute_damage') {
+    const need = effectChoiceNeed(step);
+    if (collected.length < need) return collected.length;
+    return null;
+  }
+  if (step.op === 'repeat_effect') {
+    const need = effectChoiceNeed(step);
+    if (collected.length < need) return collected.length;
+    return null;
+  }
+  for (const idx of stepChoiceIndices(step)) {
+    const answer = collected[idx];
+    if (!answer || (answer.kind === 'option' && answer.option === '__skip__')) return idx;
+  }
+  return null;
+}
+
+function padCollectedTo(collected: TargetChoice[], targetLen: number): TargetChoice[] {
+  if (collected.length >= targetLen) return collected.slice(0, targetLen);
+  const out = [...collected];
+  while (out.length < targetLen) out.push({ kind: 'option', option: '__skip__' });
+  return out;
+}
+
 function canExecuteStepChoice(
   draft: MatchState,
   ctx: Ctx,
@@ -321,10 +442,12 @@ function canExecuteStepChoice(
   step: EffectSpec,
   collected: TargetChoice[],
   payload: TriggerPayload | undefined,
+  askIndex: number,
 ): boolean {
   const asks = ability.targets ?? [];
-  if (!hasLegalChoice(draft, ctx, source, asks, collected)) return false;
-  const nextAsk = asks[collected.length];
+  const askCollected = padCollectedTo(collected, askIndex);
+  if (!hasLegalChoice(draft, ctx, source, asks, askCollected)) return false;
+  const nextAsk = asks[askIndex];
   if (nextAsk?.kind === 'damage_distribution' && (step.op === 'distribute_damage' || step.op === 'redistribute_damage')) {
     const targets = resolveTarget(draft, ctx, step.among, source, collected, payload).filter(
       (t) => t.kind === 'creature' || t.kind === 'building',
@@ -370,22 +493,22 @@ function runSteps(
       continue;
     }
 
-    const need = effectChoiceNeed(step);
-    if (gateNeedsAnswer || need > collected.length) {
+    const nextAskIndex = nextStepAskIndex(step, collected);
+    if (gateNeedsAnswer || nextAskIndex !== null) {
+      const askIndex = nextAskIndex ?? collected.length;
       const asks = ability.targets ?? [];
-      const nextAskIndex = collected.length;
-      if (!asks[nextAskIndex]) {
+      if (!asks[askIndex]) {
         throw new DomainError('target_required', `step ${i + 1} needs more target(s)`);
       }
       if (origin) {
-        if (!canExecuteStepChoice(draft, ctx, ability, source, step, collected, payload)) {
+        if (!canExecuteStepChoice(draft, ctx, ability, source, step, collected, payload, askIndex)) {
           delete draft.revealed[source.player];
           delete draft.peeks[source.player];
           return;
         }
         draft.pending = {
           player: origin.beneficiary ?? source.player,
-          ask: { kind: 'effect_step', askIndex: nextAskIndex, collected },
+          ask: { kind: 'effect_step', askIndex, collected: padCollectedTo(collected, askIndex) },
           current: origin,
           queue: ctx.frame.queue,
           resumeEffects: steps.slice(i),
@@ -395,7 +518,7 @@ function runSteps(
           type: 'choice_required',
           player: origin.beneficiary ?? source.player,
           kind: 'target',
-          askIndex: nextAskIndex,
+          askIndex,
           askCount: asks.length,
         });
         return;
@@ -646,7 +769,8 @@ export function resolvePending(
     if (!choice) throw new DomainError('target_required', `ask ${pending.ask.askIndex + 1} needs one choice`);
     const source = effectSourceOf(pending.current);
     validateChoices(draft, ctx, source, [ask], [choice]);
-    const collected = [...pending.ask.collected, choice];
+    const collected = padCollectedTo(pending.ask.collected, pending.ask.askIndex);
+    collected.push(choice);
     emit(ctx, {
       type: 'choice_resolved',
       player: pending.player,
@@ -849,4 +973,62 @@ export function pendingDamageDistribution(
     return { mode: 'add', targetIds, totalToAdd, allowLethal };
   }
   return { mode: 'reassign', targetIds, allowLethal };
+}
+
+export interface PendingTokenRemovalTarget {
+  kind: 'creature' | 'land' | 'player';
+  instanceId?: string;
+  playerId: PlayerId;
+  zone?: number;
+  available: Record<string, number>;
+}
+
+export interface PendingTokenRemoval {
+  mode: 'up_to_n' | 'exact_k';
+  tokenTypes: TokenKind[];
+  min: number;
+  max: number;
+  label?: string;
+  targets: PendingTokenRemovalTarget[];
+}
+
+export function pendingTokenRemoval(
+  state: MatchState,
+  deps: Pick<Ctx, 'config' | 'catalog'>,
+): PendingTokenRemoval | undefined {
+  const pending = state.pending;
+  if (!pending || pending.ask.kind === 'optional') return undefined;
+  const ability = abilityOf(state, deps, pending.current);
+  if (!ability) return undefined;
+  const ask = ability.targets?.[pending.ask.askIndex];
+  if (!ask || ask.kind !== 'token_removal' || !ask.tokenRemoval) return undefined;
+  const spec = ask.tokenRemoval;
+  const source = effectSourceOf(pending.current);
+  const raw = resolveTokenRemovalTargets(state, deps, source, spec);
+  const grouped = new Map<string, PendingTokenRemovalTarget>();
+  for (const t of raw) {
+    const key = t.kind === 'creature' ? `c:${t.instanceId}` : t.kind === 'land' ? `l:${t.playerId}:${t.zone}` : `p:${t.playerId}`;
+    let entry = grouped.get(key);
+    if (!entry) {
+      entry = {
+        kind: t.kind,
+        instanceId: t.instanceId,
+        playerId: t.playerId,
+        zone: t.zone,
+        available: {},
+      };
+      grouped.set(key, entry);
+    }
+    entry.available[t.token] = t.available;
+  }
+  const min = spec.min ?? (spec.mode === 'exact_k' ? 1 : 0);
+  const max = spec.max ?? (spec.mode === 'exact_k' ? min : 99);
+  return {
+    mode: spec.mode,
+    tokenTypes: spec.tokenTypes,
+    min,
+    max,
+    label: ask.label,
+    targets: [...grouped.values()],
+  };
 }

@@ -19,12 +19,31 @@
     {
       "kind": "active",
       "cost": 0,
-      "mechanic": "revered_corn_goblin_convert",
       "targets": [
         {
           "kind": "any_creature"
+        },
+        {
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "up_to_n",
+            "tokenTypes": [
+              "burn",
+              "shield",
+              "attack_token",
+              "defense_token"
+            ],
+            "min": 1,
+            "max": 2,
+            "targetRef": {
+              "kind": "choice",
+              "index": 0
+            }
+          },
+          "label": "Убери 1 или 2 жетона (кроме урона)"
         }
       ],
+      "mechanic": "revered_corn_goblin_convert",
       "text": "Поглощение ФЛЮП >>> Убери 1 или 2 жетона (кроме урона) с выбранного существа. Затем положи столько же урона на выбранное существо."
     }
   ]

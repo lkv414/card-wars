@@ -120,6 +120,15 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const norm = id.replace(/\\/g, '/');
+          if (
+            norm.includes('node_modules/react/') ||
+            norm.includes('node_modules/react-dom/') ||
+            norm.includes('node_modules/scheduler/') ||
+            norm.includes('node_modules/zustand/') ||
+            norm.includes('node_modules/use-sync-external-store/')
+          ) {
+            return 'react';
+          }
           if (norm.includes('node_modules/@react-three')) {
             return 'r3f';
           }

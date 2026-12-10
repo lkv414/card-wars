@@ -10,5 +10,10 @@
   "id": "ricardio-ab40f25",
   "kind": "hero",
   "image": "/content/heroes/ricardio-ab40f25.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "ricardio_lethal_save",
+    "text": "Когда тебе наносят смертельный урон,\nты получаешь 10 здоровья.\nИспользуй только 1 раз за игру.",
+    "oncePerGame": true
+  }
 }

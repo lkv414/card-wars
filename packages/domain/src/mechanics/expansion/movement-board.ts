@@ -15,6 +15,9 @@ import {
   burnCreature,
   discardCardFromHand,
   freezeLand,
+  healCreature,
+  healPlayer,
+  removeIceToken,
   sourceZone,
 } from '../primitives';
 
@@ -886,20 +889,15 @@ export const pureLoveBondsSpellReact: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
-      }
-    }
+  const sZone = sourceZone(draft, source);
+  const ownCreature = sZone !== null ? draft.players[source.player]?.zones[sZone]?.creature : null;
+  if (ownCreature) {
+    healCreature(draft, ctx, ownCreature, 1);
+    return;
   }
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') healPlayer(draft, ctx, pick.playerId, 1);
+  else healPlayer(draft, ctx, source.player, 1);
 };
 
 /** Контролёр качества (kontrolyor-kachestva-6d58e86): Когда контролёр качества выходит из игры, замешай его в исследовательские заметки. */
@@ -1320,7 +1318,43 @@ export const willDeathCurse: MechanicHandler = (
 };
 
 /** Ветроклятый скиталец (wind-blown-wanderer-b1695c7): ФЛЮП >>> Перемести один любой жетон (кроме урона) с любого существа или земли на другое существо или землю. */
-export const windBlownWandererMoveToken: MechanicHandler = (
+function applyWindBlownTokenMove(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  choices: TargetChoice[] | undefined,
+): boolean {
+  const tokenPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal');
+  if (!tokenPick || tokenPick.removals.length === 0) return false;
+  const r = tokenPick.removals[0]!;
+  if (r.token === 'burn' && r.kind === 'creature' && r.instanceId) {
+    const srcInst = instance(draft, r.instanceId);
+    if ((srcInst.burnTokens ?? 0) > 0) {
+      srcInst.burnTokens = (srcInst.burnTokens ?? 0) - 1;
+      emit(ctx, { type: 'burn_changed', instanceId: srcInst.id, cardId: srcInst.cardId, burnTokens: srcInst.burnTokens ?? 0 });
+      const destC = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+      if (destC) burnCreature(draft, ctx, destC.instanceId, 1, source.player);
+    }
+    return true;
+  }
+  if (r.token === 'ice' && r.kind === 'land' && r.playerId && r.zone !== undefined) {
+    const taken = removeIceToken(draft, ctx, r.playerId, r.zone, 1);
+    if (taken > 0) {
+      const destL = choices?.find((c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape');
+      if (destL) freezeLand(draft, ctx, destL.player, destL.zone);
+    }
+    return true;
+  }
+  return true;
+}
+
+export const windBlownWandererMoveToken: MechanicHandler = (...args) => {
+  if (!applyWindBlownTokenMove(args[0], args[1], args[2], args[4])) {
+    windBlownWandererFallback(...args);
+  }
+};
+
+const windBlownWandererFallback: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,

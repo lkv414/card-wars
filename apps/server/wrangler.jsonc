@@ -2,7 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "card-wars",
   "main": "src/index.ts",
-  "compatibility_date": "2025-12-01",
+  "compatibility_date": "2026-11-04",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "../client/dist",
     "binding": "ASSETS",
@@ -26,10 +27,12 @@
     "enabled": true,
     "logs": {
       "enabled": true,
-      "invocation_logs": true
+      "invocation_logs": true,
+      "head_sampling_rate": 1
     },
     "traces": {
-      "enabled": false
+      "enabled": true,
+      "head_sampling_rate": 0.1
     }
   }
 }

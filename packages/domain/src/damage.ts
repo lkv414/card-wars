@@ -1,11 +1,12 @@
 import type { Draft } from 'immer';
 import { DomainError } from './errors';
 import type { Ctx } from './util';
-import { clearZoneSlot, emit, instance, player } from './util';
+import { clearZoneSlot, emit, instance, player, zoneBuildings } from './util';
 import type { CardInstance, MatchState, PlayerId } from './types';
 import { teamOf } from './zones';
 import { rngNext } from './rng';
-import { damageCapFor, damageImmunity, damageRedirectTarget, mutedInstanceIds, spellDamageBonusFor } from './mechanics/modifiers';
+import { enqueueTrigger } from './mechanics/dispatch';
+import { damageCapFor, damageImmunity, damageRedirectTarget, mutedInstanceIds, playerGuard, spellDamageBonusFor, targetingSuppressed } from './mechanics/modifiers';
 
 /** Lives live on the team in 2v2; both allies mirror the shared value (docs/RULES.md). */
 export function currentLives(draft: Draft<MatchState>, playerId: PlayerId): number {
@@ -36,6 +37,8 @@ export function resetInstanceState(inst: CardInstance): void {
   delete inst.frozenUntilTurn;
   delete inst.movedThisTurn;
   delete inst.enteredThisTurn;
+  delete inst.absorbThisTurn;
+  delete inst.linkedLand;
   inst.controller = inst.owner ?? inst.controller;
 }
 
@@ -47,13 +50,18 @@ export function healPlayer(
   amount: number,
 ): number {
   if (amount <= 0) return 0;
+  const targetP = player(draft, targetId);
+  if (targetP.eliminated) return 0;
   const team = teamOf(draft, targetId);
-  const max = team ? team.maxLives : player(draft, targetId).maxLives;
-  const current = team ? team.lives : player(draft, targetId).lives;
+  if (team?.eliminated) return 0;
+  const max = team ? team.maxLives : targetP.maxLives;
+  const current = team ? team.lives : targetP.lives;
   const healed = Math.min(amount, max - current);
   if (healed <= 0) return 0;
   setLives(draft, targetId, current + healed);
   emit(ctx, { type: 'lives_changed', player: targetId, delta: healed, lives: current + healed });
+  enqueueTrigger(draft, ctx, 'on_heal', { player: targetId, amount: healed });
+  enqueueTrigger(draft, ctx, 'on_lives_changed', { player: targetId, amount: healed });
   return healed;
 }
 
@@ -81,8 +89,23 @@ export function dealToCreature(
     }
   }
   const inst = instance(draft, targetId);
+  if (inst.location !== 'field') return;
   const immune = damageImmunity(draft, ctx, targetId, fromAttack);
   let effective = Math.max(0, amount - immune);
+  // Suppress spells / creatureAbilities also blocks non-targeted spell/creature-ability damage (Мятный шпион).
+  const bySpell = sourceInstanceId !== null &&
+    ctx.catalog.getCard(draft.instances[sourceInstanceId]?.cardId ?? '')?.type === 'spell';
+  if (sourceInstanceId !== null) {
+    const srcInst = draft.instances[sourceInstanceId];
+    const srcCard = srcInst ? ctx.catalog.getCard(srcInst.cardId) : undefined;
+    if (srcInst && srcCard && srcInst.controller !== inst.controller) {
+      if (srcCard.type === 'spell' && targetingSuppressed(draft, ctx, targetId, srcInst.controller, 'spell')) {
+        effective = 0;
+      } else if (srcCard.type === 'creature' && !fromAttack && targetingSuppressed(draft, ctx, targetId, srcInst.controller, 'creature')) {
+        effective = 0;
+      }
+    }
+  }
   // Continuous passive damage modifiers (respecting suppress-all / muted instances)
   const muted = mutedInstanceIds(draft, ctx);
   const targetCard = ctx.catalog.getCard(inst.cardId);
@@ -104,6 +127,7 @@ export function dealToCreature(
   }
   for (const pid of draft.order) {
     const pl = draft.players[pid]!;
+    if (pl.eliminated) continue;
     if (pl.hand.length <= 1) {
       const hasColossus = pl.zones.some((z) => {
         const cid = z.creature;
@@ -117,8 +141,6 @@ export function dealToCreature(
   }
   // Incoming damage modifiers (tree_trunks_card_5, docs §H16): cap per creature hit,
   // bonus damage from spells.
-  const bySpell = sourceInstanceId !== null &&
-    ctx.catalog.getCard(draft.instances[sourceInstanceId]?.cardId ?? '')?.type === 'spell';
   if (bySpell) effective += spellDamageBonusFor(draft, ctx, targetId, true);
   const cap = damageCapFor(draft, ctx, targetId, fromAttack && !bySpell);
   if (cap !== undefined && effective > cap) effective = cap;
@@ -148,16 +170,26 @@ export function dealToPlayer(
 ): void {
   if (amount <= 0) return;
   const targetP = player(draft, targetId);
-  // Батутный домик: intercept player damage onto own building.
+  if (targetP.eliminated) return;
+  const team = teamOf(draft, targetId);
+  if (team?.eliminated) return;
+  // Батутный домик: intercept player damage onto own building (supports multi-building zones).
   const muted = mutedInstanceIds(draft, ctx);
   for (const z of targetP.zones) {
-    if (z.building && !muted.has(z.building)) {
-      const bCard = ctx.catalog.getCard(draft.instances[z.building]!.cardId);
+    for (const bid of zoneBuildings(z)) {
+      if (muted.has(bid)) continue;
+      const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
       if (bCard?.abilities?.some((a) => a.mechanic === 'bounce_house_intercept_player_damage')) {
-        dealToCreature(draft, ctx, z.building, amount, sourceInstanceId);
+        dealToCreature(draft, ctx, bid, amount, sourceInstanceId);
         return;
       }
     }
+  }
+  // Мило-страж (guard_player, docs §H16): redirect player damage when lives <= threshold.
+  const guardId = playerGuard(draft, ctx, targetId, currentLives(draft, targetId));
+  if (guardId && guardId !== sourceInstanceId) {
+    dealToCreature(draft, ctx, guardId, amount, sourceInstanceId);
+    return;
   }
   let lives = currentLives(draft, targetId) - amount;
   if (lives <= 0 && !targetP.heroOncePerGameUsed) {
@@ -191,9 +223,10 @@ export function dealToPlayer(
     toTarget: amount,
   });
   emit(ctx, { type: 'lives_changed', player: targetId, delta: -amount, lives });
+  enqueueTrigger(draft, ctx, 'on_lives_changed', { player: targetId, amount: -amount });
 }
 
-/** Remove a card from its zone slot and put it into the discard pile. */
+/** Remove a card from its zone slot and put it into the discard pile (including attached & absorbed stacks). */
 export function killInstance(draft: Draft<MatchState>, _ctx: Ctx, targetId: string): CardInstance {
   const inst = instance(draft, targetId);
   if (inst.location !== 'field' && inst.location !== 'companion') {
@@ -206,22 +239,30 @@ export function killInstance(draft: Draft<MatchState>, _ctx: Ctx, targetId: stri
   if (inst.location === 'companion') {
     draft.players[inst.controller]!.companion = null;
   }
-  inst.location = 'discard';
-  inst.zone = null;
-  inst.slot = null;
-  const ownerId = inst.owner ?? inst.controller;
-  resetInstanceState(inst);
-  draft.players[ownerId]!.discard.push(targetId);
-  // Attached cards follow their host into the discard pile (docs §H2 attach_card).
-  for (const attachedId of inst.attached ?? []) {
-    const attached = draft.instances[attachedId];
-    if (attached) {
-      attached.location = 'discard';
-      const attOwner = attached.owner ?? attached.controller;
-      resetInstanceState(attached);
-      draft.players[attOwner]!.discard.push(attachedId);
+  const sendToOwnerDiscard = (cid: string): void => {
+    const cInst = draft.instances[cid];
+    if (!cInst) return;
+    const cOwner = cInst.owner ?? cInst.controller;
+    const ownerP = draft.players[cOwner];
+    cInst.zone = null;
+    cInst.slot = null;
+    resetInstanceState(cInst);
+    if (ownerP && !ownerP.eliminated) {
+      cInst.location = 'discard';
+      ownerP.discard.push(cid);
+    } else {
+      cInst.location = 'removed';
     }
+  };
+  sendToOwnerDiscard(targetId);
+  // Attached cards and Поглощение stack follow their host into the discard pile (as separate cards).
+  for (const attachedId of inst.attached ?? []) {
+    sendToOwnerDiscard(attachedId);
+  }
+  for (const absorbedId of inst.absorbed ?? []) {
+    sendToOwnerDiscard(absorbedId);
   }
   delete inst.attached;
+  delete inst.absorbed;
   return inst;
 }

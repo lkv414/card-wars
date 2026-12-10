@@ -1,14 +1,14 @@
 import type { Draft } from 'immer';
-import { afterEffects } from '../deaths';
-import { killInstance, resetInstanceState } from '../damage';
+import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
+import { currentLives, killInstance, resetInstanceState, setLives } from '../damage';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
-import { cardOf, clearZoneSlot, emit, instance, moveId, player } from '../util';
-import type { CardData, MatchState, PlayerId } from '../types';
+import { addBuildingToZone, cardOf, clearZoneSlot, emit, instance, moveId, player, zoneBuildings } from '../util';
+import type { CardData, CardInstance, MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
-import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, playRestricted, playedCardCostModifier } from '../mechanics/modifiers';
+import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
 import { unfreezeLand } from '../mechanics/primitives';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
@@ -25,15 +25,24 @@ function requireActiveMain(draft: Draft<MatchState>, playerId: PlayerId): void {
   if (draft.phase !== 'main') throw new DomainError('wrong_phase', `phase is ${draft.phase}`);
 }
 
-/** Lands matching a card's land type, including «считается за землю» modifiers (docs/RULES.md «Розыгрыш карт»). */
-export function matchingLandCount(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, landType: string): number {
+/** Lands matching a card's land type, including «считается за землю» modifiers (TZ §4 Q6: does NOT add to Rainbow play cost). */
+export function matchingLandCount(draft: Draft<MatchState>, ctx: Pick<Ctx, 'config' | 'catalog'>, playerId: PlayerId, landType: string): number {
   const p = player(draft, playerId);
   let count = 0;
   for (const land of p.lands) {
     if (land.flipped) continue; // face-down land counts as no type
     if (landType === 'rainbow' || land.type === 'rainbow' || land.type === landType) count++;
   }
+  if (landType === 'rainbow') return count; // Sun King / Cozy Cottage do NOT count toward Rainbow play cost!
   return count + landCountModifier(draft, ctx, playerId, landType);
+}
+
+/** Effective landType of a hand card (Синюшный чудик makes a revealed hand card rainbow until end of turn). */
+export function effectiveCardLandType(state: MatchState, card: CardData, instanceId: string): string {
+  if (state.rainbowHandCardIds?.some((r) => r.instanceId === instanceId && r.expiresTurn >= state.turn)) {
+    return 'rainbow';
+  }
+  return card.landType;
 }
 
 export type HandCardEffectKind = 'free' | 'discount' | 'increase' | 'rumble' | 'frozen_bypass';
@@ -51,17 +60,23 @@ function findMatchingArmedFreePlayIndex(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   playerId: PlayerId,
   card: CardData,
+  instanceId?: string,
 ): number {
+  const cardLand = instanceId ? effectiveCardLandType(state, card, instanceId) : card.landType;
   return state.armedFreePlays.findIndex((a) => {
     if (a.player !== playerId || a.expiresTurn < state.turn) return false;
-    if (a.landType !== undefined && a.landType !== card.landType) return false;
+    if (a.cardType !== undefined && a.cardType !== card.type) return false;
+    if (a.landType !== undefined && a.landType !== cardLand) return false;
+    if (a.exactCost !== undefined && card.cost !== a.exactCost) return false;
+    if (a.minCost !== undefined && card.cost < a.minCost) return false;
     if (a.maxCost !== undefined && card.cost > a.maxCost) return false;
     if (a.name === undefined) return true;
     return state.order.some((pid) =>
+      !state.players[pid]!.eliminated &&
       state.players[pid]!.zones.some((z) => {
-        const bid = z.building;
+        const bids = zoneBuildings(z);
         const cid = z.creature;
-        return [bid, cid].some(
+        return [...bids, cid].some(
           (id) => id && ctx.catalog.getCard(state.instances[id]!.cardId)?.name === a.name,
         );
       }),
@@ -112,7 +127,7 @@ export function handCardHints(
   const baseCost = card.cost ?? 0;
   const mod = analyzePlayedCardCostModifier(state, deps, playerId, card, instanceId);
   let effectiveCost = Math.max(0, baseCost + mod.total);
-  const armIdx = findMatchingArmedFreePlayIndex(state, deps, playerId, card);
+  const armIdx = findMatchingArmedFreePlayIndex(state, deps, playerId, card, instanceId);
   const effectReasons: Array<{ kind: HandCardEffectKind; label: string }> = [];
 
   if (armIdx >= 0) {
@@ -228,8 +243,8 @@ export function handlePlayCard(
       }
     }
   }
-  // Вооружённый бесплатный розыгрыш (docs §H16): jake_2v2_card_34 / grand_prix_card_6.
-  const armIdx = findMatchingArmedFreePlayIndex(draft, ctx, playerId, card);
+  // Вооружённый бесплатный розыгрыш (docs §H16): jake_2v2_card_34 / grand_prix_card_6 / sand-crab-sailor.
+  const armIdx = findMatchingArmedFreePlayIndex(draft, ctx, playerId, card, instanceId);
   if (armIdx >= 0) {
     draft.armedFreePlays.splice(armIdx, 1);
     effectiveCost = 0;
@@ -243,14 +258,13 @@ export function handlePlayCard(
     throw new DomainError('insufficient_actions', `need ${effectiveCost} actions, have ${p.actions}`);
   }
 
-  const requiredLands =
-    card.landType === 'rainbow'
-      ? effectiveCost
-      : Math.max(ctx.config.landRequirementPerCard, effectiveCost);
-  if (!draft.anyLand && matchingLandCount(draft, ctx, playerId, card.landType) < requiredLands) {
+  // TZ §4 Q6: any cost-0 card (printed 0, discounted to 0, or free play) requires 0 lands (frozen check still applies).
+  const cardLandType = effectiveCardLandType(draft, card, instanceId);
+  const requiredLands = effectiveCost === 0 ? 0 : effectiveCost;
+  if (!draft.anyLand && requiredLands > 0 && matchingLandCount(draft, ctx, playerId, cardLandType) < requiredLands) {
     throw new DomainError(
       'land_requirement_not_met',
-      `need ${requiredLands} land(s) of type ${card.landType}`,
+      `need ${requiredLands} land(s) of type ${cardLandType}`,
     );
   }
 
@@ -264,7 +278,7 @@ export function handlePlayCard(
 
   if (card.type === 'companion') {
     // Companions exist only in 2v2 (docs/RULES.md «Розыгрыш карт»).
-    if (draft.mode !== 'teams') {
+    if (draft.mode !== 'teams' || ctx.config.companionMaxInPlay <= 0) {
       throw new DomainError('invalid_card_type', 'companion cards are not playable in this mode');
     }
     const replaced = p.companion;
@@ -319,15 +333,24 @@ export function handlePlayCard(
     // Additional cost picks come BEFORE declared asks (docs/MECHANICS-V2.md §5).
     const costAbility = casts.find((a) => a.additionalCost);
     const costSpec = costAbility?.additionalCost;
-    const costCount = costPicksCount(costSpec);
     const declared = targets ?? [];
+    const costCount = costPicksCount(costSpec, declared);
+    const discardCount = handCostPicksCount(costSpec, declared);
     for (const ability of casts) {
       if (Array.isArray(ability.effect) || ability.optional) continue;
       validateChoices(draft, ctx, { player: playerId, instanceId }, ability.targets, declared.slice(costCount));
     }
-    const handPicks = costPicks(declared, handCostPicksCount(costSpec), playerId, draft, ctx, costSpec);
-    const floopPicks = floopCostPicks(declared, handCostPicksCount(costSpec), costSpec, draft, playerId);
-    const killPicks = sacrificePicks(declared, handCostPicksCount(costSpec), costSpec, draft, ctx, playerId);
+    const handPicks = costPicks(declared, discardCount, playerId, draft, ctx, costSpec);
+    const floopPicks = floopCostPicks(declared, discardCount, costSpec, draft, playerId);
+    const killPicks = sacrificePicks(declared, discardCount, costSpec, draft, ctx, playerId);
+    if (costSpec?.payLife) {
+      if (currentLives(draft, playerId) < costSpec.payLife) {
+        throw new DomainError('condition_not_met', 'not enough lives for additional cost');
+      }
+      const nextLives = currentLives(draft, playerId) - costSpec.payLife;
+      setLives(draft, playerId, nextLives);
+      emit(ctx, { type: 'lives_changed', player: playerId, delta: -costSpec.payLife, lives: nextLives });
+    }
     p.actions -= effectiveCost;
     for (const pickId of handPicks) {
       const pickInst = instance(draft, pickId);
@@ -341,7 +364,7 @@ export function handlePlayCard(
       emit(ctx, { type: 'floop_used', player: playerId, instanceId: pickId, cardId: instance(draft, pickId).cardId, paidActions: 0 });
     }
     for (const pickId of killPicks) {
-      killInstance(draft, ctx, pickId);
+      destroyInstanceWithTriggers(draft, ctx, pickId);
     }
     consumeDiscount(draft, playerId, 'spell');
     emit(ctx, { type: 'spell_cast', player: playerId, instanceId, cardId: card.id });
@@ -349,6 +372,7 @@ export function handlePlayCard(
     inst.location = 'cast';
     draft.castSpells.push(instanceId);
     bumpCounter(draft, 'spell_cast', playerId);
+    if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', playerId);
     const spellTarget = targets?.find((t) => t.kind === 'creature');
     for (const ability of casts) {
       const abilityIndex = (card.abilities ?? []).indexOf(ability);
@@ -390,6 +414,33 @@ export function handlePlayCard(
   }
   const slot = card.type === 'creature' ? 'creature' : 'building';
 
+  // Validate additionalCost on creatures/buildings (e.g. Жнец — corn-reaper-0d36aa4).
+  const fieldCostAbility = (card.abilities ?? []).find((a) => a.kind === 'passive' && a.additionalCost);
+  const fieldCostSpec = fieldCostAbility?.additionalCost;
+  const fieldDeclared = targets ?? [];
+  const fieldCostCount = costPicksCount(fieldCostSpec, fieldDeclared);
+  const fieldDiscardCount = handCostPicksCount(fieldCostSpec, fieldDeclared);
+  if (fieldCostCount > 0 && fieldDeclared.length < fieldCostCount) {
+    throw new DomainError('target_required', `card requires ${fieldCostCount} additional cost pick(s)`);
+  }
+  const fieldHandPicks = fieldCostCount > 0
+    ? costPicks(fieldDeclared, fieldDiscardCount, playerId, draft, ctx, fieldCostSpec)
+    : [];
+  if (fieldHandPicks.includes(instanceId)) {
+    throw new DomainError('invalid_choice', 'cannot discard the played card itself for its additional cost');
+  }
+  const fieldFloopPicks = fieldCostCount > 0
+    ? floopCostPicks(fieldDeclared, fieldDiscardCount, fieldCostSpec, draft, playerId)
+    : [];
+  const fieldKillPicks = fieldCostCount > 0
+    ? sacrificePicks(fieldDeclared, fieldDiscardCount, fieldCostSpec, draft, ctx, playerId)
+    : [];
+  if (fieldCostSpec?.payLife && currentLives(draft, playerId) < fieldCostSpec.payLife) {
+    throw new DomainError('condition_not_met', 'not enough lives for additional cost');
+  }
+
+  const muted = mutedInstanceIds(draft, ctx);
+
   // Frozen land: blocks creatures only (PDF); discard a hand card (or field card when simplifiedDiscard) to remove frost.
   if (
     slot === 'creature' &&
@@ -401,7 +452,10 @@ export function handlePlayCard(
     }
     const unfreezeInst = instance(draft, unfreezeWith);
     const validHandUnfreeze =
-      unfreezeInst.location === 'hand' && unfreezeInst.controller === playerId && unfreezeWith !== instanceId;
+      unfreezeInst.location === 'hand' &&
+      unfreezeInst.controller === playerId &&
+      unfreezeWith !== instanceId &&
+      !fieldHandPicks.includes(unfreezeWith);
     const validFieldUnfreeze =
       Boolean(draft.simplifiedDiscard) &&
       unfreezeInst.location === 'field' &&
@@ -427,16 +481,12 @@ export function handlePlayCard(
       const prevZone = unfreezeInst.zone!;
       const prevBurns = unfreezeInst.burnTokens ?? 0;
       const wasFlipped = unfreezeInst.flipped;
-      clearZoneSlot(p.zones[prevZone]!, unfreezeInst.slot!, unfreezeWith);
-      unfreezeInst.location = 'discard';
-      unfreezeInst.zone = null;
-      unfreezeInst.slot = null;
-      const uOwner = unfreezeInst.owner ?? unfreezeInst.controller;
-      resetInstanceState(unfreezeInst);
-      draft.players[uOwner]!.discard.push(unfreezeWith);
+      const wasMuted = muted.has(unfreezeWith);
+      killInstance(draft, ctx, unfreezeWith);
       emit(ctx, { type: 'card_discarded', player: playerId, instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
+      const uOwner = unfreezeInst.owner ?? unfreezeInst.controller;
       noteDiscard(draft, ctx, uOwner, { instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
-      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone, false, prevBurns, wasFlipped);
+      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone, wasMuted, prevBurns, wasFlipped);
     }
   }
 
@@ -465,39 +515,95 @@ export function handlePlayCard(
     throw new DomainError('condition_not_met', 'play is restricted by an opposing card');
   }
 
-  // Replacement: the old card goes to the discard pile; its own bonuses/tokens are cleared.
+  // Pay additionalCost on creature/building after all play-gates pass.
+  if (fieldCostSpec?.payLife) {
+    const nextLives = currentLives(draft, playerId) - fieldCostSpec.payLife;
+    setLives(draft, playerId, nextLives);
+    emit(ctx, { type: 'lives_changed', player: playerId, delta: -fieldCostSpec.payLife, lives: nextLives });
+  }
+  for (const pickId of fieldHandPicks) {
+    const pickInst = instance(draft, pickId);
+    pickInst.location = 'discard';
+    moveId(p.hand, p.discard, pickId);
+    emit(ctx, { type: 'card_discarded', player: playerId, instanceId: pickId, cardId: pickInst.cardId, from: 'hand' });
+    noteDiscard(draft, ctx, playerId, { instanceId: pickId, cardId: pickInst.cardId, from: 'hand' });
+  }
+  for (const pickId of fieldFloopPicks) {
+    instance(draft, pickId).flipped = true;
+    emit(ctx, { type: 'floop_used', player: playerId, instanceId: pickId, cardId: instance(draft, pickId).cardId, paidActions: 0 });
+  }
+  for (const pickId of fieldKillPicks) {
+    destroyInstanceWithTriggers(draft, ctx, pickId);
+  }
+
+  // Replacement, Поглощение stack, and Здоровенный лесоруб multi-building per zone.
   const zoneState = p.zones[zone]!;
-  const replaced = zoneState[slot];
+  const allowExtraBuilding = slot === 'building' && zoneAllowsExtraBuilding(draft, ctx, playerId, zone, muted);
+  const replaced =
+    slot === 'creature'
+      ? zoneState.creature
+      : allowExtraBuilding
+        ? null
+        : (zoneBuildings(zoneState)[0] ?? null);
   let replacedCardId: string | null = null;
   let replacedBurns = 0;
   let replacedWasFlipped = false;
+  let replacedWasMuted = false;
   if (replaced) {
     const oldInst = instance(draft, replaced);
-    if (slot === 'creature' && oldInst.flipped) {
-      throw new DomainError('invalid_target', 'cannot replace flooped creature');
+    if (oldInst.flipped) {
+      throw new DomainError('invalid_target', `cannot replace flooped ${slot}`);
+    }
+    if (oldInst.cannotReplace) {
+      throw new DomainError('invalid_target', `cannot replace ${slot} with cannotReplace`);
     }
     replacedCardId = oldInst.cardId;
     replacedBurns = oldInst.burnTokens ?? 0;
     replacedWasFlipped = oldInst.flipped;
-    oldInst.location = 'discard';
-    oldInst.zone = null;
-    oldInst.slot = null;
-    const oldOwner = oldInst.owner ?? oldInst.controller;
-    resetInstanceState(oldInst);
-    draft.players[oldOwner]!.discard.push(replaced);
-    for (const attachedId of oldInst.attached ?? []) {
-      const attached = draft.instances[attachedId];
-      if (attached) {
-        attached.location = 'discard';
-        const attOwner = attached.owner ?? attached.controller;
-        resetInstanceState(attached);
-        draft.players[attOwner]!.discard.push(attachedId);
+    replacedWasMuted = muted.has(replaced);
+
+    if (slot === 'creature' && hasAbsorbKeyword(ctx, oldInst, replacedWasMuted)) {
+      // Поглощение (PDF): stack old creature under new creature; transfer ATK/DEF, damage, shield, burn; lose old text.
+      const oldCard = ctx.catalog.getCard(oldInst.cardId);
+      const absAtk = (oldCard?.attack ?? 0) + oldInst.bonusAttack;
+      const absDef = (oldCard?.defense ?? 0) + oldInst.bonusDefense;
+      const absDmg = oldInst.damage;
+      const absShield = oldInst.shield;
+      const absBurns = oldInst.burnTokens ?? 0;
+      const absorbedStack = [...(oldInst.absorbed ?? []), replaced];
+
+      for (const attachedId of oldInst.attached ?? []) {
+        sendToOwnerDiscard(draft, attachedId);
       }
+      delete oldInst.attached;
+      delete oldInst.absorbed;
+      resetInstanceState(oldInst);
+      oldInst.location = 'removed';
+      oldInst.zone = null;
+      oldInst.slot = null;
+      clearZoneSlot(zoneState, 'creature', replaced);
+
+      inst.bonusAttack += absAtk;
+      inst.bonusDefense += absDef;
+      inst.damage += absDmg;
+      inst.shield += absShield;
+      inst.burnTokens = (inst.burnTokens ?? 0) + absBurns;
+      inst.absorbed = absorbedStack;
+    } else {
+      clearZoneSlot(zoneState, slot, replaced);
+      const oldOwner = oldInst.owner ?? oldInst.controller;
+      sendToOwnerDiscard(draft, replaced);
+      for (const attachedId of oldInst.attached ?? []) {
+        sendToOwnerDiscard(draft, attachedId);
+      }
+      for (const absorbedId of oldInst.absorbed ?? []) {
+        sendToOwnerDiscard(draft, absorbedId);
+      }
+      delete oldInst.attached;
+      delete oldInst.absorbed;
+      emit(ctx, { type: 'card_discarded', player: playerId, instanceId: replaced, cardId: replacedCardId, from: 'field' });
+      noteDiscard(draft, ctx, oldOwner, { instanceId: replaced, cardId: replacedCardId, from: 'field' });
     }
-    delete oldInst.attached;
-    zoneState[slot] = null;
-    emit(ctx, { type: 'card_discarded', player: playerId, instanceId: replaced, cardId: replacedCardId, from: 'field' });
-    noteDiscard(draft, ctx, oldOwner, { instanceId: replaced, cardId: replacedCardId, from: 'field' });
   }
 
   p.actions -= effectiveCost;
@@ -507,8 +613,13 @@ export function handlePlayCard(
   inst.zone = zone;
   inst.slot = slot;
   inst.playedTurn = draft.turn;
+  inst.enteredThisTurn = true;
   p.hand.splice(p.hand.indexOf(instanceId), 1);
-  zoneState[slot] = instanceId;
+  if (slot === 'creature') {
+    zoneState.creature = instanceId;
+  } else {
+    addBuildingToZone(zoneState, instanceId);
+  }
   emit(ctx, {
     type: 'card_played',
     player: playerId,
@@ -519,14 +630,44 @@ export function handlePlayCard(
     replacedInstanceId: replaced ?? null,
   });
 
-  bumpCounter(draft, 'creature_entered', playerId);
-  const enterKey = `${playerId}:${zone}`;
-  draft.zoneEntersThisTurn[enterKey] = (draft.zoneEntersThisTurn[enterKey] ?? 0) + 1;
-  if (card.type === 'creature' && card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', playerId);
+  if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', playerId);
+  if (card.type === 'creature') {
+    bumpCounter(draft, 'creature_entered', playerId);
+    const enterKey = `${playerId}:${zone}`;
+    draft.zoneEntersThisTurn[enterKey] = (draft.zoneEntersThisTurn[enterKey] ?? 0) + 1;
+    if (card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', playerId);
+  }
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, zone, replaced: Boolean(replaced) });
   enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone });
   if (replaced) {
-    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, false, replacedBurns, replacedWasFlipped);
+    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, replacedWasMuted, replacedBurns, replacedWasFlipped);
   }
   afterEffects(draft, ctx);
+}
+
+function sendToOwnerDiscard(draft: Draft<MatchState>, id: string): void {
+  const inst = draft.instances[id];
+  if (!inst) return;
+  const ownerId = inst.owner ?? inst.controller;
+  const ownerP = draft.players[ownerId];
+  inst.zone = null;
+  inst.slot = null;
+  resetInstanceState(inst);
+  if (ownerP && !ownerP.eliminated) {
+    inst.location = 'discard';
+    ownerP.discard.push(id);
+  } else {
+    inst.location = 'removed';
+  }
+}
+
+export function hasAbsorbKeyword(
+  ctx: Pick<Ctx, 'catalog'>,
+  inst: CardInstance,
+  isMuted: boolean,
+): boolean {
+  if (inst.absorbThisTurn) return true;
+  if (isMuted) return false;
+  const card = ctx.catalog.getCard(inst.cardId);
+  return Boolean(card?.absorb || card?.abilities?.some((a) => a.mechanic === 'absorb'));
 }

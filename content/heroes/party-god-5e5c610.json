@@ -10,5 +10,10 @@
   "id": "party-god-5e5c610",
   "kind": "hero",
   "image": "/content/heroes/party-god-5e5c610.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_line_change",
+    "mechanic": "party_god_move_buff",
+    "text": "Каждый раз, когда одно из твоих существ\nменяет зону, оно получает +1 к атаке\nв этот ход."
+  }
 }

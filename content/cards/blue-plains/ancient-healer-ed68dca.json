@@ -15,6 +15,33 @@
   "id": "ancient-healer-ed68dca",
   "kind": "card",
   "image": "/content/cards/blue-plains/ancient-healer-ed68dca.webp",
-  "abilities": [],
-  "flavorOnly": true
+  "abilities": [
+    {
+      "kind": "passive",
+      "trigger": "on_enters_play",
+      "conditions": [
+        {
+          "kind": "while_on_flipped_land",
+          "scope": "self"
+        }
+      ],
+      "effect": [
+        {
+          "op": "flip_land",
+          "target": {
+            "kind": "this_lane_land"
+          },
+          "down": false
+        },
+        {
+          "op": "heal",
+          "target": {
+            "kind": "self_player"
+          },
+          "amount": 4
+        }
+      ],
+      "text": "Если древний лекарь входит в игру на перевёрнутую землю, переверни её лицевой стороной вверх, восстанови 4 жизни."
+    }
+  ]
 }

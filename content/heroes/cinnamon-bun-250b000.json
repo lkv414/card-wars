@@ -10,5 +10,16 @@
   "id": "cinnamon-bun-250b000",
   "kind": "hero",
   "image": "/content/heroes/cinnamon-bun-250b000.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "cinnamon_bun_swap_heal",
+    "targets": [
+      {
+        "kind": "own_creature"
+      }
+    ],
+    "text": "Нанеси 2 урона одному из твоих\nсуществ >>> Восстанови 2 жизни.\n(Лимит: Один раз за ход.)",
+    "oncePerTurn": true
+  }
 }

@@ -10,5 +10,10 @@
   "id": "prince-gumball-055ff66",
   "kind": "hero",
   "image": "/content/heroes/prince-gumball-055ff66.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_timeout",
+    "mechanic": "prince_gumball_timeout_draw",
+    "text": "Один раз за ход, когда ты впервые\nотправляешь карту в тайм-аут,\nвозьми 1 карту."
+  }
 }

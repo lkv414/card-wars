@@ -20,6 +20,27 @@
       "kind": "passive",
       "trigger": "start_of_turn",
       "optional": true,
+      "targets": [
+        {
+          "kind": "own_creature"
+        },
+        {
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "up_to_n",
+            "tokenTypes": [
+              "damage"
+            ],
+            "min": 0,
+            "max": 3,
+            "targetRef": {
+              "kind": "choice",
+              "index": 0
+            }
+          },
+          "label": "Сними до 3 урона"
+        }
+      ],
       "effect": [
         {
           "op": "return_to_owner",
@@ -28,17 +49,11 @@
           }
         },
         {
-          "op": "heal",
-          "target": {
+          "op": "remove_tokens",
+          "removal": {
             "kind": "choice",
-            "index": 0
-          },
-          "amount": 3
-        }
-      ],
-      "targets": [
-        {
-          "kind": "own_creature"
+            "index": 1
+          }
         }
       ],
       "text": "В начале твоего хода можешь вернуть мисс вампию на руку владельца. Тогда сними с выбранного существа под твоим контролем до 3 урона."

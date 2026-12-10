@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
-import { PRIMARY_LAND_IMAGES } from './decks/landImages';
 import { makeRoomCode } from './roomCode';
 import { setQuality, useGame } from './store';
 import { PwaInstallButton, PwaInstallPrompt } from './pwa';
@@ -33,23 +32,15 @@ function routeFromLocation(): { screen: Screen; code: string | null } {
 }
 
 export function App() {
+  const quality = useGame((s) => s.ui.quality);
   const [nickname, setNickname] = useState(() => localStorage.getItem('cw-nickname') ?? '');
   const [codeInput, setCodeInput] = useState('');
   const [screen, setScreen] = useState<Screen>(() => routeFromLocation().screen);
   const [activeCode, setActiveCode] = useState<string | null>(() => routeFromLocation().code);
 
   useEffect(() => {
-    // Eagerly prefetch DecksScreen chunk so clicking "Колоды" transitions instantly with zero black flash
-    const timer = setTimeout(() => {
-      preloadDecksScreen();
-      // Pre-warm primary land and card back textures into browser cache
-      for (const url of PRIMARY_LAND_IMAGES) {
-        const img = new Image();
-        img.src = url;
-      }
-    }, 60);
-    return () => clearTimeout(timer);
-  }, []);
+    document.documentElement.dataset.quality = quality;
+  }, [quality]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -247,6 +238,7 @@ function MainMenu({
                 onDecks();
               }}
               onMouseEnter={preloadDecksScreen}
+              onFocus={preloadDecksScreen}
               onTouchStart={preloadDecksScreen}
             >
               <IconBook size={18} /> Гримуар колод (Каталог)

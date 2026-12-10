@@ -24,7 +24,15 @@
           "kind": "own_creature"
         }
       ],
-      "mechanic": "arm_damage_echo",
+      "effect": {
+        "op": "set_instance_flag",
+        "target": {
+          "kind": "choice",
+          "index": 0
+        },
+        "flag": "absorbThisTurn",
+        "value": true
+      },
       "text": "Существо получает Поглощение в этот ход. (Если то существо заменяется в этот ход, положи его под существо, которое его заменило. Новое существо получает его атаку, защиту и все жетоны, включая урон.)"
     }
   ]

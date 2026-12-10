@@ -10,5 +10,11 @@
   "id": "flame-princess-66c3a6e",
   "kind": "hero",
   "image": "/content/heroes/flame-princess-66c3a6e.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "flame_princess_mass_burn",
+    "text": "Подожги всех существ\nпод контролем соперника.\n(Лимит: Один раз за игру.)",
+    "oncePerGame": true
+  }
 }

@@ -27,7 +27,7 @@ import {
   stoppedTimer,
   type TurnTimerState,
 } from './timer';
-import { decideBotCommand } from './bot';
+import { decideBotCandidates } from './bot';
 import { presetDeck, validateDeck, type DeckSetup } from './deck';
 
 // Room Durable Object: one instance per room code (docs/TECH.md «Сервер»).
@@ -65,11 +65,16 @@ interface RoomState {
   journalSeq: number;
   /** Turn timers of the current active players (one in FFA, two in 2v2). */
   timers: Record<string, TurnTimerState>;
+  /** Separate timer slot when a pending choice awaits a player (may be inactive). */
+  pendingTimer: { player: string; timer: TurnTimerState } | null;
   paused: boolean;
   reconnectDeadlineMs: number | null;
   botActionAt: number | null;
+  botRetryCount: number;
   lobbyCleanupAt: number | null;
+  soloCleanupAt: number | null;
   finishedCleanupAt: number | null;
+  finishedHardCleanupAt: number | null;
 }
 
 interface RoomMeta {
@@ -84,11 +89,15 @@ interface RoomMeta {
   simplifiedDiscard?: boolean;
   journalSeq: number;
   timers: Record<string, TurnTimerState>;
+  pendingTimer?: { player: string; timer: TurnTimerState } | null;
   paused: boolean;
   reconnectDeadlineMs: number | null;
   botActionAt: number | null;
+  botRetryCount?: number;
   lobbyCleanupAt: number | null;
+  soloCleanupAt?: number | null;
   finishedCleanupAt: number | null;
+  finishedHardCleanupAt?: number | null;
 }
 
 interface WsAttachment {
@@ -98,7 +107,10 @@ interface WsAttachment {
 
 const domainDeps = { config, catalog };
 const BOT_ACTION_DELAY_MS = 900;
+const BOT_MAX_RETRIES = 5;
 const FINISHED_TTL_MS = 10 * 60 * 1000;
+const FINISHED_HARD_TTL_MS = 30 * 60 * 1000;
+const SOLO_ABANDON_TTL_MS = 30 * 60 * 1000;
 const MAX_WS_MESSAGE_BYTES = 16_384;
 const WS_RATE_CAPACITY = 25;
 const WS_RATE_REFILL_PER_MS = 25 / 1000;
@@ -121,11 +133,15 @@ function freshState(): RoomState {
     journal: [],
     journalSeq: 0,
     timers: {},
+    pendingTimer: null,
     paused: false,
     reconnectDeadlineMs: null,
     botActionAt: null,
+    botRetryCount: 0,
     lobbyCleanupAt: null,
+    soloCleanupAt: null,
     finishedCleanupAt: null,
+    finishedHardCleanupAt: null,
   };
 }
 
@@ -147,42 +163,59 @@ export class Room extends DurableObject {
     return { allowed: true, bucket };
   }
   private loaded = false;
+  private loadPromise: Promise<RoomState> | null = null;
 
   private async load(): Promise<RoomState> {
-    if (!this.loaded) {
-      const meta = await this.ctx.storage.get<RoomMeta>('meta');
-      if (meta && meta.version === 2) {
-        const [sessions, match, journal] = await Promise.all([
-          this.ctx.storage.get<Session[]>('sessions'),
-          this.ctx.storage.get<MatchState | null>('match'),
-          this.ctx.storage.get<string[]>('journal'),
-        ]);
-        this.state = {
-          ...meta,
-          sessions: sessions ?? [],
-          match: match ?? null,
-          journal: journal ?? [],
-        };
-        this.loaded = true;
-      } else {
-        // Migrate v1 monolithic 'room' key or start fresh
-        const legacy = await this.ctx.storage.get<RoomState>('room');
-        if (legacy && legacy.version === 1) {
+    if (this.loaded && this.state) return this.state;
+    if (this.loadPromise) return this.loadPromise;
+    this.loadPromise = (async () => {
+      try {
+        const meta = await this.ctx.storage.get<RoomMeta>('meta');
+        if (meta && meta.version === 2) {
+          const [sessions, match, journal] = await Promise.all([
+            this.ctx.storage.get<Session[]>('sessions'),
+            this.ctx.storage.get<MatchState | null>('match'),
+            this.ctx.storage.get<string[]>('journal'),
+          ]);
           this.state = {
-            ...legacy,
-            version: 2,
-            journalSeq: legacy.journal?.length ?? 0,
-            finishedCleanupAt: legacy.phase === 'finished' ? Date.now() + FINISHED_TTL_MS : null,
+            ...meta,
+            pendingTimer: meta.pendingTimer ?? null,
+            botRetryCount: meta.botRetryCount ?? 0,
+            soloCleanupAt: meta.soloCleanupAt ?? null,
+            finishedHardCleanupAt: meta.finishedHardCleanupAt ?? null,
+            sessions: sessions ?? [],
+            match: match ?? null,
+            journal: journal ?? [],
           };
-          await this.ctx.storage.delete('room');
+          this.loaded = true;
         } else {
-          this.state = freshState();
+          // Migrate v1 monolithic 'room' key or start fresh
+          const legacy = await this.ctx.storage.get<RoomState>('room');
+          if (legacy && legacy.version === 1) {
+            const now = Date.now();
+            this.state = {
+              ...legacy,
+              version: 2,
+              journalSeq: legacy.journal?.length ?? 0,
+              pendingTimer: null,
+              botRetryCount: 0,
+              soloCleanupAt: null,
+              finishedCleanupAt: legacy.phase === 'finished' ? now + FINISHED_TTL_MS : null,
+              finishedHardCleanupAt: legacy.phase === 'finished' ? now + FINISHED_HARD_TTL_MS : null,
+            };
+            await this.ctx.storage.delete('room');
+          } else {
+            this.state = freshState();
+          }
+          this.loaded = true;
+          await this.persist({ meta: true, sessions: true, match: true, journal: true });
         }
-        this.loaded = true;
-        await this.persist({ meta: true, sessions: true, match: true, journal: true });
+        return this.state!;
+      } finally {
+        this.loadPromise = null;
       }
-    }
-    return this.state!;
+    })();
+    return this.loadPromise;
   }
 
   private async persist(
@@ -208,18 +241,29 @@ export class Room extends DurableObject {
         simplifiedDiscard: Boolean(s.simplifiedDiscard),
         journalSeq: s.journalSeq,
         timers: s.timers,
+        pendingTimer: s.pendingTimer,
         paused: s.paused,
         reconnectDeadlineMs: s.reconnectDeadlineMs,
         botActionAt: s.botActionAt,
+        botRetryCount: s.botRetryCount,
         lobbyCleanupAt: s.lobbyCleanupAt,
+        soloCleanupAt: s.soloCleanupAt,
         finishedCleanupAt: s.finishedCleanupAt,
+        finishedHardCleanupAt: s.finishedHardCleanupAt,
       } satisfies RoomMeta;
     }
     if (parts.sessions) batch.sessions = s.sessions;
     if (parts.match) batch.match = s.match;
     if (parts.journal) batch.journal = s.journal;
     if (Object.keys(batch).length > 0) {
-      await this.ctx.storage.put(batch);
+      try {
+        await this.ctx.storage.put(batch);
+      } catch (error) {
+        // Prevent in-memory cache from diverging from SQLite on write failure.
+        this.loaded = false;
+        this.state = null;
+        throw error;
+      }
     }
   }
 
@@ -236,7 +280,11 @@ export class Room extends DurableObject {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string') return;
-    if (message === 'ping') return; // handled by the auto-response pair
+    if (message === 'ping') {
+      // Auto-response handles this in Workers runtime; direct reply covers non-hibernation mocks.
+      if (ws.readyState === WebSocket.OPEN) ws.send('pong');
+      return;
+    }
     if (message.length > MAX_WS_MESSAGE_BYTES) {
       this.sendTo(ws, { t: 'error', code: 'message_too_large', message: 'Сообщение слишком большое' });
       return;
@@ -322,7 +370,9 @@ export class Room extends DurableObject {
 
     if (state.phase === 'match' && state.match) {
       const player = state.match.players[session.playerId];
-      const humanCount = state.sessions.filter((s) => !s.isBot).length;
+      const aliveHumanCount = state.sessions.filter(
+        (s) => !s.isBot && !state.match!.players[s.playerId]?.eliminated,
+      ).length;
       // Выбывший игрок или соло-матч против ботов не запускают 60s таймер автопоражения.
       if (player && !player.eliminated) {
         if (!state.paused) {
@@ -330,15 +380,20 @@ export class Room extends DurableObject {
           for (const pid of Object.keys(state.timers)) {
             state.timers[pid] = pauseTimer(state.timers[pid]!, now);
           }
+          if (state.pendingTimer) {
+            state.pendingTimer.timer = pauseTimer(state.pendingTimer.timer, now);
+          }
         }
-        if (humanCount > 1 && state.reconnectDeadlineMs === null) {
+        if (aliveHumanCount > 1 && state.reconnectDeadlineMs === null) {
           state.reconnectDeadlineMs = now + config.reconnectWaitSeconds * 1000;
+        } else if (aliveHumanCount <= 1) {
+          state.soloCleanupAt = now + SOLO_ABANDON_TTL_MS;
         }
         this.scheduleBots(state, now);
       }
       await this.persist({ meta: true, sessions: true });
       await this.scheduleAlarm(state, now);
-      this.broadcastSnapshots(state);
+      this.broadcastSnapshots(state, state.journalSeq);
       return;
     }
 
@@ -356,6 +411,7 @@ export class Room extends DurableObject {
   async alarm(): Promise<void> {
     const state = await this.load();
     const now = Date.now();
+    const prevJournalSeq = state.journalSeq;
     let changed = false;
     let metaDirty = false;
     let sessionsDirty = false;
@@ -363,7 +419,11 @@ export class Room extends DurableObject {
     let journalDirty = false;
 
     if (state.finishedCleanupAt !== null && now >= state.finishedCleanupAt) {
-      if (this.allSockets().length === 0) {
+      const hardExpired = state.finishedHardCleanupAt !== null && now >= state.finishedHardCleanupAt;
+      if (this.authenticatedSockets().length === 0 || hardExpired) {
+        for (const ws of this.allSockets()) {
+          try { ws.close(4000, 'room_expired'); } catch { /* ignore */ }
+        }
         await this.ctx.storage.deleteAll();
         this.state = freshState();
         await this.ctx.storage.deleteAlarm();
@@ -373,9 +433,22 @@ export class Room extends DurableObject {
       metaDirty = true;
     }
 
+    if (state.soloCleanupAt !== null && now >= state.soloCleanupAt && this.authenticatedSockets().length === 0) {
+      await this.ctx.storage.deleteAll();
+      this.state = freshState();
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+
     if (state.lobbyCleanupAt !== null && now >= state.lobbyCleanupAt) {
       const cleaned = this.cleanupLobbySessions(state, now);
       if (cleaned) {
+        if (state.phase === 'lobby' && state.sessions.length === 0 && this.authenticatedSockets().length === 0) {
+          await this.ctx.storage.deleteAll();
+          this.state = freshState();
+          await this.ctx.storage.deleteAlarm();
+          return;
+        }
         changed = true;
         sessionsDirty = true;
         metaDirty = true;
@@ -390,13 +463,16 @@ export class Room extends DurableObject {
       state.paused = false;
       metaDirty = true;
       if (gone && state.match && state.phase === 'match') {
+        const before = state.match;
         const res = applyCommand(
-          state.match,
+          before,
           { type: 'disconnect_loss', player: gone.playerId },
           domainDeps,
         );
         if (res.ok) {
-          this.applyResult(state, res.state, res.events);
+          state.botRetryCount = 0;
+          this.applyResult(state, res.state, res.events, now);
+          this.refreshTimersAfterAction(state, before, res.state, gone.playerId, now);
           this.broadcastEvents(res.events, state);
           matchDirty = true;
           journalDirty = true;
@@ -416,32 +492,69 @@ export class Room extends DurableObject {
     }
 
     if (state.phase === 'match' && state.match && !state.paused) {
-      // Turn timer(s) expired — automatic battle per active player.
-      for (const [pid, timer] of Object.entries(state.timers)) {
-        if (!timer.running || !expired(timer, now)) continue;
-        const before = state.match;
-        const res = applyCommand(before, { type: 'time_expired', player: pid }, domainDeps);
-        if (res.ok) {
-          this.applyResult(state, res.state, res.events);
-          this.refreshTimersAfterAction(state, before, res.state, pid);
-          this.broadcastEvents(res.events, state);
-          matchDirty = true;
-          journalDirty = true;
-        } else {
-          delete state.timers[pid];
+      if (state.match.pending) {
+        if (
+          state.pendingTimer &&
+          state.pendingTimer.player === state.match.pending.player &&
+          state.pendingTimer.timer.running &&
+          expired(state.pendingTimer.timer, now)
+        ) {
+          const before = state.match;
+          const pid = state.pendingTimer.player;
+          state.pendingTimer = null;
+          const res = applyCommand(before, { type: 'time_expired', player: pid }, domainDeps);
+          if (res.ok) {
+            state.botRetryCount = 0;
+            this.applyResult(state, res.state, res.events, now);
+            this.refreshTimersAfterAction(state, before, res.state, pid, now);
+            this.broadcastEvents(res.events, state);
+            matchDirty = true;
+            journalDirty = true;
+          }
+          metaDirty = true;
+          changed = true;
         }
-        metaDirty = true;
-        changed = true;
-        break; // one timer per alarm; re-schedule immediately
+      } else {
+        // Turn timer(s) expired — automatic battle per active player.
+        for (const [pid, timer] of Object.entries(state.timers)) {
+          if (!timer.running || !expired(timer, now)) continue;
+          const before = state.match;
+          const res = applyCommand(before, { type: 'time_expired', player: pid }, domainDeps);
+          if (res.ok) {
+            state.botRetryCount = 0;
+            this.applyResult(state, res.state, res.events, now);
+            this.refreshTimersAfterAction(state, before, res.state, pid, now);
+            this.broadcastEvents(res.events, state);
+            matchDirty = true;
+            journalDirty = true;
+          } else {
+            delete state.timers[pid];
+          }
+          metaDirty = true;
+          changed = true;
+          break; // one timer per alarm; re-schedule immediately
+        }
       }
 
       if (state.phase === 'match' && state.botActionAt !== null && now >= state.botActionAt) {
         state.botActionAt = null;
         metaDirty = true;
-        if (this.performBotAction(state)) {
+        if (this.performBotAction(state, now)) {
+          state.botRetryCount = 0;
           changed = true;
           matchDirty = true;
           journalDirty = true;
+        } else if (this.botsNeedAction(state)) {
+          state.botRetryCount += 1;
+          console.error(
+            JSON.stringify({
+              event: 'bot_action_failed',
+              room: this.ctx.id.name ?? null,
+              retries: state.botRetryCount,
+              status: state.match?.status ?? null,
+              pending: state.match?.pending?.player ?? null,
+            }),
+          );
         }
       }
       const prevBotAt = state.botActionAt;
@@ -456,7 +569,7 @@ export class Room extends DurableObject {
       if (state.phase === 'lobby') {
         this.broadcastLobbyInfo(state);
       } else {
-        this.broadcastSnapshots(state);
+        this.broadcastSnapshots(state, prevJournalSeq);
       }
     }
     await this.scheduleAlarm(state, Date.now());
@@ -481,14 +594,29 @@ export class Room extends DurableObject {
       return;
     }
 
+    const now = Date.now();
+    if (
+      state.phase === 'finished' &&
+      state.finishedCleanupAt !== null &&
+      now >= state.finishedCleanupAt &&
+      this.authenticatedSockets().length === 0
+    ) {
+      await this.ctx.storage.deleteAll();
+      this.state = freshState();
+      state = this.state;
+    }
+
     let session = token
       ? state.sessions.find((s) => s.token === token && !s.isBot)
       : undefined;
     const isReconnect = Boolean(session);
 
-    if (!session && create && state.sessions.length > 0) {
-      this.sendTo(ws, { t: 'error', code: 'room_exists', message: 'Код комнаты уже занят' });
-      return;
+    if (!session) {
+      this.cleanupLobbySessions(state, now);
+      if (create && state.sessions.length > 0) {
+        this.sendTo(ws, { t: 'error', code: 'room_exists', message: 'Код комнаты уже занят' });
+        return;
+      }
     }
 
     if (session) {
@@ -500,6 +628,7 @@ export class Room extends DurableObject {
       }
       session.connected = true;
       session.disconnectedAt = null;
+      state.soloCleanupAt = null;
       if (session.nickname !== nickname) session.nickname = nickname;
     } else {
       if (state.phase !== 'lobby') {
@@ -509,7 +638,6 @@ export class Room extends DurableObject {
         });
         return;
       }
-      this.cleanupLobbySessions(state, Date.now());
       let seat = this.freeSeat(state);
       if (seat === null) {
         this.evictOldestDisconnected(state);
@@ -536,7 +664,12 @@ export class Room extends DurableObject {
     }
 
     ws.serializeAttachment({ playerId: session.playerId, token: session.token } satisfies WsAttachment);
+    if (state.match && isReconnect) {
+      await this.maybeResume(state);
+    }
+    this.updateLobbyCleanup(state, now);
     await this.persist({ meta: true, sessions: true });
+    await this.scheduleAlarm(state, now);
 
     this.sendTo(ws, {
       t: 'joined',
@@ -549,18 +682,15 @@ export class Room extends DurableObject {
     });
 
     if (state.match) {
-      if (isReconnect) await this.maybeResume(state);
       this.sendSnapshotTo(ws, state, session.playerId);
       for (const other of state.sessions) {
         if (other.isBot || !other.connected || other.playerId === session.playerId) continue;
         for (const sock of this.socketsFor(other.playerId)) {
-          this.sendSnapshotTo(sock, state, other.playerId);
+          this.sendSnapshotTo(sock, state, other.playerId, state.journalSeq);
         }
       }
     }
     this.broadcastLobbyInfo(state);
-    await this.persist({ meta: true, sessions: true });
-    await this.scheduleAlarm(state, Date.now());
   }
 
   private async handleLobbyCommand(
@@ -579,7 +709,7 @@ export class Room extends DurableObject {
       return;
     }
     if (command.type === 'rematch') {
-      if (state.phase !== 'finished' && state.phase !== 'lobby') {
+      if (state.phase !== 'finished') {
         this.sendTo(ws, { t: 'error', message: 'Реванш доступен только после завершения матча' });
         return;
       }
@@ -588,10 +718,14 @@ export class Room extends DurableObject {
       state.journal = [];
       state.journalSeq = 0;
       state.timers = {};
+      state.pendingTimer = null;
       state.paused = false;
       state.reconnectDeadlineMs = null;
       state.botActionAt = null;
+      state.botRetryCount = 0;
+      state.soloCleanupAt = null;
       state.finishedCleanupAt = null;
+      state.finishedHardCleanupAt = null;
       for (const s of state.sessions) {
         if (!s.isBot) s.ready = false;
       }
@@ -695,7 +829,7 @@ export class Room extends DurableObject {
     }
 
     this.updateLobbyCleanup(state, Date.now());
-    await this.persist();
+    await this.persist({ meta: true, sessions: true });
     await this.scheduleAlarm(state, Date.now());
     this.broadcastLobbyInfo(state);
   }
@@ -732,10 +866,15 @@ export class Room extends DurableObject {
     state.match = match;
     state.phase = 'match';
     state.timers = {};
+    state.pendingTimer = null;
     state.paused = false;
     state.reconnectDeadlineMs = null;
     state.botActionAt = null;
+    state.botRetryCount = 0;
     state.lobbyCleanupAt = null;
+    state.soloCleanupAt = null;
+    state.finishedCleanupAt = null;
+    state.finishedHardCleanupAt = null;
     this.appendJournal(state, this.stamp(journalLines(domainDeps, match, events)));
   }
 
@@ -798,6 +937,12 @@ export class Room extends DurableObject {
     state.sessions = state.sessions.filter(
       (s) => s.isBot || s.connected || s.disconnectedAt === null || now - s.disconnectedAt < limit,
     );
+    // If no humans remain in the lobby, clear leftover bots so the room code is released.
+    if (!state.sessions.some((s) => !s.isBot) && state.sessions.length > 0) {
+      state.sessions = [];
+      state.nextPlayerNum = 1;
+      state.nextBotNum = 1;
+    }
     this.ensureHost(state);
     this.updateLobbyCleanup(state, now);
     return state.sessions.length !== before;
@@ -860,6 +1005,10 @@ export class Room extends DurableObject {
       this.sendTo(ws, { t: 'error', message: 'Вы не участник партии' });
       return;
     }
+    if (command.type === 'time_expired' || (command as { type: string }).type === 'disconnect_loss') {
+      this.sendTo(ws, { t: 'error', code: 'forbidden_command', message: 'Команда доступна только серверу' });
+      return;
+    }
     if (command.player !== attachment.playerId) {
       this.sendTo(ws, { t: 'error', message: 'Нельзя посылать команды за другого игрока' });
       return;
@@ -876,16 +1025,17 @@ export class Room extends DurableObject {
       return;
     }
 
-    const prevJournalLen = state.journal.length;
-    this.applyResult(state, result.state, result.events);
-    this.refreshTimersAfterAction(state, before, result.state, command.player);
-    this.scheduleBots(state, Date.now());
-    await this.persist({ meta: true, match: true, journal: state.journal.length !== prevJournalLen || result.events.length > 0 });
-
     const now = Date.now();
+    const prevJournalSeq = state.journalSeq;
+    state.botRetryCount = 0;
+    this.applyResult(state, result.state, result.events, now);
+    this.refreshTimersAfterAction(state, before, result.state, command.player, now);
+    this.scheduleBots(state, now);
+    await this.persist({ meta: true, match: true, journal: state.journalSeq !== prevJournalSeq || result.events.length > 0 });
+
     await this.scheduleAlarm(state, now);
     this.broadcastEvents(result.events, state);
-    this.broadcastSnapshots(state, prevJournalLen);
+    this.broadcastSnapshots(state, prevJournalSeq);
   }
 
   private async handleHurry(
@@ -895,15 +1045,25 @@ export class Room extends DurableObject {
     target: string,
   ): Promise<void> {
     if (state.phase !== 'match' || !state.match || state.paused) return;
+    if (state.match.status !== 'running') return;
     const attachment = this.attachmentOf(ws);
     if (!attachment || player !== attachment.playerId) return;
-    if (!state.match.activePlayers.includes(target)) return;
-    if (target === attachment.playerId) return; // «Поторопить» — только чужой ход
+    if (target === attachment.playerId) return; // «Поторопить» — только чужой ход/выбор
+    const targetPlayer = state.match.players[target];
+    if (!targetPlayer || targetPlayer.eliminated) return;
 
     const now = Date.now();
-    const current = state.timers[target] ?? stoppedTimer();
-    state.timers[target] = hurryTimer(current, now, config).state;
-    await this.persist();
+    if (state.match.pending) {
+      if (state.match.pending.player !== target) return;
+      const current =
+        state.pendingTimer?.player === target ? state.pendingTimer.timer : stoppedTimer();
+      state.pendingTimer = { player: target, timer: hurryTimer(current, now, config).state };
+    } else {
+      if (!state.match.activePlayers.includes(target) || targetPlayer.battleReady) return;
+      const current = state.timers[target] ?? stoppedTimer();
+      state.timers[target] = hurryTimer(current, now, config).state;
+    }
+    await this.persist({ meta: true });
     await this.scheduleAlarm(state, now);
     this.broadcastTimer(state);
   }
@@ -913,13 +1073,34 @@ export class Room extends DurableObject {
     before: MatchState,
     after: MatchState,
     playerId: string,
+    now: number,
   ): void {
     const activeChanged =
       before.activePlayers.length !== after.activePlayers.length ||
       before.activePlayers.some((pid, i) => pid !== after.activePlayers[i]);
     if (before.turn !== after.turn || activeChanged || after.status === 'finished') {
       state.timers = {};
+      state.pendingTimer = null;
       return;
+    }
+    if (before.pending && !after.pending) {
+      state.pendingTimer = null;
+      for (const pid of Object.keys(state.timers)) {
+        if (after.players[pid]?.battleReady) {
+          delete state.timers[pid];
+        } else {
+          state.timers[pid] = resumeTimer(state.timers[pid]!, now);
+        }
+      }
+    } else if (!before.pending && after.pending) {
+      for (const pid of Object.keys(state.timers)) {
+        state.timers[pid] = pauseTimer(state.timers[pid]!, now);
+      }
+      if (state.pendingTimer && state.pendingTimer.player !== after.pending.player) {
+        state.pendingTimer = null;
+      }
+    } else if (before.pending && after.pending && before.pending.player !== after.pending.player) {
+      state.pendingTimer = null;
     }
     if (after.players[playerId]?.battleReady) {
       delete state.timers[playerId];
@@ -937,17 +1118,21 @@ export class Room extends DurableObject {
     }
   }
 
-  private applyResult(state: RoomState, match: MatchState, events: GameEvent[]): void {
+  private applyResult(state: RoomState, match: MatchState, events: GameEvent[], now = Date.now()): void {
     state.match = match;
     this.appendJournal(state, this.stamp(journalLines(domainDeps, match, events)));
     if (match.status === 'finished') {
       state.phase = 'finished';
       state.timers = {};
+      state.pendingTimer = null;
       state.paused = false;
       state.reconnectDeadlineMs = null;
       state.botActionAt = null;
+      state.botRetryCount = 0;
       state.lobbyCleanupAt = null;
-      state.finishedCleanupAt = Date.now() + FINISHED_TTL_MS;
+      state.soloCleanupAt = null;
+      state.finishedCleanupAt = now + FINISHED_TTL_MS;
+      state.finishedHardCleanupAt = now + FINISHED_HARD_TTL_MS;
     }
   }
 
@@ -969,6 +1154,13 @@ export class Room extends DurableObject {
     if (state.match.pending) {
       return Boolean(this.sessionOf(state, state.match.pending.player)?.isBot);
     }
+    const needsWord = state.sessions.some((s) => {
+      if (!s.isBot) return false;
+      const p = state.match!.players[s.playerId];
+      if (!p || p.eliminated) return false;
+      return Boolean(catalog.getHero(p.heroId)?.wordSetup) && !state.match!.chosenWord[s.playerId];
+    });
+    if (needsWord) return true;
     return state.match.activePlayers.some((pid) => {
       const session = this.sessionOf(state, pid);
       return Boolean(session?.isBot) && !state.match!.players[pid]!.battleReady;
@@ -976,22 +1168,27 @@ export class Room extends DurableObject {
   }
 
   private scheduleBots(state: RoomState, now: number): void {
-    if (!this.botsNeedAction(state)) {
+    if (!this.botsNeedAction(state) || state.botRetryCount >= BOT_MAX_RETRIES) {
       state.botActionAt = null;
       return;
     }
     if (state.botActionAt === null || state.botActionAt <= now) {
-      state.botActionAt = now + BOT_ACTION_DELAY_MS;
+      const delay =
+        state.botRetryCount > 0
+          ? BOT_ACTION_DELAY_MS * Math.pow(2, Math.min(state.botRetryCount, 5))
+          : BOT_ACTION_DELAY_MS;
+      state.botActionAt = now + delay;
     }
   }
 
-  private performBotAction(state: RoomState): boolean {
+  private performBotAction(state: RoomState, now = Date.now()): boolean {
     const match = state.match;
     if (!match || state.phase !== 'match') return false;
     const before = match;
 
     let botId: string | null = null;
-    let command: DomainCommand | null = null;
+    let candidates: DomainCommand[] = [];
+    let fallback: DomainCommand | null = null;
 
     if (match.status === 'mulligan') {
       const bot = state.sessions.find(
@@ -1003,9 +1200,8 @@ export class Room extends DurableObject {
         journal: state.journal,
         connected: this.connectedMap(state),
       });
-      command =
-        (decideBotCommand(view, { catalog, config }) as DomainCommand | null) ??
-        { type: 'keep_hand', player: botId };
+      candidates = decideBotCandidates(view, { catalog, config }) as DomainCommand[];
+      fallback = { type: 'keep_hand', player: botId };
     } else if (match.status === 'running') {
       const pendingOwner = match.pending?.player;
       if (pendingOwner) {
@@ -1015,41 +1211,53 @@ export class Room extends DurableObject {
           journal: state.journal,
           connected: this.connectedMap(state),
         });
-        command =
-          (decideBotCommand(view, { catalog, config }) as DomainCommand | null) ??
-          { type: 'time_expired', player: botId };
+        candidates = decideBotCandidates(view, { catalog, config }) as DomainCommand[];
+        fallback = { type: 'time_expired', player: botId };
       } else {
-        for (const pid of match.activePlayers) {
-          const session = this.sessionOf(state, pid);
-          if (!session?.isBot || match.players[pid]!.battleReady) continue;
-          botId = pid;
-          const view = viewFor(domainDeps, match, pid, {
+        const wordBot = state.sessions.find((s) => {
+          if (!s.isBot) return false;
+          const p = match.players[s.playerId];
+          return Boolean(p && !p.eliminated && catalog.getHero(p.heroId)?.wordSetup && !match.chosenWord[s.playerId]);
+        });
+        if (wordBot) {
+          botId = wordBot.playerId;
+          const view = viewFor(domainDeps, match, botId, {
             journal: state.journal,
             connected: this.connectedMap(state),
           });
-          command =
-            (decideBotCommand(view, { catalog, config }) as DomainCommand | null) ??
-            { type: 'go_battle', player: pid };
-          break;
+          candidates = decideBotCandidates(view, { catalog, config }) as DomainCommand[];
+        } else {
+          for (const pid of match.activePlayers) {
+            const session = this.sessionOf(state, pid);
+            if (!session?.isBot || match.players[pid]!.battleReady) continue;
+            botId = pid;
+            const view = viewFor(domainDeps, match, pid, {
+              journal: state.journal,
+              connected: this.connectedMap(state),
+            });
+            candidates = decideBotCandidates(view, { catalog, config }) as DomainCommand[];
+            fallback = { type: 'go_battle', player: pid };
+            break;
+          }
         }
       }
     }
-    if (!botId || !command) return false;
+    if (!botId) return false;
 
-    let result = applyCommand(before, command, domainDeps);
-    if (!result.ok) {
-      const fallback: DomainCommand = match.pending
-        ? { type: 'time_expired', player: botId }
-        : { type: 'go_battle', player: botId };
-      if (command.type !== fallback.type) {
-        result = applyCommand(before, fallback, domainDeps);
+    const toTry = fallback ? [...candidates, fallback] : candidates;
+    let applied: ReturnType<typeof applyCommand> | null = null;
+    for (const candidate of toTry) {
+      const res = applyCommand(before, candidate, domainDeps);
+      if (res.ok) {
+        applied = res;
+        break;
       }
     }
-    if (!result.ok) return false;
+    if (!applied || !applied.ok) return false;
 
-    this.applyResult(state, result.state, result.events);
-    this.refreshTimersAfterAction(state, before, result.state, botId);
-    this.broadcastEvents(result.events, state);
+    this.applyResult(state, applied.state, applied.events, now);
+    this.refreshTimersAfterAction(state, before, applied.state, botId, now);
+    this.broadcastEvents(applied.events, state);
     return true;
   }
 
@@ -1121,6 +1329,10 @@ export class Room extends DurableObject {
     return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
   }
 
+  private authenticatedSockets(): WebSocket[] {
+    return this.allSockets().filter((ws) => Boolean(this.attachmentOf(ws)?.playerId));
+  }
+
   private sendTo(ws: WebSocket, message: unknown): void {
     if (ws.readyState !== WebSocket.OPEN) return;
     try {
@@ -1144,23 +1356,43 @@ export class Room extends DurableObject {
 
   private timerInfo(state: RoomState, now: number): TimerInfo {
     const timers = Object.entries(state.timers).map(([player, timer]) => {
-      const remaining = state.paused ? timer.remainingMs : advance(timer, now).remainingMs;
+      const frozen = state.paused || Boolean(state.match?.pending);
+      const remaining = frozen ? timer.remainingMs : advance(timer, now).remainingMs;
       return {
         player,
         running: timer.running,
         remainingMs: Math.max(0, remaining),
       };
     });
+    if (state.match?.pending && state.pendingTimer && state.pendingTimer.player === state.match.pending.player) {
+      const pt = state.pendingTimer.timer;
+      const remaining = state.paused ? pt.remainingMs : advance(pt, now).remainingMs;
+      const idx = timers.findIndex((t) => t.player === state.pendingTimer!.player);
+      const slot = {
+        player: state.pendingTimer.player,
+        running: pt.running,
+        remainingMs: Math.max(0, remaining),
+      };
+      if (idx >= 0) timers[idx] = slot;
+      else timers.push(slot);
+    }
     return { paused: state.paused, serverNowMs: now, timers };
   }
 
-  private sendSnapshotTo(ws: WebSocket, state: RoomState, playerId: string, prevJournalLen?: number): void {
+  private sendSnapshotTo(ws: WebSocket, state: RoomState, playerId: string, prevJournalSeq?: number): void {
     if (!state.match) return;
     const landIds: Record<string, (string | null)[]> = {};
     for (const s of state.sessions) {
       if (s.deck?.landIds) landIds[s.playerId] = s.deck.landIds;
     }
-    const isDelta = prevJournalLen !== undefined && prevJournalLen <= state.journal.length;
+    const deltaCount = prevJournalSeq !== undefined ? state.journalSeq - prevJournalSeq : -1;
+    const isDelta =
+      prevJournalSeq !== undefined &&
+      deltaCount >= 0 &&
+      deltaCount <= state.journal.length;
+    const journalDelta = isDelta
+      ? (deltaCount === 0 ? [] : state.journal.slice(-deltaCount))
+      : undefined;
     const view = viewFor(domainDeps, state.match, playerId, {
       journal: isDelta ? [] : state.journal,
       connected: this.connectedMap(state),
@@ -1171,16 +1403,16 @@ export class Room extends DurableObject {
       view,
       timer: this.timerInfo(state, Date.now()),
       journalSeq: state.journalSeq,
-      ...(isDelta ? { journalDelta: state.journal.slice(prevJournalLen) } : {}),
+      ...(journalDelta !== undefined ? { journalDelta } : {}),
     });
   }
 
-  private broadcastSnapshots(state: RoomState, prevJournalLen?: number): void {
+  private broadcastSnapshots(state: RoomState, prevJournalSeq?: number): void {
     if (!state.match) return;
     for (const session of state.sessions) {
       if (session.isBot || !session.connected) continue;
       for (const ws of this.socketsFor(session.playerId)) {
-        this.sendSnapshotTo(ws, state, session.playerId, prevJournalLen);
+        this.sendSnapshotTo(ws, state, session.playerId, prevJournalSeq);
       }
     }
   }
@@ -1197,13 +1429,21 @@ export class Room extends DurableObject {
 
   private async maybeResume(state: RoomState): Promise<void> {
     if (!state.match || state.phase !== 'match' || !state.paused) return;
-    const anyoneDisconnected = state.sessions.some((s) => !s.isBot && !s.connected);
+    const anyoneDisconnected = state.sessions.some(
+      (s) => !s.isBot && !s.connected && !state.match!.players[s.playerId]?.eliminated,
+    );
     if (anyoneDisconnected) return;
     const now = Date.now();
     state.paused = false;
     state.reconnectDeadlineMs = null;
-    for (const pid of Object.keys(state.timers)) {
-      state.timers[pid] = resumeTimer(state.timers[pid]!, now);
+    state.soloCleanupAt = null;
+    if (!state.match.pending) {
+      for (const pid of Object.keys(state.timers)) {
+        state.timers[pid] = resumeTimer(state.timers[pid]!, now);
+      }
+    }
+    if (state.pendingTimer) {
+      state.pendingTimer.timer = resumeTimer(state.pendingTimer.timer, now);
     }
     this.scheduleBots(state, now);
   }
@@ -1212,15 +1452,23 @@ export class Room extends DurableObject {
   private async scheduleAlarm(state: RoomState, now: number): Promise<void> {
     const deadlines: number[] = [];
     if (state.finishedCleanupAt !== null) deadlines.push(state.finishedCleanupAt);
+    if (state.soloCleanupAt !== null) deadlines.push(state.soloCleanupAt);
     if (state.lobbyCleanupAt !== null) deadlines.push(state.lobbyCleanupAt);
     if (state.reconnectDeadlineMs !== null) deadlines.push(state.reconnectDeadlineMs);
     if (state.botActionAt !== null && state.phase === 'match' && !state.paused) {
       deadlines.push(state.botActionAt);
     }
     if (state.phase === 'match' && !state.paused) {
-      for (const timer of Object.values(state.timers)) {
-        const deadline = deadlineMs(timer, now);
-        if (deadline !== null) deadlines.push(deadline + 50);
+      if (state.match?.pending) {
+        if (state.pendingTimer && state.pendingTimer.player === state.match.pending.player) {
+          const deadline = deadlineMs(state.pendingTimer.timer, now);
+          if (deadline !== null) deadlines.push(deadline + 50);
+        }
+      } else {
+        for (const timer of Object.values(state.timers)) {
+          const deadline = deadlineMs(timer, now);
+          if (deadline !== null) deadlines.push(deadline + 50);
+        }
       }
     }
     if (deadlines.length === 0) {

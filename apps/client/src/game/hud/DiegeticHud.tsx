@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PlayerView } from '@card-wars/protocol';
 import { heroImageOf, heroNameOf } from './names';
 import { downloadJournal } from './HudSidebar';
@@ -17,25 +17,81 @@ import {
 } from '../../components/Icons';
 
 /**
- * Orientation Shield for mobile phones held in portrait mode.
- * Reminds player to rotate to Landscape.
+ * Strictly mandatory Orientation Shield for any device held in portrait mode during a 3D match.
+ * Blocks interaction and keyboard focus behind it until rotated to Landscape.
  */
 export function OrientationGate() {
-  const [dismissed, setDismissed] = useState(false);
-  if (dismissed) return null;
+  const gateRef = useRef<HTMLDivElement>(null);
+  const [isPortrait, setIsPortrait] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(orientation: portrait)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(orientation: portrait)');
+    const update = () => setIsPortrait(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!isPortrait) return;
+    const arena = document.querySelector<HTMLElement>('.game-3d-main');
+    const sidebar = document.querySelector<HTMLElement>('.game-sidebar.hud-sidebar');
+    const siblings: HTMLElement[] = [];
+    if (arena) {
+      for (const child of Array.from(arena.children)) {
+        if (child instanceof HTMLElement && !child.classList.contains('hud')) {
+          siblings.push(child);
+        }
+      }
+      const hudEl = arena.querySelector<HTMLElement>('.hud');
+      if (hudEl) {
+        for (const child of Array.from(hudEl.children)) {
+          if (child instanceof HTMLElement && !child.classList.contains('diegetic-orientation-gate')) {
+            siblings.push(child);
+          }
+        }
+      }
+    }
+    if (sidebar) siblings.push(sidebar);
+
+    for (const el of siblings) el.inert = true;
+    requestAnimationFrame(() => gateRef.current?.focus());
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        gateRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      for (const el of siblings) el.inert = false;
+    };
+  }, [isPortrait]);
+
   return (
-    <div className="diegetic-orientation-gate">
+    <div
+      ref={gateRef}
+      className="diegetic-orientation-gate"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cw-orientation-gate-title"
+      aria-hidden={!isPortrait}
+      tabIndex={isPortrait ? -1 : undefined}
+    >
       <div className="gate-content">
-        <div className="gate-icon"><IconRefresh size={36} /></div>
-        <h2>Поверните устройство!</h2>
-        <p>Card Wars удобнее играть в альбомном режиме, но можно продолжить и вертикально.</p>
-        <button
-          type="button"
-          className="cw-btn-3d btn-green btn-sm"
-          onClick={() => setDismissed(true)}
-        >
-          Продолжить вертикально
-        </button>
+        <div className="gate-icon" aria-hidden="true"><IconRefresh size={36} /></div>
+        <h2 id="cw-orientation-gate-title">Поверните устройство горизонтально</h2>
+        <p>
+          Игровой стол Card Wars рассчитан только на альбомную ориентацию. Переверните экран,
+          чтобы продолжить матч.
+        </p>
       </div>
     </div>
   );

@@ -20,10 +20,17 @@
       "kind": "passive",
       "conditions": [
         {
-          "kind": "while_adjacent_lanes_empty"
+          "kind": "while_lane_empty_opponent"
         }
       ],
-      "mechanic": "mint_ice_cream_spell_and_ability_immunity",
+      "effect": {
+        "op": "suppress",
+        "target": {
+          "kind": "this_creature"
+        },
+        "spells": true,
+        "creatureAbilities": true
+      },
       "text": "Если соперник не контролирует существо в этой зоне, мятный шпион не может получать урон от заклинаний или способностей существ соперника."
     }
   ]

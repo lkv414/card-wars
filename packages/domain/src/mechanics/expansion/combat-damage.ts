@@ -2,7 +2,7 @@ import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer, killInstance } from '../../damage';
 import { drawCards, discardTopDeck } from '../../draw';
 import { computeEff } from '../../stats';
-import { emit } from '../../util';
+import { emit, instance, player } from '../../util';
 import { opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
@@ -10,6 +10,7 @@ import type { EffectSource, MechanicHandler } from '../registry';
 import type { TargetChoice, TriggerPayload } from '../types';
 import {
   addBonus,
+  healCreature,
   healPlayer,
   sourceZone,
 } from '../primitives';
@@ -190,8 +191,10 @@ export const countDraculaLifesteal: MechanicHandler = (
   _choices: TargetChoice[] | undefined,
   payload: TriggerPayload | undefined,
 ): void => {
-  const dmg = (payload?.amount as number | undefined) ?? 2;
-  healPlayer(draft, ctx, source.player, dmg);
+  const dmg = (payload?.amount as number | undefined) ?? 0;
+  if (dmg <= 0) return;
+  if (source.instanceId) healCreature(draft, ctx, source.instanceId, dmg);
+  else healPlayer(draft, ctx, source.player, dmg);
 };
 
 /** Кремократия (creamocracy-d657fa0): Выбери тип земель. Нанеси 2 урона каждому существу не на выбранном типе земли. */
@@ -475,22 +478,20 @@ export const hillySheeglazHeal: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
-      }
+  let sheeglazCount = 0;
+  for (const pid of draft.order) {
+    const p = player(draft, pid);
+    if (p.eliminated) continue;
+    for (const z of p.zones) {
+      if (!z.creature) continue;
+      const name = ctx.catalog.getCard(instance(draft, z.creature).cardId)?.name ?? '';
+      if (/шееглаз/i.test(name)) sheeglazCount++;
     }
+  }
+  if (sheeglazCount <= 0) return;
+  for (const z of player(draft, source.player).zones) {
+    if (z.creature) healCreature(draft, ctx, z.creature, sheeglazCount);
   }
 };
 
@@ -626,18 +627,21 @@ export const mysticalSpellcasterHeal: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
+  if ((draft.turnCounters[`card_played_non_blue:${source.player}`] ?? 0) < 2) return;
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
-      }
+    healCreature(draft, ctx, pick.instanceId, 2);
+    return;
+  }
+  const sZone = sourceZone(draft, source);
+  if (sZone === null) return;
+  const p = player(draft, source.player);
+  for (const adj of [sZone - 1, sZone + 1]) {
+    if (adj < 0 || adj >= p.zones.length) continue;
+    const cId = p.zones[adj]?.creature;
+    if (cId && instance(draft, cId).damage > 0) {
+      healCreature(draft, ctx, cId, 2);
+      return;
     }
   }
 };
@@ -901,16 +905,19 @@ export const vampirePrincessFullHeal: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
-      }
+    const dmg = instance(draft, pick.instanceId).damage;
+    if (dmg > 0) healCreature(draft, ctx, pick.instanceId, dmg);
+    return;
+  }
+  const sZone = sourceZone(draft, source);
+  if (sZone === null) return;
+  const p = player(draft, source.player);
+  for (const adj of [sZone - 1, sZone + 1]) {
+    if (adj < 0 || adj >= p.zones.length) continue;
+    const cId = p.zones[adj]?.creature;
+    if (cId) {
+      const dmg = instance(draft, cId).damage;
+      if (dmg > 0) healCreature(draft, ctx, cId, dmg);
     }
   }
 };

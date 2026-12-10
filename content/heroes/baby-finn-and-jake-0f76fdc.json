@@ -10,5 +10,15 @@
   "id": "baby-finn-and-jake-0f76fdc",
   "kind": "hero",
   "image": "/content/heroes/baby-finn-and-jake-0f76fdc.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "start_of_battle_phase",
+    "mechanic": "baby_finn_and_jake_buff",
+    "targets": [
+      {
+        "kind": "own_creature"
+      }
+    ],
+    "text": "В твоей колоде не может быть существ с атакой больше 3. В начале фазы атаки, выбери существо под твоим контролем. Оно получает +3 к атаке в этом ходу."
+  }
 }

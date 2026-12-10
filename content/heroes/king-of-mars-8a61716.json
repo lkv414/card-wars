@@ -10,5 +10,10 @@
   "id": "king-of-mars-8a61716",
   "kind": "hero",
   "image": "/content/heroes/king-of-mars-8a61716.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "king_of_mars_coin_save",
+    "text": "Когда твоё количество жизней достигло 0, подкинь монету. Если тебе выпал орёл, убери все жетоны (кроме урона) из игры и установи свои жизни на 1. Если тебе выпала решка, установи свои жизни на 7.\n(Лимит: Один раз за игру.)",
+    "oncePerGame": true
+  }
 }

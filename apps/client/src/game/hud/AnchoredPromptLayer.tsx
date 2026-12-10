@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { catalog } from '@card-wars/content';
-import type { PlayerView, TargetChoice } from '@card-wars/protocol';
+import type { PlayerView, TargetChoice, TokenRemovalView } from '@card-wars/protocol';
 import {
+  cancelLaneCloseUp,
+  confirmTokenRemovalDraft,
+  draftedTokenRemovalCount,
+  isPossumDiscardPending,
   registerSourceAnchorElement,
+  resetTokenRemovalDraft,
   sendCommand,
+  setLaneCloseUp,
   setUi,
+  stepTokenRemovalDraft,
   toggleTomatoMode,
+  totalDraftedRemovals,
   useGame,
+  type TokenKind,
+  type TokenRemovalTargetRef,
 } from '../../store';
-import { validTargets, type TargetAsk, type TargetingState } from '../targeting';
+import { resolveTokenRemovalSpec, validTargets, type TargetAsk, type TargetingState } from '../targeting';
 import { soundEngine } from '../../sound/SoundEngine';
 import { IconClose, IconSnowflake, IconTarget } from '../../components/Icons';
 
@@ -46,6 +56,9 @@ const ASK_DEFAULT_LABELS: Record<string, string> = {
   lane_building: 'Выберите строение на линии',
   landscape: 'Выберите землю на столе',
   own_landscape: 'Выберите свою землю на столе',
+  lane_landscape: 'Выберите землю на линии',
+  creature_or_player: 'Выберите существо или 3D-стенд игрока',
+  token_removal: 'Нажмите на жетон (убрано 0 из 1)',
   adjacent_creature: 'Выберите соседнее своё существо',
   adjacent_any_creature: 'Выберите существо на соседней линии',
   visible_card: 'Выберите видимую карту на столе',
@@ -53,6 +66,15 @@ const ASK_DEFAULT_LABELS: Record<string, string> = {
   heal_or_damage: 'Выберите действие',
   amount: 'Выберите число',
   damage_distribution: 'Нажмите на 3D-существо на столе',
+};
+
+const TOKEN_LABELS: Record<TokenKind, string> = {
+  damage: 'Урон',
+  burn: 'Ожог',
+  ice: 'Мороз',
+  shield: 'Щит',
+  attack_token: 'Жетон АТК',
+  defense_token: 'Жетон ЗАЩ',
 };
 
 export const SHOWCASE_ASK_KINDS = new Set([
@@ -105,6 +127,16 @@ export function findBoardCardStats(
           effDefense: z.building.effDefense,
         };
       }
+      for (const b of z.buildings ?? []) {
+        if (b.instanceId === instanceId) {
+          return {
+            instanceId,
+            cardId: b.cardId,
+            damage: b.damage,
+            effDefense: b.effDefense,
+          };
+        }
+      }
     }
     if (p.companion?.instanceId === instanceId) {
       return {
@@ -143,6 +175,7 @@ export interface AnchoredPromptLayerProps {
   showcaseActive: boolean;
   onSubmitChoice: (candidate: TargetChoice) => void;
   onOpenVisibleDiscard: () => void;
+  onOpenPossumHand?: () => void;
 }
 
 export function AnchoredPromptLayer({
@@ -152,11 +185,14 @@ export function AnchoredPromptLayer({
   showcaseActive,
   onSubmitChoice,
   onOpenVisibleDiscard,
+  onOpenPossumHand,
 }: AnchoredPromptLayerProps) {
   const unfreezeMode = useGame((s) => s.ui.unfreezeMode);
   const tomatoMode = useGame((s) => s.ui.tomatoMode);
   const damageDraft = useGame((s) => s.ui.damageDraft);
   const damageInputStep = useGame((s) => s.ui.damageInputStep);
+  const laneCloseUp = useGame((s) => s.ui.laneCloseUp);
+  const tokenRemovalDraft = useGame((s) => s.ui.tokenRemovalDraft);
   const handCollapsed = useGame((s) => s.ui.handCollapsed);
 
   const me = view.players[view.me]!;
@@ -165,8 +201,12 @@ export function AnchoredPromptLayer({
 
   const isMyPending = view.pending?.player === view.me;
   const isMyActiveTargeting = !view.pending && targeting?.mode === 'active';
+  const possumDiscard = isPossumDiscardPending(view);
+  const isTokenRemovalAsk = activeAsk?.kind === 'token_removal';
+  const showLaneCloseUpBar = !showcaseActive && isTokenRemovalAsk && (isMyPending || isMyActiveTargeting);
   const showAnchoredCard =
     !showcaseActive &&
+    !showLaneCloseUpBar &&
     (isMyPending || isMyActiveTargeting || (!view.pending && !targeting && unfreezeMode !== null));
 
   const setAnchorRef = useCallback((el: HTMLDivElement | null) => {
@@ -237,13 +277,41 @@ export function AnchoredPromptLayer({
     return view.revealed[view.me] ?? [];
   }, [isMyPending, activeAsk?.kind, view.revealed, view.me]);
 
+  const tokenRemovalSpec: TokenRemovalView | null = useMemo(() => {
+    if (activeAsk?.kind !== 'token_removal') return null;
+    return resolveTokenRemovalSpec(view, activeAsk, sourceInstanceId, collected);
+  }, [activeAsk, view, sourceInstanceId, collected]);
+
+  const tokenRemovalTotalAvail = useMemo(() => {
+    if (!tokenRemovalSpec) return 0;
+    return tokenRemovalSpec.targets.reduce(
+      (sum, t) => sum + Object.values(t.available).reduce((s, n) => s + (n ?? 0), 0),
+      0,
+    );
+  }, [tokenRemovalSpec]);
+
+  const tokenRemovalSingleLane = useMemo(() => {
+    if (!tokenRemovalSpec) return false;
+    if (tokenRemovalSpec.targets.some((t) => t.kind === 'player')) return false;
+    const keys = new Set(
+      tokenRemovalSpec.targets
+        .filter((t) => t.zone !== undefined)
+        .map((t) => `${t.playerId}:${t.zone}`),
+    );
+    return keys.size === 1;
+  }, [tokenRemovalSpec]);
+
   const activeNoValidTargets = useMemo(() => {
     if (!isMyActiveTargeting || !activeAsk) return false;
     if (['amount', 'choose_option', 'heal_or_damage', 'damage_distribution'].includes(activeAsk.kind)) {
       return false;
     }
+    if (activeAsk.kind === 'token_removal') {
+      const minNeed = tokenRemovalSpec?.min ?? 0;
+      return tokenRemovalTotalAvail < minNeed;
+    }
     return validTargets(view, activeAsk, sourceInstanceId, collected).length === 0;
-  }, [isMyActiveTargeting, activeAsk, view, sourceInstanceId, collected]);
+  }, [isMyActiveTargeting, activeAsk, view, sourceInstanceId, collected, tokenRemovalSpec, tokenRemovalTotalAvail]);
 
   // Damage distribution computation
   const distState = useMemo(() => {
@@ -492,6 +560,27 @@ export function AnchoredPromptLayer({
       );
     }
 
+    if (possumDiscard) {
+      return (
+        <div className="cw-prompt-body">
+          <p className="cw-prompt-instruction">
+            Перетащите любую карту из руки на подсвеченную стопку сброса (или выберите карту вручную), чтобы вернуть карту в руку.
+          </p>
+          {onOpenPossumHand && (
+            <div className="cw-prompt-actions">
+              <button
+                type="button"
+                className="cw-btn-3d btn-paper btn-sm"
+                onClick={onOpenPossumHand}
+              >
+                Выбрать карту с руки
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     const instruction =
       activeNoValidTargets
         ? 'Нет подходящих целей на столе — нажмите «Отмена»'
@@ -586,7 +675,7 @@ export function AnchoredPromptLayer({
 
   const wordSetupPill = showWordSetup && wordSetup ? (
     <div
-      className={`cw-word-setup-pill cw-felt-box ${showAnchoredCard ? 'is-top-docked' : 'is-bottom-docked'} ${handCollapsed || view.myHand.length === 0 ? 'is-hand-collapsed' : ''}`}
+      className={`cw-word-setup-pill cw-felt-box ${showAnchoredCard || showLaneCloseUpBar ? 'is-top-docked' : 'is-bottom-docked'} ${handCollapsed || view.myHand.length === 0 ? 'is-hand-collapsed' : ''}`}
       role="region"
       aria-label="Слово героя"
     >
@@ -626,7 +715,7 @@ export function AnchoredPromptLayer({
   return (
     <div className="cw-anchored-prompt-layer">
       {/* Top floating stack: tomato pill, spectator revealed chip, and wordSetup when bottom is busy */}
-      {(tomatoMode || spectatorRevealed.length > 0 || (wordSetupPill && showAnchoredCard)) && (
+      {(tomatoMode || spectatorRevealed.length > 0 || (wordSetupPill && (showAnchoredCard || showLaneCloseUpBar))) && (
         <div className="cw-top-floating-stack">
           {tomatoMode && (
             <div className="cw-tomato-pill cw-felt-box" role="status">
@@ -678,12 +767,191 @@ export function AnchoredPromptLayer({
             </div>
           )}
 
-          {showAnchoredCard && wordSetupPill}
+          {(showAnchoredCard || showLaneCloseUpBar) && wordSetupPill}
         </div>
       )}
 
       {/* Independent bottom wordSetup when no anchored decision occupies bottom-center */}
-      {!showAnchoredCard && wordSetupPill}
+      {!showAnchoredCard && !showLaneCloseUpBar && wordSetupPill}
+
+      {/* Bottom floating bar for Universal Lane Close-Up & Token Removal */}
+      {showLaneCloseUpBar && tokenRemovalSpec && (() => {
+        const draft = tokenRemovalDraft ?? {
+          removals: [],
+          mode: tokenRemovalSpec.mode,
+          tokenTypes: tokenRemovalSpec.tokenTypes,
+          min: tokenRemovalSpec.min,
+          max: tokenRemovalSpec.max,
+        };
+        const removedTotal = totalDraftedRemovals(draft);
+        const cap = Math.min(draft.max, tokenRemovalTotalAvail);
+        const canFinish = draft.mode === 'up_to_n' && removedTotal >= draft.min;
+        const canCancelActive = isMyActiveTargeting;
+        const canZoomOut = !tokenRemovalSingleLane && laneCloseUp !== null && !canCancelActive;
+        const headerTitle = isMyPending && pendingSourceInfo
+          ? `«${pendingSourceInfo.name}»`
+          : (targeting?.label ?? 'Снятие жетонов');
+
+        const describeTarget = (t: TokenRemovalView['targets'][number]) => {
+          if (t.kind === 'creature') {
+            const cStats = t.instanceId ? findBoardCardStats(view, t.instanceId) : null;
+            const meta = cStats ? catalog.getCard(cStats.cardId) : undefined;
+            const zoneNum = t.zone !== undefined ? ` (зона ${t.zone + 1})` : '';
+            return `${meta?.name ?? 'Существо'}${zoneNum}`;
+          }
+          if (t.kind === 'land') {
+            const owner = view.players[t.playerId]?.nickname ?? t.playerId;
+            return `Земля ${(t.zone ?? 0) + 1} (${owner})`;
+          }
+          const pName = view.players[t.playerId]?.nickname ?? t.playerId;
+          return `Герой ${pName}`;
+        };
+
+        return (
+          <div
+            className={`cw-lane-closeup-bar cw-felt-box ${handCollapsed || view.myHand.length === 0 ? 'is-hand-collapsed' : ''}`}
+            role="region"
+            aria-label="Снятие жетонов"
+          >
+            <div className="cw-prompt-head">
+              <span className="cw-prompt-title">{headerTitle}</span>
+              {laneCloseUp && (
+                <span className="cw-prompt-step">Зона {laneCloseUp.zone + 1}</span>
+              )}
+            </div>
+
+            <p className={`cw-prompt-instruction ${activeNoValidTargets ? 'is-warning' : ''}`} aria-live="polite">
+              {activeNoValidTargets
+                ? 'Нет подходящих жетонов — нажмите «Отмена»'
+                : cap > 0
+                  ? `Нажми на жетон (убрано ${removedTotal} из ${cap})`
+                  : tokenRemovalSpec.label ?? 'Нет жетонов для снятия — можно завершить'}
+            </p>
+
+            {/* Accessible keyboard/screen-reader fallback controls for every removable token */}
+            {tokenRemovalSpec.targets.length > 0 && (
+              <div className="cw-token-fallback-list" role="group" aria-label="Выбор жетонов с клавиатуры">
+                {tokenRemovalSpec.targets.map((t) => {
+                  const targetRef: TokenRemovalTargetRef = {
+                    kind: t.kind,
+                    ...(t.instanceId !== undefined ? { instanceId: t.instanceId } : {}),
+                    playerId: t.playerId,
+                    ...(t.zone !== undefined ? { zone: t.zone } : {}),
+                  };
+                  const tLabel = describeTarget(t);
+                  const canFocusLane =
+                    t.zone !== undefined &&
+                    (!laneCloseUp || laneCloseUp.playerId !== t.playerId || laneCloseUp.zone !== t.zone);
+
+                  return tokenRemovalSpec.tokenTypes.map((tok) => {
+                    const avail = t.available[tok] ?? 0;
+                    if (avail <= 0) return null;
+                    const picked = draftedTokenRemovalCount(draft, targetRef, tok);
+                    const remaining = Math.max(0, avail - picked);
+                    const tokenTitle = TOKEN_LABELS[tok] ?? tok;
+
+                    return (
+                      <div key={`${t.kind}:${t.instanceId ?? ''}:${t.playerId}:${t.zone ?? ''}:${tok}`} className="cw-token-fallback-chip">
+                        <span className="cw-token-fallback-label">
+                          {tLabel}: {tokenTitle} ({remaining}/{avail})
+                        </span>
+                        <div className="cw-token-fallback-btns">
+                          {draft.mode === 'up_to_n' && picked > 0 && (
+                            <button
+                              type="button"
+                              className="cw-btn-3d btn-paper btn-sm cw-token-step-btn"
+                              aria-label={`Вернуть 1 жетон «${tokenTitle}» (${tLabel})`}
+                              onClick={() => {
+                                soundEngine.playButtonClick();
+                                stepTokenRemovalDraft(targetRef, tok, -1);
+                              }}
+                            >
+                              −1
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="cw-btn-3d btn-gold btn-sm cw-token-step-btn"
+                            disabled={remaining <= 0 || removedTotal >= draft.max}
+                            aria-label={`Убрать 1 жетон «${tokenTitle}» (${tLabel})`}
+                            onClick={() => {
+                              soundEngine.playCardSelect();
+                              stepTokenRemovalDraft(targetRef, tok, 1);
+                            }}
+                          >
+                            {draft.mode === 'exact_k' ? 'Убрать' : '−жетон'}
+                          </button>
+                          {canFocusLane && t.zone !== undefined && (
+                            <button
+                              type="button"
+                              className="cw-btn-3d btn-dark btn-sm cw-token-step-btn"
+                              aria-label={`Приблизить к зоне ${t.zone + 1}`}
+                              onClick={() => setLaneCloseUp({ playerId: t.playerId, zone: t.zone! })}
+                            >
+                              Крупно
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                })}
+              </div>
+            )}
+
+            <div className="cw-prompt-actions">
+              {draft.mode === 'up_to_n' && removedTotal > 0 && (
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-dark btn-sm"
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    resetTokenRemovalDraft();
+                  }}
+                >
+                  Сброс
+                </button>
+              )}
+              {canFinish && (
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-green btn-sm"
+                  onClick={() => {
+                    soundEngine.playCardSelect();
+                    confirmTokenRemovalDraft();
+                  }}
+                >
+                  Завершить
+                </button>
+              )}
+              {canZoomOut && (
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-paper btn-sm"
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    cancelLaneCloseUp();
+                  }}
+                >
+                  Обзор стола
+                </button>
+              )}
+              {canCancelActive && (
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-dark btn-sm"
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    cancelLaneCloseUp();
+                  }}
+                >
+                  Отмена
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Anchored 3D decision card positioned by SourceAnchorBridge */}
       {showAnchoredCard && (
@@ -755,8 +1023,12 @@ export function AnchoredPromptLayer({
             <div className="cw-prompt-body">
               <p className="cw-prompt-instruction">
                 {unfreezeMode.playInstanceId
-                  ? 'Выберите карту из руки или своё существо/строение с другой зоны для сброса перед розыгрышем.'
-                  : 'Выберите карту из руки или своё существо/строение с другой зоны для снятия мороза.'}
+                  ? view.simplifiedDiscard
+                    ? 'Выберите карту из руки или своё существо/строение с другой зоны для сброса перед розыгрышем.'
+                    : 'Выберите карту из руки для сброса перед розыгрышем.'
+                  : view.simplifiedDiscard
+                    ? 'Выберите карту из руки или своё существо/строение с другой зоны для снятия мороза.'
+                    : 'Выберите карту из руки для снятия мороза.'}
               </p>
               <div className="cw-prompt-actions">
                 <button

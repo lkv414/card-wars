@@ -18,26 +18,8 @@
   "abilities": [
     {
       "kind": "passive",
-      "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "this_creature"
-        },
-        "stat": "attack",
-        "amount": {
-          "kind": "per_target",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "amount": 1,
-          "filter": {
-            "cardIds": [
-              "tree_trunks_card_18"
-            ]
-          }
-        },
-        "duration": "aura"
-      },
+      "trigger": "on_heal",
+      "mechanic": "plump_penguin_on_heal",
       "text": "Когда ты снимаешь урон с пухлого пингвина, положи +1 к атаке на каждое существо под твоим контролем."
     }
   ]

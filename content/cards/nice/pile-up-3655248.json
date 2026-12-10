@@ -25,12 +25,18 @@
           "target": {
             "kind": "each_creature_yours"
           },
+          "filter": {
+            "landType": "good"
+          },
           "stat": "attack",
           "amount": 1,
-          "duration": "this_turn"
+          "duration": "until_battle_phase"
         },
         {
-          "op": "lane_strike_all"
+          "op": "lane_strike_all",
+          "filter": {
+            "landType": "good"
+          }
         }
       ],
       "text": "Дружественные существа получают +1 к атаке до начала фазы атаки. Затем каждое существо наносит урон, равный своей атаке, существу под контролем соперника в своей зоне."

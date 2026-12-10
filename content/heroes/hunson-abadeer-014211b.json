@@ -10,5 +10,17 @@
   "id": "hunson-abadeer-014211b",
   "kind": "hero",
   "image": "/content/heroes/hunson-abadeer-014211b.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_lives_changed",
+    "mechanic": "hunson_life_change_freeze",
+    "text": "Один раз за ход, при первом изменении общего количества твоих жизней, ты можешь заморозить 1 незамороженную землю.",
+    "optional": true,
+    "oncePerTurn": true,
+    "targets": [
+      {
+        "kind": "landscape"
+      }
+    ]
+  }
 }

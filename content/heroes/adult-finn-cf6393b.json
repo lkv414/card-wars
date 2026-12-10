@@ -10,5 +10,24 @@
   "id": "adult-finn-cf6393b",
   "kind": "hero",
   "image": "/content/heroes/adult-finn-cf6393b.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "oncePerTurn": true,
+    "mechanic": "adult_finn_unleash",
+    "targets": [
+      {
+        "kind": "any_creature"
+      }
+    ],
+    "text": "Один раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."
+  },
+  "abilities": [
+    {
+      "kind": "passive",
+      "trigger": "start_of_turn",
+      "mechanic": "adult_finn_turn_token",
+      "text": "В начале твоего хода положи 1 ⚔ на Взрослого Финна."
+    }
+  ]
 }

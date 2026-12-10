@@ -51,11 +51,11 @@ export const heroLocal: [number, number, number] = [0, 0, LAND_H / 2 + 78];
 export const livesLocal: [number, number, number] = [120, 2, LAND_H / 2 + 78];
 /** Жетон мороза лежит на переднем крае тайла. */
 export const frostLocalZ = -LAND_H / 2 + 22;
-/** Радиус попадания в стопку сброса при перетаскивании (docs/UI-3D.md «Взаимодействие»). */
-export const DISCARD_HIT_RADIUS = 95;
+/** Точный габарит стопки сброса при перетаскивании (по размеру самой карты 63×89 мм). */
+export const DISCARD_HIT_RADIUS = 45;
 
 /** Raycasting bypass helper for decorative Three.js / R3F meshes (r3f-best-practices §2). */
-export const NO_RAYCAST = null as never;
+export const NO_RAYCAST = (): void => {};
 
 export interface BoardTransform {
   x: number;
@@ -64,6 +64,32 @@ export interface BoardTransform {
 }
 
 export type ZoneTransform = BoardTransform;
+
+export interface SeatPose {
+  pid: string;
+  position: { x: number; z: number };
+  rotationY: number;
+  accessories: BoardTransform;
+  zones: ZoneTransform[];
+  deck: BoardTransform;
+  discard: BoardTransform;
+}
+
+/**
+ * Local [x, y, z] offset for a building within a zone's building half.
+ * 1 building is centered; >=2 buildings stagger cleanly side-by-side (-X earlier/bottom, +X latest/top)
+ * with subtle vertical & Z separation so every building is visible and independently clickable.
+ */
+export function buildingSlotOffset(index: number, count: number): [number, number, number] {
+  if (count <= 1) return [0, 0, 0];
+  const clampedCount = Math.max(2, count);
+  const maxHalfSpan = LAND_W / 2 - CARD_W / 2 - 4; // ~31mm inside 133mm tile
+  const step = Math.min(48, (maxHalfSpan * 2) / (clampedCount - 1));
+  const offsetX = (index - (clampedCount - 1) / 2) * step;
+  const offsetY = index * (CARD_T + 0.8);
+  const offsetZ = (index - (clampedCount - 1) / 2) * 3;
+  return [offsetX, offsetY, offsetZ];
+}
 
 /**
  * 3D world transform for an individual land zone.
@@ -229,6 +255,33 @@ export function boardTransform(view: PlayerView, pid: string): BoardTransform | 
   return playerAccessoriesTransform(view, pid);
 }
 
+/**
+ * Full 3D seat pose for a living player (used for smooth FFA 4->3->2 table rearrangement).
+ * Returns null if the player is eliminated.
+ */
+export function playerSeatPose(view: PlayerView, pid: string): SeatPose | null {
+  const accessories = playerAccessoriesTransform(view, pid);
+  if (!accessories) return null;
+  const zones: ZoneTransform[] = [];
+  for (let z = 0; z < ZONE_COUNT; z++) {
+    const zt = zoneWorldTransform(view, pid, z);
+    if (!zt) return null;
+    zones.push(zt);
+  }
+  const deck = deckWorldTransform(view, pid);
+  const discard = discardWorldTransform(view, pid);
+  if (!deck || !discard) return null;
+  return {
+    pid,
+    position: { x: accessories.x, z: accessories.z },
+    rotationY: accessories.rotation,
+    accessories,
+    zones,
+    deck,
+    discard,
+  };
+}
+
 export function myBoardTransform(view: PlayerView): BoardTransform {
   return boardTransform(view, view.me) ?? { x: 0, z: ROW_Z, rotation: 0 };
 }
@@ -354,7 +407,7 @@ export function worldOfCompanion(view: PlayerView, pid: string): [number, number
   return [world.x, 8, world.z];
 }
 
-/** World anchor (y = 40) for any board card instance (creature, building, or companion). */
+/** World anchor (y = 40) for any board card instance (creature, building(s), or companion). */
 export function worldOfInstance(
   view: PlayerView,
   instanceId: string,
@@ -368,9 +421,18 @@ export function worldOfInstance(
         const pos = worldOfSlot(view, pid, z, 'creature');
         return pos ? [pos[0], 40, pos[2]] : null;
       }
-      if (zone.building?.instanceId === instanceId) {
-        const pos = worldOfSlot(view, pid, z, 'building');
-        return pos ? [pos[0], 40, pos[2]] : null;
+      const buildings = zone.buildings && zone.buildings.length > 0
+        ? zone.buildings
+        : zone.building
+          ? [zone.building]
+          : [];
+      const bIdx = buildings.findIndex((b) => b.instanceId === instanceId);
+      if (bIdx >= 0) {
+        const t = zoneWorldTransform(view, pid, z);
+        if (!t) return null;
+        const [ox, , oz] = buildingSlotOffset(bIdx, buildings.length);
+        const world = localToWorld(t, ox, slotLocalZ('building') + oz);
+        return [world.x, 40, world.z];
       }
     }
     if (p.companion?.instanceId === instanceId) {
@@ -409,17 +471,24 @@ export function worldOfDiscard(view: PlayerView, pid: string): [number, number, 
   return [t.x, 4, t.z];
 }
 
-/** Находимся ли мировые координаты указателя над моей стопкой сброса (drag & drop). */
-export function overMyDiscard(view: PlayerView, worldX: number, worldZ: number): boolean {
-  const world = worldOfDiscard(view, view.me);
-  if (!world) return false;
-  const dx = worldX - world[0];
-  const dz = worldZ - world[2];
-  return dx * dx + dz * dz <= DISCARD_HIT_RADIUS * DISCARD_HIT_RADIUS;
+function isInsideDiscardBounds(worldX: number, worldZ: number, t: BoardTransform): boolean {
+  const dx = worldX - t.x;
+  const dz = worldZ - t.z;
+  const sin = Math.sin(t.rotation);
+  const cos = Math.cos(t.rotation);
+  const lx = dx * cos - dz * sin;
+  const lz = dx * sin + dz * cos;
+  return Math.abs(lx) <= CARD_W * 0.56 && Math.abs(lz) <= CARD_H * 0.56;
 }
 
-/** Задевает ли ЛУЧ указателя цилиндр моей стопки сброса — без параллакса
- *  плоскости драга (стопка лежит на столе, плоскость ловушки выше). */
+/** Находимся ли мировые координаты указателя ровно над моей стопкой сброса (drag & drop). */
+export function overMyDiscard(view: PlayerView, worldX: number, worldZ: number): boolean {
+  const t = discardWorldTransform(view, view.me);
+  if (!t) return false;
+  return isInsideDiscardBounds(worldX, worldZ, t);
+}
+
+/** Задевает ли ЛУЧ указателя ровно мою стопку сброса на плоскости стола (без раздутого радиуса). */
 export function overMyDiscardRay(
   view: PlayerView,
   ox: number,
@@ -429,18 +498,14 @@ export function overMyDiscardRay(
   dy: number,
   dz: number,
 ): boolean {
-  const world = worldOfDiscard(view, view.me);
-  if (!world) return false;
-  const px = world[0] - ox;
-  const py = world[1] - oy;
-  const pz = world[2] - oz;
-  const dd = dx * dx + dy * dy + dz * dz;
-  if (dd === 0) return false;
-  const t = (px * dx + py * dy + pz * dz) / dd;
-  const cx = px - dx * t;
-  const cy = py - dy * t;
-  const cz = pz - dz * t;
-  return cx * cx + cy * cy + cz * cz <= DISCARD_HIT_RADIUS * DISCARD_HIT_RADIUS;
+  const t = discardWorldTransform(view, view.me);
+  if (!t) return false;
+  if (Math.abs(dy) < 1e-4) {
+    return isInsideDiscardBounds(ox, oz, t);
+  }
+  const hitT = (4 - oy) / dy;
+  if (hitT < 0) return false;
+  return isInsideDiscardBounds(ox + dx * hitT, oz + dz * hitT, t);
 }
 
 /** Which of my zones is under a world pointer position (drag & drop). */
@@ -572,3 +637,89 @@ export function handWorldPos(view: PlayerView, mode: string = 'self'): [number, 
 
 /** Sprite labels floating over the board (damage numbers etc.). */
 export const SPRITE_SCALE = 0.28;
+
+// Live interpolated board transforms populated by PlayerBoard during FFA 4->3->2
+// rearrangement so AnimLayer tracks moving seat anchors with zero per-frame allocations.
+const liveZones = new Map<string, BoardTransform>();
+const liveAccessories = new Map<string, BoardTransform>();
+const liveDecks = new Map<string, BoardTransform>();
+const liveDiscards = new Map<string, BoardTransform>();
+
+function writeLiveEntry(map: Map<string, BoardTransform>, key: string, x: number, z: number, rotation: number): void {
+  const existing = map.get(key);
+  if (existing) {
+    existing.x = x;
+    existing.z = z;
+    existing.rotation = rotation;
+  } else {
+    map.set(key, { x, z, rotation });
+  }
+}
+
+export function setLiveZoneAnchor(pid: string, zone: number, x: number, z: number, rotation: number): void {
+  writeLiveEntry(liveZones, `${pid}:${zone}`, x, z, rotation);
+}
+
+export function setLiveAccessoryAnchor(pid: string, x: number, z: number, rotation: number): void {
+  writeLiveEntry(liveAccessories, pid, x, z, rotation);
+}
+
+export function setLiveDeckAnchor(pid: string, x: number, z: number, rotation: number): void {
+  writeLiveEntry(liveDecks, pid, x, z, rotation);
+}
+
+export function setLiveDiscardAnchor(pid: string, x: number, z: number, rotation: number): void {
+  writeLiveEntry(liveDiscards, pid, x, z, rotation);
+}
+
+export function clearLivePlayerAnchors(pid: string): void {
+  for (let z = 0; z < ZONE_COUNT; z++) liveZones.delete(`${pid}:${z}`);
+  liveAccessories.delete(pid);
+  liveDecks.delete(pid);
+  liveDiscards.delete(pid);
+}
+
+export function getLiveZoneTransform(view: PlayerView, pid: string, zone: number): BoardTransform | null {
+  return liveZones.get(`${pid}:${zone}`) ?? zoneWorldTransform(view, pid, zone);
+}
+
+export function getLiveAccessoryTransform(view: PlayerView, pid: string): BoardTransform | null {
+  return liveAccessories.get(pid) ?? playerAccessoriesTransform(view, pid);
+}
+
+export function getLiveDeckWorld(view: PlayerView, pid: string): [number, number, number] | null {
+  const t = liveDecks.get(pid) ?? deckWorldTransform(view, pid);
+  return t ? [t.x, 4, t.z] : null;
+}
+
+export function getLiveDiscardWorld(view: PlayerView, pid: string): [number, number, number] | null {
+  const t = liveDiscards.get(pid) ?? discardWorldTransform(view, pid);
+  return t ? [t.x, 4, t.z] : null;
+}
+
+export function getLiveWorldOfSlot(
+  view: PlayerView,
+  pid: string,
+  zone: number,
+  slot: 'creature' | 'building' | 'companion',
+  buildingIndex: number = 0,
+  buildingCount: number = 1,
+): [number, number, number] | null {
+  if (slot === 'companion') {
+    const acc = getLiveAccessoryTransform(view, pid);
+    if (!acc) return null;
+    const world = localToWorld(acc, 0, slotLocalZ('companion'));
+    return [world.x, 8, world.z];
+  }
+  const t = getLiveZoneTransform(view, pid, zone);
+  if (!t) return null;
+  if (slot === 'building' && buildingCount > 1) {
+    const [ox, oy, oz] = buildingSlotOffset(buildingIndex, buildingCount);
+    const world = localToWorld(t, ox, slotLocalZ('building') + oz);
+    return [world.x, 3 + oy, world.z];
+  }
+  const lz = slotLocalZ(slot);
+  const sin = Math.sin(t.rotation);
+  const cos = Math.cos(t.rotation);
+  return [t.x + lz * sin, 3, t.z + lz * cos];
+}

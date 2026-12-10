@@ -31,6 +31,8 @@ export interface MatchSetup {
   anyLand?: boolean;
   /** Optional lobby rule: allow free discard from field/hand and unfreezing from field (docs/RULES.md). */
   simplifiedDiscard?: boolean;
+  /** Extension hook for manual attack-order selection (defaults to false: left-to-right). */
+  manualAttackOrder?: boolean;
 }
 
 /**
@@ -79,6 +81,12 @@ export function createMatch(
     }
     if (p.lands.length !== config.landsPerPlayer) {
       invalid(`lands of ${p.id}: ${p.lands.length}, expected ${config.landsPerPlayer}`);
+    }
+    const PHYSICAL_LANDS = new Set(['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava', 'rainbow']);
+    for (const land of p.lands) {
+      if (!PHYSICAL_LANDS.has(land)) {
+        invalid(`invalid deck land type "${land}" for ${p.id}`);
+      }
     }
   }
 
@@ -137,17 +145,18 @@ export function createMatch(
     const hand = shuffled.splice(0, config.startingHandSize);
     for (const id of hand) instances[id]!.location = 'hand';
     const teamId = mode === 'teams' ? teamIdByPlayer[p.id]! : null;
+    const ffaMaxLives = config.maxLives ?? config.startingLives;
     players[p.id] = {
       id: p.id,
       nickname: p.nickname,
       heroId: p.heroId,
       lives: teamId ? config.teamStartingLives : config.startingLives,
-      maxLives: teamId ? config.teamStartingLives : config.startingLives,
+      maxLives: teamId ? config.teamStartingLives : ffaMaxLives,
       deck: shuffled,
       hand,
       discard: [],
       lands: p.lands.map((type) => ({ type, frozen: false, flipped: false, iceTokens: 0 })),
-      zones: Array.from({ length: config.landsPerPlayer }, () => ({ creature: null, building: null })),
+      zones: Array.from({ length: config.landsPerPlayer }, () => ({ creature: null, building: null, buildings: [] })),
       companion: null,
       actions: 0,
       burnTokens: 0,
@@ -168,6 +177,9 @@ export function createMatch(
     teamVariant,
     anyLand: Boolean(setup.anyLand),
     simplifiedDiscard: Boolean(setup.simplifiedDiscard),
+    manualAttackOrder: Boolean(setup.manualAttackOrder),
+    combatCursor: null,
+    endingTurn: false,
     teams,
     players,
     order,
@@ -186,6 +198,8 @@ export function createMatch(
     armedFreePlays: [],
     armedDamageEcho: [],
     armedReplacements: [],
+    armedCombatSaves: [],
+    rainbowHandCardIds: [],
     borrowedCreatures: [],
     zoneEntersThisTurn: {},
     chosenWord: {},

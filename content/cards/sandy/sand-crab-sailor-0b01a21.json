@@ -19,23 +19,14 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
-      "effect": {
-        "op": "play_from_hand",
-        "maxCost": 1,
-        "match": {
-          "type": "creature"
-        }
+      "optional": true,
+      "mechanic": "arm_free_play",
+      "params": {
+        "cardType": "creature",
+        "exactCost": 1,
+        "expires": "this_turn"
       },
-      "text": "Когда песчаный краб моряк входит в игру, ты можешь бесплатно разыграть существо за 1 действие.",
-      "targets": [
-        {
-          "kind": "own_hand_card"
-        },
-        {
-          "kind": "landscape"
-        }
-      ],
-      "optional": true
+      "text": "Когда песчаный краб моряк входит в игру, ты можешь бесплатно разыграть существо за 1 действие."
     }
   ]
 }

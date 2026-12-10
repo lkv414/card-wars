@@ -10,5 +10,19 @@
   "id": "starchy-5cd9533",
   "kind": "hero",
   "image": "/content/heroes/starchy-5cd9533.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "starchy_banish_draw",
+    "targets": [
+      {
+        "kind": "any_discard_card",
+        "filter": {
+          "cardType": "creature"
+        }
+      }
+    ],
+    "text": "Один раз за ход, ты можешь удалить из игры\nвыбранное существо из стопки сброса\nи возьми 1 карту.",
+    "oncePerTurn": true
+  }
 }

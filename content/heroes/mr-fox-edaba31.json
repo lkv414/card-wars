@@ -10,5 +10,11 @@
   "id": "mr-fox-edaba31",
   "kind": "hero",
   "image": "/content/heroes/mr-fox-edaba31.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "mr_fox_reveal_zero",
+    "text": "Один раз за ход, ты можешь раскрыть 1 карту твоей колоды. Если она стоит 0, ты можешь взять её на руку.",
+    "oncePerTurn": true
+  }
 }

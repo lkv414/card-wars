@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CONFIG, type PlayerView } from '@card-wars/protocol';
 import { heroNameOf } from '../hud/names';
@@ -10,28 +10,192 @@ import {
   LAND_H,
   LAND_W,
   NO_RAYCAST,
-  boardTransform,
-  deckWorldTransform,
-  discardWorldTransform,
+  buildingSlotOffset,
+  clearLivePlayerAnchors,
   heroLocalFor,
   livesLocalFor,
-  zoneWorldTransform,
+  playerSeatPose,
+  setLiveAccessoryAnchor,
+  setLiveDeckAnchor,
+  setLiveDiscardAnchor,
+  setLiveZoneAnchor,
+  type BoardTransform,
+  type SeatPose,
 } from './layout';
 import { DECK_CARD_GEO, OPPONENT_CARD_GEO, OPPONENT_EDGE_MAT } from './sharedResources';
-import { cardBackTexture, cardTexture, heroTexture } from './textures';
-import { CardMesh, FrostToken, TokenMesh } from './CardMesh';
+import {
+  burnTokenTexture,
+  cardBackTexture,
+  cardTexture,
+  discardTooltipTexture,
+  heroTexture,
+} from './textures';
+import { CardMesh, FrostToken, InteractiveTokenBadge, TokenMesh } from './CardMesh';
 import { Land } from './Land';
-import { pick, selectActiveAsk, startForPending, validTargets } from '../targeting';
-import { markCardPointerDown, sendCommand, sendTomato, setUi, showHint, useGame } from '../../store';
+import { pick, resolveTokenRemovalSpec, selectActiveAsk, startForPending, validTargets } from '../targeting';
+import {
+  draftedTokenRemovalCount,
+  isPossumDiscardPending,
+  markCardPointerDown,
+  sendCommand,
+  sendTomato,
+  setUi,
+  showHint,
+  stepTokenRemovalDraft,
+  useGame,
+  type TokenRemovalTargetRef,
+} from '../../store';
+
+function lerpBoardObject(obj: THREE.Object3D | null, target: BoardTransform, k: number): boolean {
+  if (!obj) return false;
+  const dx = target.x - obj.position.x;
+  const dz = target.z - obj.position.z;
+  const dRot = Math.atan2(Math.sin(target.rotation - obj.rotation.y), Math.cos(target.rotation - obj.rotation.y));
+  if (Math.abs(dx) < 0.15 && Math.abs(dz) < 0.15 && Math.abs(dRot) < 0.002) {
+    obj.position.x = target.x;
+    obj.position.z = target.z;
+    obj.rotation.y = target.rotation;
+    return false;
+  }
+  obj.position.x += dx * k;
+  obj.position.z += dz * k;
+  obj.rotation.y += dRot * k;
+  return true;
+}
+
+const ELIM_ANIM_MS = 560;
 
 /** Игровое поле одного игрока: 4 земли (с их точными углами/позициями боя), колода, сброс, герой, жизни. */
 export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string; isMe: boolean }) {
   const p = view.players[pid]!;
-  const transform = boardTransform(view, pid);
-  const deckTr = deckWorldTransform(view, pid);
-  const discardTr = discardWorldTransform(view, pid);
+  const invalidate = useThree((s) => s.invalidate);
+  const seatPose = useMemo(() => playerSeatPose(view, pid), [view, pid]);
+  const lastPoseRef = useRef<SeatPose | null>(seatPose);
+  const targetPoseRef = useRef<SeatPose | null>(seatPose);
+  const elimAnimRef = useRef<{ active: boolean; startAt: number; done: boolean }>({
+    active: false,
+    startAt: 0,
+    done: seatPose === null,
+  });
+
+  if (seatPose) {
+    lastPoseRef.current = seatPose;
+    targetPoseRef.current = seatPose;
+    elimAnimRef.current.active = false;
+    elimAnimRef.current.done = false;
+  } else if (lastPoseRef.current && !elimAnimRef.current.active && !elimAnimRef.current.done) {
+    elimAnimRef.current.active = true;
+    elimAnimRef.current.startAt = performance.now();
+  }
+
+  const rootRef = useRef<THREE.Group>(null);
+  const zoneRefs = useRef<Array<THREE.Group | null>>([null, null, null, null]);
+  const deckRef = useRef<THREE.Group>(null);
+  const discardRef = useRef<THREE.Group>(null);
+  const accRef = useRef<THREE.Group>(null);
+  const initializedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!seatPose) {
+      clearLivePlayerAnchors(pid);
+      invalidate();
+      return;
+    }
+    if (rootRef.current) {
+      rootRef.current.visible = true;
+      rootRef.current.scale.setScalar(1);
+      rootRef.current.position.y = 0;
+    }
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      seatPose.zones.forEach((zt, i) => {
+        const g = zoneRefs.current[i];
+        if (g) {
+          g.position.set(zt.x, 0, zt.z);
+          g.rotation.set(0, zt.rotation, 0);
+        }
+        setLiveZoneAnchor(pid, i, zt.x, zt.z, zt.rotation);
+      });
+      if (deckRef.current) {
+        deckRef.current.position.set(seatPose.deck.x, 4, seatPose.deck.z);
+        deckRef.current.rotation.set(0, seatPose.deck.rotation, 0);
+      }
+      setLiveDeckAnchor(pid, seatPose.deck.x, seatPose.deck.z, seatPose.deck.rotation);
+      if (discardRef.current) {
+        discardRef.current.position.set(seatPose.discard.x, 4, seatPose.discard.z);
+        discardRef.current.rotation.set(0, seatPose.discard.rotation, 0);
+      }
+      setLiveDiscardAnchor(pid, seatPose.discard.x, seatPose.discard.z, seatPose.discard.rotation);
+      if (accRef.current) {
+        accRef.current.position.set(seatPose.accessories.x, 0, seatPose.accessories.z);
+        accRef.current.rotation.set(0, seatPose.accessories.rotation, 0);
+      }
+      setLiveAccessoryAnchor(pid, seatPose.accessories.x, seatPose.accessories.z, seatPose.accessories.rotation);
+    }
+    invalidate();
+  }, [seatPose, pid, invalidate]);
+
+  useEffect(() => {
+    return () => {
+      clearLivePlayerAnchors(pid);
+    };
+  }, [pid]);
+
+  useFrame((_, delta) => {
+    const elim = elimAnimRef.current;
+    if (elim.active && rootRef.current) {
+      const t = Math.min(1, (performance.now() - elim.startAt) / ELIM_ANIM_MS);
+      const scale = Math.max(0.02, 1 - t * t);
+      rootRef.current.scale.setScalar(scale);
+      rootRef.current.position.y = -24 * t;
+      if (t >= 1) {
+        elim.active = false;
+        elim.done = true;
+        rootRef.current.visible = false;
+      }
+      invalidate();
+      return;
+    }
+    const target = targetPoseRef.current;
+    if (!target || elim.done) return;
+    const k = 1 - Math.exp(-9 * Math.min(delta, 0.05));
+    let moving = false;
+    for (let i = 0; i < target.zones.length; i++) {
+      const g = zoneRefs.current[i] ?? null;
+      const zt = target.zones[i]!;
+      if (lerpBoardObject(g, zt, k)) moving = true;
+      if (g) setLiveZoneAnchor(pid, i, g.position.x, g.position.z, g.rotation.y);
+    }
+    if (lerpBoardObject(deckRef.current, target.deck, k)) moving = true;
+    if (deckRef.current) {
+      setLiveDeckAnchor(pid, deckRef.current.position.x, deckRef.current.position.z, deckRef.current.rotation.y);
+    }
+    if (lerpBoardObject(discardRef.current, target.discard, k)) moving = true;
+    if (discardRef.current) {
+      setLiveDiscardAnchor(pid, discardRef.current.position.x, discardRef.current.position.z, discardRef.current.rotation.y);
+    }
+    if (lerpBoardObject(accRef.current, target.accessories, k)) moving = true;
+    if (accRef.current) {
+      setLiveAccessoryAnchor(pid, accRef.current.position.x, accRef.current.position.z, accRef.current.rotation.y);
+    }
+    if (moving) invalidate();
+  });
+
   const active = view.activePlayers.includes(pid) && view.status === 'running';
   const unfreezeMode = useGame((s) => s.ui.unfreezeMode);
+  const targeting = useGame((s) => s.ui.targeting);
+  const tokenRemovalDraft = useGame((s) => s.ui.tokenRemovalDraft);
+  const currentAsk = selectActiveAsk(view, targeting);
+  const tokenRemovalSpec = useMemo(() => {
+    if (currentAsk?.kind !== 'token_removal') return null;
+    const sourceId =
+      view.pending?.player === view.me
+        ? (view.pending.instanceId ?? null)
+        : (targeting?.sourceInstanceId ?? null);
+    const collected = !view.pending && targeting?.mode === 'active' ? targeting.collected : [];
+    return resolveTokenRemovalSpec(view, currentAsk, sourceId, collected);
+  }, [currentAsk, view, targeting]);
+
   const myMain =
     isMe &&
     view.activePlayers.includes(view.me) &&
@@ -40,31 +204,68 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
     view.phase === 'main' &&
     !view.pending;
 
-  if (!transform) return null;
+  const effectivePose = seatPose ?? lastPoseRef.current;
+  if (!effectivePose) return null;
 
   const team = p.teamId ? view.teams?.[p.teamId] ?? null : null;
 
   return (
-    <>
+    <group ref={rootRef}>
       {p.zones.map((zone, i) => {
-        const lt = zoneWorldTransform(view, pid, i);
+        const lt = effectivePose.zones[i];
         if (!lt) return null;
         const ownOtherFieldCount = isMe
-          ? p.zones.filter((z, zIdx) => zIdx !== i && (z.creature !== null || z.building !== null)).length
+          ? p.zones.filter(
+              (z, zIdx) =>
+                zIdx !== i && (z.creature !== null || z.building !== null || (z.buildings?.length ?? 0) > 0),
+            ).length
           : 0;
         const canUnfreezeZone =
           isMe &&
           myMain &&
           (view.myHand.length > 0 || (Boolean(view.simplifiedDiscard) && ownOtherFieldCount > 0));
         const isSelectedUnfreeze = isMe && unfreezeMode?.zone === i;
+        const landState = p.lands[i]!;
+        const landTargetRef: TokenRemovalTargetRef = { kind: 'land', playerId: pid, zone: i };
+        const iceAvail =
+          tokenRemovalSpec?.targets.find((t) => t.kind === 'land' && t.playerId === pid && t.zone === i)
+            ?.available.ice ?? 0;
+        const canRemoveIce = Boolean(
+          !p.eliminated &&
+            tokenRemovalSpec &&
+            tokenRemovalSpec.tokenTypes.includes('ice') &&
+            iceAvail > 0,
+        );
+        const draftIceRemoved = canRemoveIce
+          ? draftedTokenRemovalCount(tokenRemovalDraft, landTargetRef, 'ice')
+          : 0;
+        const effectiveIceCount = Math.max(0, (landState.iceTokens ?? 0) - draftIceRemoved);
+        const showFrost =
+          (landState.iceTokens ?? 0) > 0 ? effectiveIceCount > 0 : landState.frozen;
+        const buildings =
+          zone.buildings && zone.buildings.length > 0
+            ? zone.buildings
+            : zone.building
+              ? [zone.building]
+              : [];
+
         return (
-          <group key={i} position={[lt.x, 0, lt.z]} rotation={[0, lt.rotation, 0]}>
-            <Land land={p.lands[i]!} zone={i} isMe={isMe} pid={pid} view={view} />
-            {p.lands[i]!.frozen && (
+          <group
+            key={i}
+            ref={(g) => {
+              zoneRefs.current[i] = g;
+            }}
+          >
+            <Land land={landState} zone={i} isMe={isMe} pid={pid} view={view} />
+            {showFrost && (
               <group position={[-LAND_W / 2 + 18, 7, -LAND_H / 2 + 18]}>
                 <FrostToken
-                  canUnfreeze={canUnfreezeZone}
+                  canUnfreeze={canUnfreezeZone && !canRemoveIce}
                   isSelected={isSelectedUnfreeze}
+                  iceCount={Math.max(1, effectiveIceCount)}
+                  removable={canRemoveIce}
+                  onRemoveIce={() => stepTokenRemovalDraft(landTargetRef, 'ice', 1)}
+                  onUndoIce={() => stepTokenRemovalDraft(landTargetRef, 'ice', -1)}
                   onSelect={
                     isMe && myMain
                       ? () => {
@@ -97,24 +298,30 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
               </group>
             )}
             {zone.creature && <CardMesh card={zone.creature} view={view} isMe={isMe} slot="creature" zone={i} />}
-            {zone.building && <CardMesh card={zone.building} view={view} isMe={isMe} slot="building" zone={i} />}
+            {buildings.map((b, bIdx) => (
+              <CardMesh
+                key={b.instanceId}
+                card={b}
+                view={view}
+                isMe={isMe}
+                slot="building"
+                zone={i}
+                buildingOffset={buildingSlotOffset(bIdx, buildings.length)}
+              />
+            ))}
           </group>
         );
       })}
 
-      {deckTr && (
-        <group position={[deckTr.x, 4, deckTr.z]} rotation={[0, deckTr.rotation, 0]}>
-          <DeckPile count={p.deckCount} view={view} isMe={isMe} />
-        </group>
-      )}
+      <group ref={deckRef}>
+        <DeckPile count={p.deckCount} view={view} isMe={isMe} />
+      </group>
 
-      {discardTr && (
-        <group position={[discardTr.x, 4, discardTr.z]} rotation={[0, discardTr.rotation, 0]}>
-          <DiscardPile view={view} pid={pid} />
-        </group>
-      )}
+      <group ref={discardRef}>
+        <DiscardPile view={view} pid={pid} />
+      </group>
 
-      <group position={[transform.x, 0, transform.z]} rotation={[0, transform.rotation, 0]}>
+      <group ref={accRef}>
         <HeroStand
           nickname={p.nickname}
           heroId={p.heroId}
@@ -134,7 +341,7 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
             <SpellGhost key={spell.instanceId} cardId={spell.cardId} index={i} />
           ))}
       </group>
-    </>
+    </group>
   );
 }
 
@@ -238,14 +445,39 @@ function DeckPile({
   );
 }
 
-/** Стопка сброса — цель перетаскивания (рука и поле); подсвечивается при драге (docs/UI-3D.md «Взаимодействие»). */
+/** Стопка сброса — цель перетаскивания (рука и поле); подсвечивается при драге и для Невыносимого опоссума (docs/UI-3D.md «Взаимодействие»). */
 function DiscardPile({ view, pid }: { view: PlayerView; pid: string }) {
+  const invalidate = useThree((s) => s.invalidate);
   const p = view.players[pid]!;
   const top = p.discard[p.discard.length - 1];
   const texture = useMemo(() => (top ? cardTexture(top.cardId) : cardBackTexture()), [top?.cardId]);
   const isMe = pid === view.me;
-  const active = isMe && useGame((s) => s.ui.dragging) !== null;
+  const dragging = useGame((s) => s.ui.dragging);
+  const active = isMe && dragging !== null;
   const overDiscard = useGame((s) => s.ui.draggingOverDiscard);
+  const possumPending = isMe && isPossumDiscardPending(view);
+  const [hovered, setHovered] = useState(false);
+
+  const possumTooltipTex = useMemo(
+    () =>
+      possumPending
+        ? discardTooltipTexture('Сбрось карту с руки, чтобы вернуть Невыносимого опоссума')
+        : null,
+    [possumPending],
+  );
+
+  useEffect(() => {
+    if (!possumPending) setHovered(false);
+  }, [possumPending]);
+
+  const showGlow = active || possumPending;
+  const glowColor = possumPending
+    ? (overDiscard || hovered ? '#fde047' : '#facc15')
+    : (overDiscard ? '#48d9a0' : '#48bb78');
+  const glowOpacity = possumPending
+    ? (overDiscard || hovered ? 0.65 : 0.42)
+    : (overDiscard ? 0.5 : 0.22);
+
   return (
     <group>
       {top && (
@@ -260,20 +492,64 @@ function DiscardPile({ view, pid }: { view: PlayerView; pid: string }) {
             e.nativeEvent.preventDefault();
             setUi({ zoomedCard: { cardId: top.cardId, instanceId: top.instanceId } });
           }}
+          onPointerOver={
+            possumPending
+              ? (e) => {
+                  e.stopPropagation();
+                  setHovered(true);
+                  invalidate();
+                }
+              : undefined
+          }
+          onPointerOut={
+            possumPending
+              ? (e) => {
+                  e.stopPropagation();
+                  setHovered(false);
+                  invalidate();
+                }
+              : undefined
+          }
         >
           <boxGeometry args={[CARD_W, CARD_T, CARD_H]} />
           <meshLambertMaterial map={texture} />
         </mesh>
       )}
-      {active && (
-        <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+      {possumPending && !top && (
+        <mesh
+          position={[0, 2, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHovered(true);
+            invalidate();
+          }}
+          onPointerOut={(e) => {
+            e.stopPropagation();
+            setHovered(false);
+            invalidate();
+          }}
+        >
           <planeGeometry args={[CARD_W + 30, CARD_H + 30]} />
-          <meshBasicMaterial
-            color={overDiscard ? '#48d9a0' : '#48bb78'}
-            transparent
-            opacity={overDiscard ? 0.5 : 0.22}
-          />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
+      )}
+      {showGlow && (
+        <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W + 34, CARD_H + 34]} />
+          <meshBasicMaterial color={glowColor} transparent opacity={glowOpacity} />
+        </mesh>
+      )}
+      {possumPending && (
+        <mesh position={[0, 0.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <ringGeometry args={[CARD_W * 0.68, CARD_W * 0.82, 32]} />
+          <meshBasicMaterial color="#fde047" transparent opacity={overDiscard || hovered ? 0.92 : 0.62} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+      {possumPending && possumTooltipTex && (hovered || overDiscard) && (
+        <sprite position={[0, 56, 0]} scale={[196, 52, 1]} raycast={NO_RAYCAST}>
+          <spriteMaterial map={possumTooltipTex} transparent depthTest={false} />
+        </sprite>
       )}
       <FloatingLabel text={`Сброс: ${p.discard.length}`} position={[0, 16, 0]} />
     </group>
@@ -301,7 +577,6 @@ function HeroStand({
   const [x, , z] = heroLocalFor(view);
   const isThinking = view.pending?.player === pid && pid !== view.me;
   const color = ready ? '#4c8ee8' : isThinking ? '#d97706' : active ? '#48bb78' : '#3a4250';
-  const burnPart = p.burnTokens > 0 ? ` · 🔥${p.burnTokens}` : '';
   const statusPart = isThinking
     ? ' · Думает'
     : ready
@@ -313,11 +588,15 @@ function HeroStand({
   const portrait = useMemo(() => heroTexture(heroId), [heroId]);
 
   const targeting = useGame((st) => st.ui.targeting);
+  const tokenRemovalDraft = useGame((st) => st.ui.tokenRemovalDraft);
   const tomatoMode = useGame((st) => st.ui.tomatoMode);
   const isTomatoTarget = tomatoMode && pid !== view.me;
   const currentAsk = selectActiveAsk(view, targeting);
   const isTarget =
-    currentAsk && (currentAsk.kind === 'opponent_player' || currentAsk.kind === 'any_player')
+    currentAsk &&
+    (currentAsk.kind === 'opponent_player' ||
+      currentAsk.kind === 'any_player' ||
+      currentAsk.kind === 'creature_or_player')
       ? validTargets(
           view,
           currentAsk,
@@ -325,6 +604,27 @@ function HeroStand({
           targeting?.collected ?? [],
         ).some((c) => c.kind === 'player' && c.playerId === pid)
       : false;
+
+  const heroTargetRef = useMemo<TokenRemovalTargetRef>(() => ({ kind: 'player', playerId: pid }), [pid]);
+  const tokenRemovalSpec = useMemo(() => {
+    if (currentAsk?.kind !== 'token_removal') return null;
+    const sourceId =
+      view.pending?.player === view.me
+        ? (view.pending.instanceId ?? null)
+        : (targeting?.sourceInstanceId ?? null);
+    const collected = !view.pending && targeting?.mode === 'active' ? targeting.collected : [];
+    return resolveTokenRemovalSpec(view, currentAsk, sourceId, collected);
+  }, [currentAsk, view, targeting]);
+  const heroBurnAvail =
+    tokenRemovalSpec?.targets.find((t) => t.kind === 'player' && t.playerId === pid)?.available.burn ?? 0;
+  const canRemoveHeroBurn = Boolean(
+    !p.eliminated && tokenRemovalSpec && tokenRemovalSpec.tokenTypes.includes('burn') && heroBurnAvail > 0,
+  );
+  const draftHeroBurnRemoved = canRemoveHeroBurn
+    ? draftedTokenRemovalCount(tokenRemovalDraft, heroTargetRef, 'burn')
+    : 0;
+  const effectiveHeroBurn = Math.max(0, p.burnTokens - draftHeroBurnRemoved);
+  const burnPart = effectiveHeroBurn > 0 ? ` · 🔥${effectiveHeroBurn}` : '';
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.nativeEvent.button !== 0) return;
@@ -428,6 +728,16 @@ function HeroStand({
         subtextColor={isThinking ? '#fbbf24' : '#cbd5e1'}
         position={[0, 132, 4]}
       />
+      {effectiveHeroBurn > 0 && (
+        <InteractiveTokenBadge
+          texture={burnTokenTexture(effectiveHeroBurn)}
+          position={[-48, 22, 8]}
+          scaleFactor={1.15}
+          removable={canRemoveHeroBurn}
+          onRemove={() => stepTokenRemovalDraft(heroTargetRef, 'burn', 1)}
+          onUndo={() => stepTokenRemovalDraft(heroTargetRef, 'burn', -1)}
+        />
+      )}
     </group>
   );
 }

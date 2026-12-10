@@ -10,5 +10,19 @@
   "id": "deer-465d3a9",
   "kind": "hero",
   "image": "/content/heroes/deer-465d3a9.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "additionalCost": {
+      "discardFromHand": 3
+    },
+    "mechanic": "deer_banish_higher_def",
+    "targets": [
+      {
+        "kind": "opponent_creature"
+      }
+    ],
+    "text": "Сбрось 3 карты >>> Удали выбранное существо под контролем соперника из игры, если ты контролируешь существо в этой зоне с большей защитой. (Лимит: Один раз за ход.)",
+    "oncePerTurn": true
+  }
 }

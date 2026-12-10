@@ -1,11 +1,12 @@
 import type { Draft } from 'immer';
 import { drawCards } from '../draw';
-import { dealToCreature, dealToPlayer } from '../damage';
+import { dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
 import { afterEffects } from '../deaths';
 import type { Ctx } from '../util';
-import { emit, player } from '../util';
+import { emit, player, zoneBuildings } from '../util';
 import type { MatchState, PlayerId } from '../types';
-import { teamOf } from '../zones';
+import { opponentsOf, teamOf } from '../zones';
+import { banishInstance } from '../mechanics/primitives';
 import { drainTriggers, enqueueTrigger } from '../mechanics/dispatch';
 
 /** The last non-eliminated player in seating order — the only one attacking in round 1 (docs/RULES.md). */
@@ -35,22 +36,42 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
   };
   for (const zone of p.zones) {
     ready(zone.creature);
-    ready(zone.building);
+    for (const bid of zoneBuildings(zone)) ready(bid);
   }
   ready(p.companion);
 
-  // Burn tokens ticking: each creature of the active player takes 1 damage per burnToken on it,
-  // and if player has burnTokens, player takes 1 damage per burnToken.
+  // Burn tokens ticking: strictly BEFORE start_of_turn triggers (TZ §4 Q10).
   // Гольб (golb-09f4a95): burn tokens do not damage your creatures at start of turn.
   const heroObj = ctx.catalog.getHero(p.heroId);
-  const skipCreatureBurn = heroObj?.ability?.mechanic === 'golb_burn_immunity_and_coin';
+  const heroAbilityList = [
+    ...(heroObj?.ability ? [heroObj.ability] : []),
+    ...(heroObj?.abilities ?? []),
+  ];
+  const skipCreatureBurn = heroAbilityList.some(
+    (a) => a.mechanic === 'golb_burn_immunity_and_coin' || a.mechanic === 'golb_burn_immunity',
+  );
+  // Огненный Король (flame-king-37d414d) on any alive opponent: prevent burn damage on opponent creatures
+  // and instead banish that many cards from the bottom of the owner's deck.
+  const hasFlameKingOpp = opponentsOf(draft, pid).some((oid) => {
+    const oHero = ctx.catalog.getHero(draft.players[oid]!.heroId);
+    const list = [...(oHero?.ability ? [oHero.ability] : []), ...(oHero?.abilities ?? [])];
+    return list.some((a) => a.mechanic === 'flame_king_burn_to_timeout');
+  });
   if (!skipCreatureBurn) {
     for (const zone of p.zones) {
       if (zone.creature) {
         const cInst = draft.instances[zone.creature];
         const burns = cInst?.burnTokens ?? 0;
         if (burns > 0) {
-          dealToCreature(draft, ctx, zone.creature, burns, null);
+          if (hasFlameKingOpp) {
+            for (let k = 0; k < burns && p.deck.length > 0; k++) {
+              const bottomId = p.deck.pop()!;
+              banishInstance(draft, ctx, bottomId);
+              enqueueTrigger(draft, ctx, 'on_timeout', { player: pid, targetPlayer: pid, instanceId: bottomId });
+            }
+          } else {
+            dealToCreature(draft, ctx, zone.creature, burns, null);
+          }
         }
       }
     }
@@ -59,13 +80,14 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
     dealToPlayer(draft, ctx, pid, p.burnTokens!, null);
   }
   afterEffects(draft, ctx);
-  if (draft.status === 'finished') return;
+  if (draft.status === 'finished' || p.eliminated) return;
 
   // Терпеливая Святая Пим: win if heroIceTokens > any opponent's lives at start of turn.
-  if (heroObj?.ability?.mechanic === 'patient_saint_pimm_ice_win' && (p.heroIceTokens ?? 0) > 0) {
-    const minOppLives = Math.min(
-      ...draft.order.filter((id) => id !== pid && !draft.players[id]!.eliminated).map((id) => draft.players[id]!.lives),
-    );
+  if (heroAbilityList.some((a) => a.mechanic === 'patient_saint_pimm_ice_win') && (p.heroIceTokens ?? 0) > 0) {
+    const oppLives = draft.order
+      .filter((id) => id !== pid && !draft.players[id]!.eliminated)
+      .map((id) => draft.players[id]!.lives);
+    const minOppLives = oppLives.length > 0 ? Math.min(...oppLives) : Infinity;
     if ((p.heroIceTokens ?? 0) > minOppLives) {
       draft.status = 'finished';
       draft.winners = [pid];
@@ -85,11 +107,11 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
     }
   });
 
-  // Временные перевороты земель (Воронка) возвращаются к началу хода владельца.
+  // Временные перевороты земель (Воронка) возвращаются к началу хода владельца земли.
   const expired = draft.landFlipEffects.filter((e) => e.owner === pid && e.grantedOnTurn < draft.turn);
   for (const expiredFlip of expired) {
-    const land = draft.players[expiredFlip.owner]!.lands[expiredFlip.zone]!;
-    if (land.flipped === expiredFlip.down) {
+    const land = draft.players[expiredFlip.owner]?.lands[expiredFlip.zone];
+    if (land && land.flipped === expiredFlip.down) {
       land.flipped = !expiredFlip.down;
       emit(ctx, { type: 'land_changed', player: expiredFlip.owner, zone: expiredFlip.zone, change: expiredFlip.down ? 'unflipped' : 'flipped' });
     }
@@ -109,8 +131,9 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
     draft.spellBansActive.push({ player: pid, turn: draft.turn });
   }
 
-  // Start-of-turn triggers run BEFORE free draw (PDF «Мятный Батлер / Призмо», стр. 1).
+  // Start-of-turn & start-of-next-turn triggers run BEFORE free draw (PDF «Мятный Батлер / Призмо», стр. 1).
   enqueueTrigger(draft, ctx, 'start_of_turn', { player: pid });
+  enqueueTrigger(draft, ctx, 'start_of_next_turn', { player: pid });
   drainTriggers(draft, ctx);
   afterEffects(draft, ctx);
   if ((draft as MatchState).status === 'finished' || p.eliminated) return;
@@ -127,61 +150,10 @@ function startPlayerTurn(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId): voi
   afterEffects(draft, ctx);
 }
 
-/**
- * Start a turn for the active set: one player in FFA, both allies in 2v2.
- * Each active player gets their own preparation, draw and action pool.
- */
-export function startTurn(draft: Draft<MatchState>, ctx: Ctx): void {
-  draft.turn += 1;
-  for (const pid of draft.order) draft.players[pid]!.battleReady = false;
-  for (const pid of draft.activePlayers) {
-    emit(ctx, { type: 'turn_started', player: pid, turn: draft.turn, round: draft.round });
-    startPlayerTurn(draft, ctx, pid);
-  }
-  draft.phase = 'main';
-}
-
-/** Burn leftovers, drop spell visuals and this-turn buffs, pass to the next team/player. */
-export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
-  for (const pid of draft.activePlayers) {
-    enqueueTrigger(draft, ctx, 'end_of_turn', { player: pid });
-  }
-  drainTriggers(draft, ctx);
-  afterEffects(draft, ctx);
-  if (draft.status === 'finished') return;
-  draft.castSpells = [];
-  // 'next_turn' бафы живут до конца СЛЕДУЮЩЕГО хода (docs §H12); обычные
-  // this_turn-бафы (без untilTurn) сгорают здесь же, как и раньше.
-  draft.turnBuffs = draft.turnBuffs.filter((b) => b.untilTurn !== undefined && b.untilTurn > draft.turn);
-  draft.turnCounters = {};
-  draft.turnModifiers = [];
-  draft.discounts = []; // «в этот ход» — скидки сгорают вместе с ходом
-  draft.turnPlayedCardIds = [];
-  draft.abilityUseCounts = {};
-  draft.zoneEntersThisTurn = {};
-  draft.armedFreePlays = draft.armedFreePlays.filter((a) => a.expiresTurn > draft.turn);
-  draft.armedDamageEcho = draft.armedDamageEcho.filter((a) => a.expiresTurn > draft.turn);
-  draft.armedReplacements = draft.armedReplacements.filter((a) => a.expiresTurn > draft.turn);
-  // Временный захват (bmo_card_34): вернуть существ владельцам.
-  for (const b of [...draft.borrowedCreatures]) {
-    const inst = draft.instances[b.instanceId];
-    if (!inst || inst.location !== 'field') { draft.borrowedCreatures = draft.borrowedCreatures.filter((x) => x !== b); continue; }
-    const cur = draft.players[inst.controller]!.zones[inst.zone!]!;
-    if (cur.creature === b.instanceId) cur.creature = null;
-    const back = draft.players[b.owner]!.zones[b.zone]!;
-    if (!back.creature) { back.creature = b.instanceId; inst.controller = b.owner; inst.zone = b.zone; }
-    draft.borrowedCreatures = draft.borrowedCreatures.filter((x) => x !== b);
-  }
-  for (const inst of Object.values(draft.instances)) {
-    if (inst.movedThisTurn) delete inst.movedThisTurn;
-    if (inst.enteredThisTurn) delete inst.enteredThisTurn;
-  }
-  // Активный бан заканчивается вместе с ходом, под конец снимаем полностью.
-  draft.spellBansActive = draft.spellBansActive.filter((b) => b.turn !== draft.turn);
-  for (const pid of draft.activePlayers) player(draft, pid).actions = 0;
-
+/** Advance turn rotation to the next alive player / team without ending the previous turn again. */
+export function advanceToNextAliveTurn(draft: Draft<MatchState>, ctx: Ctx): void {
   const current = draft.activePlayers;
-  const currentTeamId = draft.players[current[0]!]!.teamId;
+  const currentTeamId = draft.players[current[0]!]?.teamId ?? null;
   const lastSeat = Math.max(...current.map((pid) => draft.order.indexOf(pid)));
   let nextPid: PlayerId | null = null;
   let wrapped = false;
@@ -207,4 +179,130 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
     : [nextPid];
   draft.activePlayer = draft.activePlayers[0]!;
   startTurn(draft, ctx);
+}
+
+/**
+ * Start a turn for the active set: one player in FFA, both allies in 2v2.
+ * Each active player gets their own preparation, draw and action pool.
+ */
+export function startTurn(draft: Draft<MatchState>, ctx: Ctx): void {
+  for (let guard = 0; guard < draft.order.length; guard++) {
+    draft.turn += 1;
+    for (const pid of draft.order) draft.players[pid]!.battleReady = false;
+    for (const pid of [...draft.activePlayers]) {
+      if ((draft as MatchState).status === 'finished') return;
+      if (draft.players[pid]!.eliminated) continue;
+      emit(ctx, { type: 'turn_started', player: pid, turn: draft.turn, round: draft.round });
+      startPlayerTurn(draft, ctx, pid);
+    }
+    if ((draft as MatchState).status === 'finished') return;
+    // Remove any active players who died during startPlayerTurn (burn tokens / start_of_turn self-damage).
+    const aliveActive = draft.activePlayers.filter((pid) => !draft.players[pid]!.eliminated);
+    if (aliveActive.length > 0) {
+      draft.activePlayers = aliveActive;
+      draft.activePlayer = aliveActive[0]!;
+      draft.phase = 'main';
+      return;
+    }
+    // All active players died at start of turn — rotate cleanly to next alive player!
+    const anyAlive = draft.order.some((pid) => !draft.players[pid]!.eliminated);
+    if (!anyAlive) return;
+    advanceToNextAliveTurn(draft, ctx);
+    return;
+  }
+}
+
+/** Burn leftovers, drop spell visuals and this-turn buffs, pass to the next team/player. */
+export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
+  if (!draft.endingTurn) {
+    draft.endingTurn = true;
+    for (const pid of draft.activePlayers) {
+      if (!draft.players[pid]!.eliminated) {
+        enqueueTrigger(draft, ctx, 'end_of_turn', { player: pid });
+      }
+    }
+    drainTriggers(draft, ctx);
+    afterEffects(draft, ctx);
+    if (draft.status === 'finished') {
+      draft.endingTurn = false;
+      return;
+    }
+    if (draft.pending) return; // pause endTurn until end_of_turn pending resolves
+  }
+  if (draft.pending) return;
+  draft.endingTurn = false;
+
+  draft.castSpells = [];
+  // 'next_turn' бафы живут до конца СЛЕДУЮЩЕГО хода (docs §H12); обычные
+  // this_turn-бафы (без untilTurn) сгорают здесь же, как и раньше.
+  draft.turnBuffs = draft.turnBuffs.filter((b) => b.untilTurn !== undefined && b.untilTurn > draft.turn);
+  draft.turnCounters = {};
+  // Keep while_flipped modifiers while the granting card remains flipped in play (e.g. Огненное торнадо).
+  draft.turnModifiers = draft.turnModifiers.filter(
+    (m) =>
+      m.duration === 'while_flipped' &&
+      draft.instances[m.instanceId]?.location === 'field' &&
+      draft.instances[m.instanceId]?.flipped,
+  );
+  draft.discounts = []; // «в этот ход» — скидки сгорают вместе с ходом
+  draft.turnPlayedCardIds = [];
+  draft.abilityUseCounts = {};
+  draft.zoneEntersThisTurn = {};
+  draft.armedFreePlays = draft.armedFreePlays.filter((a) => a.expiresTurn > draft.turn);
+  draft.armedDamageEcho = draft.armedDamageEcho.filter((a) => a.expiresTurn > draft.turn);
+  draft.armedReplacements = draft.armedReplacements.filter((a) => a.expiresTurn > draft.turn);
+  draft.armedCombatSaves = (draft.armedCombatSaves ?? []).filter((a) => a.expiresTurn > draft.turn);
+  draft.rainbowHandCardIds = (draft.rainbowHandCardIds ?? []).filter((a) => a.expiresTurn > draft.turn);
+  delete draft.combatAttackOrder;
+  draft.combatCursor = null;
+
+  // Временный захват (bmo_card_34): вернуть существ владельцам (field if empty & alive, else discard/removed).
+  for (const b of [...draft.borrowedCreatures]) {
+    const inst = draft.instances[b.instanceId];
+    if (!inst || inst.location !== 'field') continue;
+    const cur = draft.players[inst.controller]!;
+    if (inst.zone !== null && cur.zones[inst.zone]?.creature === b.instanceId) {
+      cur.zones[inst.zone]!.creature = null;
+    }
+    const backPlayer = draft.players[b.owner];
+    if (!backPlayer || backPlayer.eliminated) {
+      inst.location = 'removed';
+      inst.zone = null;
+      inst.slot = null;
+      delete inst.attached;
+      delete inst.absorbed;
+      continue;
+    }
+    const back = backPlayer.zones[b.zone]!;
+    if (!back.creature) {
+      back.creature = b.instanceId;
+      inst.controller = b.owner;
+      inst.zone = b.zone;
+    } else {
+      const cardOwnerId = inst.owner ?? b.owner;
+      const cardOwner = draft.players[cardOwnerId];
+      inst.zone = null;
+      inst.slot = null;
+      resetInstanceState(inst);
+      if (cardOwner && !cardOwner.eliminated) {
+        inst.location = 'discard';
+        cardOwner.discard.push(b.instanceId);
+        emit(ctx, { type: 'card_discarded', player: cardOwnerId, instanceId: b.instanceId, cardId: inst.cardId, from: 'field' });
+      } else {
+        inst.location = 'removed';
+      }
+    }
+  }
+  draft.borrowedCreatures = [];
+
+  for (const inst of Object.values(draft.instances)) {
+    if (inst.movedThisTurn) delete inst.movedThisTurn;
+    if (inst.enteredThisTurn) delete inst.enteredThisTurn;
+    if (inst.absorbThisTurn) delete inst.absorbThisTurn;
+  }
+  // Активный бан заканчивается вместе с ходом, под конец снимаем полностью.
+  draft.spellBansActive = draft.spellBansActive.filter((b) => b.turn !== draft.turn);
+  for (const pid of draft.activePlayers) player(draft, pid).actions = 0;
+
+  advanceToNextAliveTurn(draft, ctx);
 }

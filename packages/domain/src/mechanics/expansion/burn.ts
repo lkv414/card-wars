@@ -455,8 +455,19 @@ export const flamingoFireKeeperBurnDrain: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
+  const tokenPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal');
+  if (tokenPick) {
+    for (const r of tokenPick.removals) {
+      if (r.kind === 'creature' && r.instanceId && r.token === 'burn') {
+        const inst = instance(draft, r.instanceId);
+        const take = Math.min(inst.burnTokens ?? 0, r.count);
+        inst.burnTokens = (inst.burnTokens ?? 0) - take;
+        if (take > 0) emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
+      }
+    }
+  }
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player');
+  if (pick) {
     dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
   } else {
     const opps = opponentsOf(draft, source.player);

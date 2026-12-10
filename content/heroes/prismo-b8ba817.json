@@ -10,5 +10,17 @@
   "id": "prismo-b8ba817",
   "kind": "hero",
   "image": "/content/heroes/prismo-b8ba817.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_card_played",
+    "mechanic": "prismo_land_variety_buff",
+    "text": "Один раз за ход, если ты разыграл 2 карты с разным типом земель, ты можешь положить ⚔ на своё существо.",
+    "optional": true,
+    "oncePerTurn": true,
+    "targets": [
+      {
+        "kind": "own_creature"
+      }
+    ]
+  }
 }

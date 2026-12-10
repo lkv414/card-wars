@@ -1,12 +1,15 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, killInstance } from '../damage';
+import { dealToCreature, dealToPlayer } from '../damage';
+import { destroyInstanceWithTriggers } from '../deaths';
 import { drawCards } from '../draw';
 import { rngNext } from '../rng';
 import { computeEff } from '../stats';
 import type { MatchState } from '../types';
 import { emit, instance, player } from '../util';
-import { opponentsOf, opponentZoneFor } from '../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../zones';
 import { enqueueTrigger } from './dispatch';
+import { bumpCounter } from './effects';
+import type { TargetChoice } from './types';
 import {
   addBonus,
   banishInstance,
@@ -43,11 +46,13 @@ export const prizrachnayaPechnayaBurn: MechanicHandler = (draft, ctx, source, _p
   if (!payload?.instanceId || payload.player === source.player) return;
   const inst = draft.instances[payload.instanceId];
   const srcInst = source.instanceId ? draft.instances[source.instanceId] : null;
-  if (!inst || !srcInst || payload.zone !== srcInst.zone) return;
+  if (!inst || !srcInst || srcInst.zone === null) return;
+  const opp = opponentZoneFor(draft, source.player, srcInst.zone);
+  if (!opp || payload.player !== opp.player || payload.zone !== opp.zone) return;
   if ((inst.burnTokens ?? 0) <= 0) return;
   burnPlayer(draft, ctx, inst.controller, 1, source.player);
-  const myLand = draft.players[source.player]?.lands[srcInst.zone ?? -1];
-  if (myLand?.type === 'lava') {
+  const myLand = draft.players[source.player]?.lands[srcInst.zone];
+  if (myLand && !myLand.flipped && myLand.type === 'lava') {
     burnPlayer(draft, ctx, inst.controller, 1, source.player);
   }
 };
@@ -108,6 +113,7 @@ export const phoenixFormResurrect: MechanicHandler = (draft, ctx, source) => {
     inst.flipped = false;
     p.zones[emptyZone]!.creature = id;
     emit(ctx, { type: 'card_moved', player: source.player, instanceId: id, fromZone: -1, toZone: emptyZone });
+    bumpCounter(draft, 'creature_entered', source.player);
     enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: id, cardId: inst.cardId, player: source.player, zone: emptyZone });
     placed++;
   }
@@ -226,7 +232,7 @@ export const clarenceGhostDraw: MechanicHandler = (draft, ctx, source, _p, _c, p
   drawCards(draft, ctx, source.player, 1);
 };
 
-export const darrenFlipLand: MechanicHandler = (draft, ctx, _source, _p, choices) => {
+export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices) => {
   const landPick = choices?.find((c) => c.kind === 'landscape');
   if (landPick?.kind === 'landscape') {
     const land = draft.players[landPick.player]?.lands[landPick.zone];
@@ -235,6 +241,15 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, _source, _p, choices
       draft.landFlipEffects.push({ owner: landPick.player, zone: landPick.zone, down: true, grantedOnTurn: draft.turn });
       emit(ctx, { type: 'land_changed', player: landPick.player, zone: landPick.zone, change: 'flipped' });
     }
+    return;
+  }
+  const opp = opponentsOf(draft, source.player)[0];
+  if (!opp) return;
+  const idx = draft.players[opp]!.lands.findIndex((l) => !l.flipped);
+  if (idx >= 0) {
+    draft.players[opp]!.lands[idx]!.flipped = true;
+    draft.landFlipEffects.push({ owner: opp, zone: idx, down: true, grantedOnTurn: draft.turn });
+    emit(ctx, { type: 'land_changed', player: opp, zone: idx, change: 'flipped' });
   }
 };
 
@@ -257,7 +272,15 @@ export const deerBanishHigherDef: MechanicHandler = (draft, ctx, source, _p, cho
   if (pick?.kind !== 'creature') return;
   const targetInst = draft.instances[pick.instanceId];
   if (!targetInst || targetInst.zone === null) return;
-  const ownId = player(draft, source.player).zones[targetInst.zone]?.creature;
+  const me = player(draft, source.player);
+  let ownId: string | null = null;
+  for (let z = 0; z < me.zones.length; z += 1) {
+    const opp = opponentZoneFor(draft, source.player, z);
+    if (opp && opp.player === targetInst.controller && opp.zone === targetInst.zone) {
+      ownId = me.zones[z]?.creature ?? null;
+      break;
+    }
+  }
   if (!ownId) return;
   if (computeEff(draft, ctx, ownId).defense > computeEff(draft, ctx, targetInst.id).defense) {
     banishInstance(draft, ctx, targetInst.id);
@@ -276,6 +299,19 @@ export const donJohnGrantBurnFloop: MechanicHandler = (draft, ctx, source) => {
     const oppCid = oppZ ? draft.players[oppZ.player]?.zones[oppZ.zone]?.creature : null;
     if (oppCid) burnCreature(draft, ctx, oppCid, 1, source.player);
   }
+};
+
+export const donJohnBurnFacing: MechanicHandler = (draft, ctx, source) => {
+  if (!source.instanceId) return;
+  const inst = instance(draft, source.instanceId);
+  if (inst.location !== 'field' || inst.zone === null) return;
+  if (inst.bonusAttack > 0) {
+    inst.bonusAttack -= 1;
+    emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
+  }
+  const oppZ = opponentZoneFor(draft, inst.controller, inst.zone);
+  const oppCid = oppZ ? draft.players[oppZ.player]?.zones[oppZ.zone]?.creature : null;
+  if (oppCid) burnCreature(draft, ctx, oppCid, 1, source.player);
 };
 
 export const fernReplaceDiscount: MechanicHandler = (draft, _ctx, source, _p, _c, payload) => {
@@ -346,13 +382,19 @@ export const ghostPrincessResurrectShuffle: MechanicHandler = (draft, ctx, sourc
 
 export const golbBurnImmunityAndCoin: MechanicHandler = (draft, ctx, source, _p, choices) => {
   if (!oncePerTurn(draft, `golb:${source.player}`)) return;
-  const pick = choices?.[0];
-  if (pick?.kind === 'creature') burnCreature(draft, ctx, pick.instanceId, 1, source.player);
-  else if (pick?.kind === 'landscape') freezeLand(draft, ctx, pick.player, pick.zone);
-  else {
-    const ownCid = player(draft, source.player).zones.find((z) => z.creature)?.creature;
-    if (ownCid) burnCreature(draft, ctx, ownCid, 1, source.player);
+  const opt = choices?.find((c): c is Extract<TargetChoice, { kind: 'option' }> => c.kind === 'option');
+  const creaturePick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+  const landPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape');
+  if (opt?.option === 'Заморозь землю' || (!opt && landPick)) {
+    if (landPick) freezeLand(draft, ctx, landPick.player, landPick.zone);
+    return;
   }
+  if (creaturePick) {
+    burnCreature(draft, ctx, creaturePick.instanceId, 1, source.player);
+    return;
+  }
+  const ownCid = player(draft, source.player).zones.find((z) => z.creature)?.creature;
+  if (ownCid) burnCreature(draft, ctx, ownCid, 1, source.player);
 };
 
 export const hotDogPrincessTurnBuff: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
@@ -364,10 +406,15 @@ export const hotDogPrincessTurnBuff: MechanicHandler = (draft, ctx, source, _p, 
   }
 };
 
-export const hunsonLifeChangeFreeze: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+export const hunsonLifeChangeFreeze: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
   if (payload?.player !== source.player) return;
   if (!oncePerTurn(draft, `hunson_freeze:${source.player}`)) return;
-  for (const pid of draft.order) {
+  const landPick = choices?.find((c) => c.kind === 'landscape');
+  if (landPick?.kind === 'landscape') {
+    freezeLand(draft, ctx, landPick.player, landPick.zone);
+    return;
+  }
+  for (const pid of alivePlayerIds(draft)) {
     const idx = draft.players[pid]!.lands.findIndex((l) => !l.frozen);
     if (idx >= 0) {
       freezeLand(draft, ctx, pid, idx);
@@ -378,7 +425,7 @@ export const hunsonLifeChangeFreeze: MechanicHandler = (draft, ctx, source, _p, 
 
 export const hunsonSacrificeBurn: MechanicHandler = (draft, ctx, source, _p, choices) => {
   const creaturePick = choices?.find((c) => c.kind === 'creature');
-  if (creaturePick?.kind === 'creature') killInstance(draft, ctx, creaturePick.instanceId);
+  if (creaturePick?.kind === 'creature') destroyInstanceWithTriggers(draft, ctx, creaturePick.instanceId);
   const oppPick = choices?.find((c) => c.kind === 'player');
   const opp = oppPick?.kind === 'player' ? oppPick.playerId : opponentsOf(draft, source.player)[0];
   if (opp) burnPlayer(draft, ctx, opp, 1, source.player);
@@ -396,8 +443,17 @@ export const magicManSpellDraw: MechanicHandler = (draft, ctx, source, _p, choic
   drawCards(draft, ctx, source.player, 1);
 };
 
-export const marshallLeeDeathPing: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+export const marshallLeeDeathPing: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
   if (payload?.player !== source.player || !draft.activePlayers.includes(source.player)) return;
+  const pick = choices?.[0];
+  if (pick?.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, null);
+    return;
+  }
+  if (pick?.kind === 'player') {
+    dealToPlayer(draft, ctx, pick.playerId, 1, null);
+    return;
+  }
   const opp = opponentsOf(draft, source.player)[0];
   if (opp) dealToPlayer(draft, ctx, opp, 1, null);
 };
@@ -458,7 +514,7 @@ export const orgalorgSacrificeDig: MechanicHandler = (draft, ctx, source, _p, ch
   const sacId = sacPick?.kind === 'creature' ? sacPick.instanceId : p.zones.find((z) => z.creature)?.creature;
   if (!sacId) return;
   const sacAtk = computeEff(draft, ctx, sacId).attack;
-  killInstance(draft, ctx, sacId);
+  destroyInstanceWithTriggers(draft, ctx, sacId);
   while (p.deck.length > 0) {
     const topId = p.deck.shift()!;
     const inst = instance(draft, topId);
@@ -471,6 +527,7 @@ export const orgalorgSacrificeDig: MechanicHandler = (draft, ctx, source, _p, ch
         inst.slot = 'creature';
         p.zones[emptyZone]!.creature = topId;
         emit(ctx, { type: 'card_moved', player: source.player, instanceId: topId, fromZone: -1, toZone: emptyZone });
+        bumpCounter(draft, 'creature_entered', source.player);
         enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: topId, cardId: inst.cardId, player: source.player, zone: emptyZone });
         break;
       }
@@ -486,9 +543,14 @@ export const partyGodMoveBuff: MechanicHandler = (draft, _ctx, source, _p, _c, p
   draft.turnBuffs.push({ instanceId: payload.instanceId, stat: 'attack', amount: 1, grantedOnTurn: draft.turn });
 };
 
-export const peppermintButlerLeavePing: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+export const peppermintButlerLeavePing: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
   if (payload?.player !== source.player) return;
   if (!oncePerTurn(draft, `peppermint_leave:${source.player}`)) return;
+  const pick = choices?.find((c) => c.kind === 'creature');
+  if (pick?.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 2, null);
+    return;
+  }
   for (const opp of opponentsOf(draft, source.player)) {
     const target = draft.players[opp]!.zones.find((z) => z.creature)?.creature;
     if (target) {
@@ -510,11 +572,12 @@ export const princeGumballTimeoutDraw: MechanicHandler = (draft, ctx, source, _p
   drawCards(draft, ctx, source.player, 1);
 };
 
-export const prismoLandVarietyBuff: MechanicHandler = (draft, ctx, source) => {
+export const prismoLandVarietyBuff: MechanicHandler = (draft, ctx, source, _p, choices) => {
   const types = new Set(draft.turnPlayedCardIds.map((cid) => ctx.catalog.getCard(cid)?.landType).filter(Boolean));
   if (types.size < 2) return;
   if (!oncePerTurn(draft, `prismo:${source.player}`)) return;
-  const ownCid = player(draft, source.player).zones.find((z) => z.creature)?.creature;
+  const pick = choices?.find((c) => c.kind === 'creature');
+  const ownCid = pick?.kind === 'creature' ? pick.instanceId : player(draft, source.player).zones.find((z) => z.creature)?.creature;
   if (ownCid) addBonus(draft, ctx, ownCid, 1, 1);
 };
 
@@ -550,7 +613,7 @@ export const theLichSacrificeAction: MechanicHandler = (draft, ctx, source, _p, 
   const pick = choices?.find((c) => c.kind === 'creature');
   const sacId = pick?.kind === 'creature' ? pick.instanceId : player(draft, source.player).zones.find((z) => z.creature)?.creature;
   if (!sacId) return;
-  killInstance(draft, ctx, sacId);
+  destroyInstanceWithTriggers(draft, ctx, sacId);
   const p = player(draft, source.player);
   p.actions += 1;
   emit(ctx, { type: 'actions_changed', player: source.player, actions: p.actions });
@@ -610,11 +673,13 @@ export const HERO_AND_PASSIVE_EXPANSION_MECHANICS: Record<string, MechanicHandle
   death_flip_land_burn: deathFlipLandBurn,
   deer_banish_higher_def: deerBanishHigherDef,
   don_john_grant_burn_floop: donJohnGrantBurnFloop,
+  don_john_burn_facing: donJohnBurnFacing,
   fern_replace_discount: fernReplaceDiscount,
   flame_king_burn_to_timeout: flameKingBurnToTimeout,
   flame_princess_mass_burn: flamePrincessMassBurn,
   football_draw_heal: footballDrawHeal,
   ghost_princess_resurrect_shuffle: ghostPrincessResurrectShuffle,
+  golb_burn_immunity: noopPassive,
   golb_burn_immunity_and_coin: golbBurnImmunityAndCoin,
   goose_goose_letter_discount: noopPassive,
   grob_gob_glob_grod_aura: noopPassive,

@@ -10,5 +10,9 @@
   "id": "grob-gob-glob-grod-eb91a31",
   "kind": "hero",
   "image": "/content/heroes/grob-gob-glob-grod-eb91a31.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "grob_gob_glob_grod_aura",
+    "text": "Пока ты контролируешь 4 существа с общей стоимостью 8 или больше, твои существа получают +3 к атаке в твой ход."
+  }
 }

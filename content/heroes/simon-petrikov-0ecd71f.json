@@ -10,5 +10,10 @@
   "id": "simon-petrikov-0ecd71f",
   "kind": "hero",
   "image": "/content/heroes/simon-petrikov-0ecd71f.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_ice_token_removed",
+    "mechanic": "simon_petrikov_ice_draw",
+    "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту."
+  }
 }

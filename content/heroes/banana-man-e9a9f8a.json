@@ -10,5 +10,21 @@
   "id": "banana-man-e9a9f8a",
   "kind": "hero",
   "image": "/content/heroes/banana-man-e9a9f8a.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "banana_man_bottom_peek",
+    "targets": [
+      {
+        "kind": "choose_option",
+        "options": [
+          "deck_top",
+          "discard"
+        ],
+        "label": "Нижняя карта колоды"
+      }
+    ],
+    "text": "Один раз за ход, ты можешь посмотреть нижнюю карту своей колоды и сбросить её, либо положить на наверх колоды.",
+    "oncePerTurn": true
+  }
 }

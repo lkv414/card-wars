@@ -21,7 +21,7 @@
       "trigger": "on_leave_play",
       "conditions": [
         {
-          "kind": "while_self_flipped"
+          "kind": "while_self_ready"
         }
       ],
       "effect": {

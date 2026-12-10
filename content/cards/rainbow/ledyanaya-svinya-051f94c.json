@@ -29,7 +29,7 @@
       },
       "targets": [
         {
-          "kind": "own_landscape",
+          "kind": "lane_landscape",
           "filter": {
             "landType": "ice"
           }

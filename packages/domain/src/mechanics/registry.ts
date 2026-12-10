@@ -61,6 +61,9 @@ import {
   blacksmithDiscardBuff,
   homeschoolingDraw,
   plumpPenguinOnHeal,
+  burnCreatureAndLavaOpponent,
+  assassinStiltsBuffAction,
+  absorbNoop,
 } from './handlers-audit';
 import { EXPANSION_MECHANICS } from './handlers-expansion';
 import { HERO_AND_PASSIVE_EXPANSION_MECHANICS } from './heroes-expansion';
@@ -198,6 +201,9 @@ export const MECHANICS: Record<string, MechanicHandler> = {
   blacksmith_discard_buff: blacksmithDiscardBuff,
   homeschooling_draw: homeschoolingDraw,
   plump_penguin_on_heal: plumpPenguinOnHeal,
+  burn_creature_and_lava_opponent: burnCreatureAndLavaOpponent,
+  assassin_stilts_buff_action: assassinStiltsBuffAction,
+  absorb: absorbNoop,
   ...EXPANSION_MECHANICS,
   ...HERO_AND_PASSIVE_EXPANSION_MECHANICS,
 };

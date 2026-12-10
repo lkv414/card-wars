@@ -68,6 +68,7 @@ export interface HandCardVisualState {
 export function resolveHandCardVisual(
   card: HandCardView | undefined,
   printedCost?: number,
+  isPlayableFree?: boolean,
 ): HandCardVisualState {
   const baseCost = card?.baseCost ?? printedCost;
   const effectiveCost = card?.effectiveCost ?? baseCost;
@@ -77,7 +78,10 @@ export function resolveHandCardVisual(
   let costBadgeText: string | null = null;
   let rumbleMinCost: number | null = null;
 
-  if (baseCost !== undefined && effectiveCost !== undefined) {
+  if (isPlayableFree === true) {
+    costBadgeKind = 'free';
+    costBadgeText = '0⚡';
+  } else if (baseCost !== undefined && effectiveCost !== undefined) {
     if (baseCost > 0 && effectiveCost === 0) {
       costBadgeKind = 'free';
       costBadgeText = '0⚡';
@@ -136,8 +140,9 @@ export function resolveDragHoverVisual(
   printedCost: number | undefined,
   hoveredZone: number | null,
   landFrozen: boolean | undefined,
+  isPlayableFree?: boolean,
 ): DragHoverVisualState {
-  const base = resolveHandCardVisual(card, printedCost);
+  const base = resolveHandCardVisual(card, printedCost, isPlayableFree);
   if (hoveredZone === null) {
     return {
       borderKind: base.primaryKind,

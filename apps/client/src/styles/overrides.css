@@ -13,6 +13,7 @@
   /* Settings Modal */
   .cw-settings-dialog {
     width: min(440px, 92vw);
+    max-height: calc(100dvh - 24px);
     margin: auto;
     padding: 18px;
     border: 3px solid var(--cw-ink);
@@ -23,6 +24,11 @@
   .cw-settings-dialog::backdrop {
     background: rgba(16, 24, 18, 0.72);
     backdrop-filter: blur(4px);
+  }
+
+  html[data-quality='low'] .cw-settings-dialog::backdrop,
+  html[data-quality='low'] .cw-lobby-deck-dialog::backdrop {
+    backdrop-filter: none;
   }
 
   .cw-settings-head {
@@ -38,6 +44,10 @@
   }
 
   .cw-settings-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -96,6 +106,12 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
+  }
+
+  @container deck-card (inline-size >= 310px) {
+    .ui-v2 .deck-actions {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   /* Redesigned Mode-Aware Lobby */
@@ -175,6 +191,18 @@
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+  }
+
+  .ui-v2 .lobby-save-notice {
+    padding: 8px 14px;
+    border-radius: 12px;
+    border: 2px solid var(--cw-ink);
+    background: #dff5e3;
+    color: #184d22;
+    font-size: 13px;
+    font-weight: 800;
+    text-align: center;
+    box-shadow: var(--ui-shadow-sm);
   }
 
   .ui-v2 .lobby-topbar-status,
@@ -313,26 +341,40 @@
   .ui-v2 .lobby-player__deck,
   .ui-v2 .lobby-player__deck.ok,
   .ui-v2 .you-mark,
-  .ui-v2 .lobby-seal-stamp.is-waiting,
   .ui-v2 .lobby-seal-stamp.is-empty {
     color: #16100b;
+  }
+
+  .ui-v2 .lobby-seal-stamp.is-waiting {
+    background: #ede0be;
+    color: #16100b;
+    border: 1.5px solid var(--cw-ink);
   }
 
   .ui-v2 .lobby-player__name {
     font-weight: 800;
   }
 
-  .ui-v2 .lobby-player__deck.clickable {
+  .ui-v2 button.lobby-player__deck.clickable {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    padding: 3px var(--space-2);
+    padding: 4px 10px;
     border-radius: 8px;
     background: rgba(59, 41, 33, 0.08);
-    border: 1.5px solid rgba(59, 41, 33, 0.22);
+    border: 1.5px solid rgba(59, 41, 33, 0.28);
     width: fit-content;
     max-width: 100%;
+    font-size: 13px;
     font-weight: 700;
+    text-align: left;
+    color: #16100b;
+    cursor: pointer;
+  }
+
+  .ui-v2 button.lobby-player__deck.clickable:hover {
+    background: rgba(59, 41, 33, 0.14);
+    border-color: var(--cw-ink);
   }
 
   .ui-v2 .lobby-my-deck-bar {
@@ -524,13 +566,71 @@
       gap: 8px;
     }
 
+    .cw-dialog--card-zoom .card-zoom-layout {
+      grid-template-columns: minmax(136px, 28vh) minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+
     .card-zoom-art-wrap {
-      max-width: 120px;
+      max-width: none;
+      width: 100%;
+    }
+
+    .card-zoom-art {
+      max-height: calc(100dvh - 102px);
+      width: auto;
+      max-width: 100%;
+      margin-inline: auto;
+    }
+
+    .card-zoom-info {
+      gap: 7px;
+      font-size: 12.5px;
+    }
+
+    .card-zoom-abilities {
+      padding: 8px 10px;
+      gap: 5px;
+    }
+
+    .card-zoom-ability {
+      padding: 6px 8px;
+      font-size: 12.5px;
     }
   }
 
-  @media (max-width: 960px) {
+  /* Portrait phones & tablets (unified DOM breakpoint) */
+  @media (max-width: 680px), (max-width: 1200px) and (orientation: portrait) {
+    .ui-v2.lobby-room {
+      align-items: flex-start;
+      padding: 12px 10px 28px;
+    }
+
     .ui-v2 .lobby-shell {
+      grid-template-columns: 1fr;
+    }
+
+    .ui-v2 .lobby-arena {
+      min-height: 0;
+      padding: 12px;
+    }
+  }
+
+  @media (min-width: 680px) and (max-width: 1200px) and (orientation: portrait) {
+    .ui-v2 .decks-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ui-v2 .lobby-players__list--ffa,
+    .ui-v2 .lobby-players__list--neighbors,
+    .ui-v2 .lobby-players__list--wall {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 679.98px) {
+    .ui-v2 .decks-grid {
       grid-template-columns: 1fr;
     }
 
@@ -550,6 +650,166 @@
     .ui-v2 .lobby-players__list--wall .lobby-seat-3 {
       order: initial;
     }
+  }
+
+  /* Short-height landscape (800x360, 956x440) across Menu, Decks, and Lobby */
+  @media (min-width: 680.02px) and (orientation: landscape) and (max-height: 540px) {
+    .ui-v2.main-menu,
+    .ui-v2.treehouse-menu {
+      align-items: flex-start;
+      overflow-y: auto;
+      padding: 10px 16px;
+    }
+
+    .ui-v2 .main-menu-panel.cw-felt-box {
+      padding: 12px 16px;
+      gap: 10px;
+    }
+
+    .ui-v2 .menu-header-sign {
+      margin-bottom: 0;
+    }
+
+    .ui-v2 .menu-title-logo {
+      font-size: clamp(24px, 6.5vh, 34px);
+      margin: 0 0 4px;
+    }
+
+    .ui-v2 .main-menu-subtitle {
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .ui-v2 .main-menu-form {
+      padding: 10px 12px;
+      gap: 8px;
+    }
+
+    .ui-v2 .main-menu-form .cw-btn-3d.btn-lg {
+      padding: 9px 16px;
+      font-size: 1rem;
+    }
+
+    .ui-v2 .main-menu-foot {
+      margin-top: 6px;
+      padding-top: 8px;
+      gap: 6px;
+    }
+
+    .ui-v2.decks-page {
+      padding: 10px 14px 24px;
+    }
+
+    .ui-v2 .decks-header {
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+
+    .ui-v2 .decks-title h1 {
+      font-size: 22px;
+    }
+
+    .ui-v2 .decks-import-bar {
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+
+    .ui-v2 .decks-grid {
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+
+    .ui-v2.lobby-room {
+      align-items: flex-start;
+      padding: 8px 10px;
+    }
+
+    .ui-v2 .lobby-shell {
+      grid-template-columns: minmax(0, 1fr) clamp(230px, 30vw, 290px);
+      gap: 8px 10px;
+    }
+
+    .ui-v2 .lobby-topbar-pill {
+      min-height: 36px;
+      padding: 4px 10px;
+      font-size: 13px;
+    }
+
+    .ui-v2 .lobby-arena {
+      min-height: 0;
+      padding: 10px;
+      gap: 8px;
+    }
+
+    .ui-v2 .lobby-battle-map {
+      padding: 6px 10px;
+      gap: 4px 10px;
+    }
+
+    .ui-v2 .lobby-players__list {
+      grid-auto-rows: minmax(108px, auto);
+      gap: 8px;
+    }
+
+    .ui-v2 .lobby-player {
+      padding: 8px;
+      gap: 6px;
+    }
+
+    .ui-v2 .lobby-sidebar {
+      padding: 10px;
+      gap: 8px;
+    }
+
+    .ui-v2 .lobby-sidebar-head h1 {
+      font-size: 17px;
+    }
+
+    .ui-v2 .lobby-settings {
+      padding: 10px;
+      gap: 6px;
+    }
+  }
+
+  /* Coarse pointer lobby touch targets & 16px selects */
+  @media (hover: none), (pointer: coarse) {
+    .ui-v2 .lobby-code-copy-btn {
+      min-width: 44px;
+      min-height: 44px;
+      height: 44px;
+    }
+
+    .ui-v2 button.lobby-player__deck.clickable {
+      min-height: 44px;
+    }
+
+    .ui-v2 .lobby-my-deck-bar__row select,
+    .ui-v2 .lobby-settings select,
+    .ui-v2 .lobby-bot-deck-select {
+      font-size: 16px;
+      min-height: 44px;
+    }
+  }
+
+  /* iOS PWA Dialog inside CwDialog */
+  .pwa-modal-dialog {
+    width: min(480px, 94vw);
+    color: var(--cw-ink);
+  }
+
+  .pwa-modal-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pwa-modal-dialog .cw-dialog__head h2 {
+    color: var(--cw-ink);
+    text-shadow: none;
+  }
+
+  .pwa-modal-dialog .pwa-modal-subtitle {
+    margin: 0;
   }
 
   /* Tomato Splatters & Banner */
@@ -582,6 +842,19 @@
     width: 170px;
     height: 170px;
     animation: cwTomatoSplatAnim 2.4s ease-out forwards;
+  }
+
+  .game-sidebar.hud-sidebar.collapsed :is(.hud-sidebar-action-btn, .hud-sidebar-battle-btn, .hud-sidebar-danger-btn),
+  .game-sidebar.hud-sidebar.collapsed :is(.hud-sidebar-action-btn, .hud-sidebar-battle-btn, .hud-sidebar-danger-btn).cw-btn-3d {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    position: relative;
+    flex: 0 0 auto;
   }
 
   .cw-tomato-banner {

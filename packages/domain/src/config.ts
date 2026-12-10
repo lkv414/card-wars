@@ -3,6 +3,8 @@
 export interface GameConfig {
   startingLives: number;
   teamStartingLives: number;
+  /** Optional explicit FFA life ceiling (defaults to startingLives, docs/CONFIG.md). */
+  maxLives?: number;
   teamSize: number;
   minPlayers: number;
   maxPlayers: number;

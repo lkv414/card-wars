@@ -18,26 +18,21 @@
   "abilities": [
     {
       "kind": "active",
-      "text": "ФЛЮП >>> Огненное торнадо получает +3 к атаке пока применено.",
-      "cost": 0
-    },
-    {
-      "kind": "passive",
+      "cost": 0,
       "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "this_creature"
-        },
-        "stat": "attack",
-        "amount": 3,
-        "duration": "aura"
-      },
-      "conditions": [
-        {
-          "kind": "while_self_flipped"
+        "op": "grant_modifier",
+        "duration": "while_flipped",
+        "modifier": {
+          "op": "stat_buff",
+          "target": {
+            "kind": "this_creature"
+          },
+          "stat": "attack",
+          "amount": 3,
+          "duration": "aura"
         }
-      ],
-      "text": "Огненное торнадо получает +3 к атаке пока применено."
+      },
+      "text": "ФЛЮП >>> +3 к атаке пока Флюпнуто."
     }
   ]
 }

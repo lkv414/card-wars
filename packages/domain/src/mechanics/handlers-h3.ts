@@ -1,5 +1,6 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, killInstance } from '../damage';
+import { dealToCreature, dealToPlayer } from '../damage';
+import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { emit, instance, player } from '../util';
 import { computeEff } from '../stats';
@@ -8,7 +9,8 @@ import { pickRandom } from '../rng';
 import type { Ctx } from '../util';
 import type { MatchState } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
-import { noteDiscard } from './effects';
+import { bumpCounter, noteDiscard } from './effects';
+import { enqueueTrigger } from './dispatch';
 
 /**
  * Move a field creature to an empty zone, keeping its controller (docs §H3).
@@ -30,6 +32,7 @@ function moveToEmptyZone(
     : [...opponentsOf(draft, source.player), source.player];
   for (const pid of candidates) {
     const p = draft.players[pid]!;
+    if (p.eliminated) continue;
     const zone = p.zones.findIndex((z) => !z.creature);
     if (zone < 0) continue;
     draft.players[inst.controller]!.zones[from]!.creature = null;
@@ -38,6 +41,8 @@ function moveToEmptyZone(
     inst.controller = pid;
     inst.movedThisTurn = true;
     emit(ctx, { type: 'card_moved', player: pid, instanceId: id, fromZone: from, toZone: zone });
+    bumpCounter(draft, 'line_change', pid);
+    enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: id, player: pid, zone });
     return true;
   }
   return false;
@@ -48,7 +53,7 @@ export const startTurnMoveOrDiscard: MechanicHandler = (draft, ctx, source, para
   if (!source.instanceId) return;
   const wantOpponent = params?.fallback === 'opponent_land';
   if (moveToEmptyZone(draft, ctx, source, !wantOpponent)) return;
-  killInstance(draft, ctx, source.instanceId);
+  destroyInstanceWithTriggers(draft, ctx, source.instanceId);
 };
 
 /** «Когда … вступает в игру, перемести его на пустую землю» (поп-десанты). */
@@ -71,7 +76,7 @@ export const selfDamageThenDestroy: MechanicHandler = (draft, ctx, source, _para
   const inst = instance(draft, pick.instanceId);
   const remaining = Math.max(0, computeEff(draft, ctx, pick.instanceId).defense - inst.damage);
   if (remaining > 0) dealToPlayer(draft, ctx, source.player, remaining, null);
-  killInstance(draft, ctx, pick.instanceId);
+  destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
 };
 
 /**

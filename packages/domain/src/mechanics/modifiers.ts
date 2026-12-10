@@ -1,9 +1,8 @@
-import { instance, player } from '../util';
+import { instance, player, zoneBuildings } from '../util';
 import type { Ctx } from '../util';
 import { DomainError } from '../errors';
 import type { CardData, MatchState, PlayerId } from '../types';
-import { teamOf } from '../zones';
-import { opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor, teamOf, teammatesOf } from '../zones';
 import { resolveTarget, type ResolvedTarget, type TargetRef } from './resolve';
 import type { EffectSource } from './source';
 import type {
@@ -183,11 +182,12 @@ export function auraContributions(
       });
     }
   });
-  // Inherited stat_buff auras from adjacent buildings (Исследовательский центр, FAQ).
-  forEachInheritedBuildingAbility(draft, ctx, (carrierSource, donorSource, ability) => {
+  // Inherited stat_buff auras from adjacent buildings (Исследовательский центр, Кисонька-Вязанька, FAQ).
+  forEachInheritedBuildingAbility(draft, ctx, (carrierSource, donorSource, ability, _idx, carrierIsCreature) => {
     const effect = ability.effect;
     if (!effect || Array.isArray(effect) || effect.op !== 'stat_buff' || effect.duration !== 'aura') return;
-    if (!conditionsHold(draft, ctx, donorSource, ability.conditions, undefined)) return;
+    if (carrierIsCreature && carrierSource.instanceId !== forInstanceId) return;
+    if (!conditionsHold(draft, ctx, carrierSource, ability.conditions, undefined)) return;
     const targets = resolveTarget(draft, ctx, effect.target, carrierSource, undefined);
     for (const target of targets) {
       if (target.kind !== 'creature' || target.instanceId !== forInstanceId) continue;
@@ -206,36 +206,44 @@ export function auraContributions(
   return out;
 }
 
-function forEachInheritedBuildingAbility(
+export function forEachInheritedBuildingAbility(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
-  fn: (carrierSource: EffectSource, donorSource: EffectSource, ability: AbilitySpec) => void,
+  fn: (
+    carrierSource: EffectSource,
+    donorSource: EffectSource,
+    ability: AbilitySpec,
+    abilityIndex: number,
+    carrierIsCreature: boolean,
+  ) => void,
 ): void {
   const muted = mutedInstanceIds(draft, ctx);
-  for (const pid of draft.order) {
+  for (const pid of alivePlayerIds(draft)) {
     const p = draft.players[pid]!;
     for (let z = 0; z < p.zones.length; z++) {
-      const slots = [p.zones[z]!.creature, p.zones[z]!.building];
+      const slots = [p.zones[z]!.creature, ...zoneBuildings(p.zones[z]!)];
       for (const hid of slots) {
         if (!hid || muted.has(hid)) continue;
-        const hCard = ctx.catalog.getCard(draft.instances[hid]!.cardId);
+        const hInst = draft.instances[hid]!;
+        const hCard = ctx.catalog.getCard(hInst.cardId);
         if (!hCard?.abilities?.some(
           (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
         )) continue;
         const carrierSource: EffectSource = { player: pid, instanceId: hid };
+        const carrierIsCreature = hInst.slot === 'creature';
         for (const nz of [z - 1, z + 1]) {
           if (nz < 0 || nz >= p.zones.length) continue;
-          const bid = p.zones[nz]!.building;
-          if (!bid || muted.has(bid)) continue;
-          const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
-          if (!bCard?.abilities) continue;
-          if (bCard.abilities.some(
-            (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
-          )) continue;
-          const donorSource: EffectSource = { player: pid, instanceId: bid };
-          for (const a of bCard.abilities) {
-            if (a.kind !== 'passive' || a.trigger !== undefined) continue;
-            fn(carrierSource, donorSource, a);
+          for (const bid of zoneBuildings(p.zones[nz]!)) {
+            if (muted.has(bid)) continue;
+            const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
+            if (!bCard?.abilities) continue;
+            if (bCard.abilities.some(
+              (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
+            )) continue;
+            const donorSource: EffectSource = { player: pid, instanceId: bid };
+            bCard.abilities.forEach((a, abilityIndex) => {
+              fn(carrierSource, donorSource, a, abilityIndex, carrierIsCreature);
+            });
           }
         }
       }
@@ -266,6 +274,14 @@ export function mutedInstanceIds(
   return out;
 }
 
+export function isMuted(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  instanceId: string,
+): boolean {
+  return mutedInstanceIds(draft, ctx).has(instanceId);
+}
+
 /** Run `fn` for every ability of every live source (field instances + heroes). */
 export function forSource(
   draft: MatchState,
@@ -286,10 +302,10 @@ function forSourceRaw(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   fn: (source: EffectSource, ability: AbilitySpec, abilityIndex: number) => void,
 ): void {
-  for (const pid of draft.order) {
+  for (const pid of alivePlayerIds(draft)) {
     const p = draft.players[pid]!;
     for (const zone of p.zones) {
-      for (const id of [zone.creature, zone.building]) {
+      for (const id of [zone.creature, ...zoneBuildings(zone)]) {
         if (!id) continue;
         const inst = instance(draft, id);
         const card = ctx.catalog.getCard(inst.cardId);
@@ -310,12 +326,15 @@ function forSourceRaw(
     if (hero?.ability) {
       fn({ player: pid, instanceId: null }, hero.ability, 0);
     }
+    if (hero?.abilities) {
+      hero.abilities.forEach((ab, idx) => fn({ player: pid, instanceId: null }, ab, idx + 1));
+    }
   }
   // Modifiers granted mid-turn by abilities act as pseudo-abilities in scans.
   for (const granted of draft.turnModifiers) {
     const inst = draft.instances[granted.instanceId];
-    if (!inst) continue;
-    if (granted.duration === 'while_flipped' && !inst.flipped) continue;
+    if (!inst || draft.players[inst.controller]?.eliminated) continue;
+    if (granted.duration === 'while_flipped' && (!inst.flipped || inst.location !== 'field')) continue;
     fn({ player: inst.controller, instanceId: granted.instanceId }, { kind: 'passive', effect: granted.effect, text: '' }, -1);
   }
 }
@@ -460,7 +479,9 @@ export function conditionsHold(
         const me = draft.players[source.player]!;
         for (const nz of [src.zone - 1, src.zone + 1]) {
           if (nz < 0 || nz >= me.zones.length) continue;
-          if (me.zones[nz]!.creature || draft.players[opponentsOf(draft, source.player)[0] ?? '']?.zones[nz]?.creature) return false;
+          if (me.zones[nz]!.creature) return false;
+          const opp = opponentZoneFor(draft, source.player, nz);
+          if (opp && draft.players[opp.player]?.zones[opp.zone]?.creature) return false;
         }
         break;
       }
@@ -538,12 +559,13 @@ export function conditionsHold(
         if (!draft.activePlayers.includes(source.player)) return false;
         break;
       case 'while_own_card_in_play': {
-        const inPlay = p.zones.some((zone) => {
-          const id = zone.creature ?? zone.building;
-          if (id === null || draft.instances[id]!.cardId !== cond.cardId) return false;
-          if (cond.minDamage !== undefined && draft.instances[id]!.damage < cond.minDamage) return false;
-          return true;
-        });
+        const inPlay = p.zones.some((zone) =>
+          [zone.creature, ...zoneBuildings(zone)].some((id) => {
+            if (!id || draft.instances[id]!.cardId !== cond.cardId) return false;
+            if (cond.minDamage !== undefined && draft.instances[id]!.damage < cond.minDamage) return false;
+            return true;
+          }),
+        );
         if (!inPlay) return false;
         break;
       }
@@ -552,8 +574,19 @@ export function conditionsHold(
         break;
       case 'if_payload_zone_matches_self': {
         const src = source.instanceId ? instance(draft, source.instanceId) : null;
+        if (!src || src.zone === null || payload?.zone === undefined || payload.zone === null || !payload.player) return false;
+        if (payload.player === source.player) {
+          if (payload.zone !== src.zone) return false;
+        } else {
+          const opp = opponentZoneFor(draft, source.player, src.zone);
+          if (!opp || opp.player !== payload.player || opp.zone !== payload.zone) return false;
+        }
+        break;
+      }
+      case 'if_payload_zone_own_creature': {
+        const src = source.instanceId ? instance(draft, source.instanceId) : null;
         if (!src || src.zone === null || payload?.zone === undefined || payload.zone === null) return false;
-        if (payload.zone !== src.zone) return false;
+        if (payload.player !== source.player || payload.zone !== src.zone) return false;
         break;
       }
       case 'while_played_land_type': {
@@ -568,7 +601,7 @@ export function conditionsHold(
         break;
       }
       case 'while_no_tokens_in_play': {
-        const total = draft.order.reduce((sum, pid) => sum + draft.players[pid]!.lands.reduce((s, l) => s + l.iceTokens, 0), 0);
+        const total = alivePlayerIds(draft).reduce((sum, pid) => sum + draft.players[pid]!.lands.reduce((s, l) => s + l.iceTokens, 0), 0);
         if (total > 0) return false;
         break;
       }
@@ -586,9 +619,18 @@ export function conditionsHold(
         break;
       }
       case 'while_distinct_lands': {
-        const distinct = distinctLandTypes(p.lands.filter((l) => !l.flipped).map((l) => l.type));
+        const distinct = effectiveDistinctLandTypes(draft, ctx, source.player);
         if (cond.min !== undefined && distinct < cond.min) return false;
         if (cond.max !== undefined && distinct > cond.max) return false;
+        break;
+      }
+      case 'while_self_ready': {
+        const src = source.instanceId ? instance(draft, source.instanceId) : null;
+        const flipped =
+          payload?.instanceId && payload.instanceId === source.instanceId && payload.wasFlipped !== undefined
+            ? payload.wasFlipped
+            : Boolean(src?.flipped);
+        if (flipped) return false;
         break;
       }
       case 'while_self_flipped': {
@@ -631,7 +673,9 @@ export function conditionsHold(
         break;
       }
       case 'while_land_count': {
-        const count = p.lands.filter((l) => !l.flipped && l.type === cond.landType).length;
+        const count =
+          p.lands.filter((l) => !l.flipped && l.type === cond.landType).length +
+          landCountModifier(draft, ctx, source.player, cond.landType);
         if (cond.min !== undefined && count < cond.min) return false;
         if (cond.max !== undefined && count > cond.max) return false;
         break;
@@ -639,20 +683,9 @@ export function conditionsHold(
       case 'while_lane_ice_token': {
         const src = source.instanceId ? instance(draft, source.instanceId) : null;
         if (!src || src.zone === null) return false;
-        let tokens = 0;
-        for (const pid of draft.order) {
-          const other = draft.players[pid]!;
-          if (other.zones.length !== draft.players[source.player]!.zones.length) continue;
-          for (const zone of [src.zone]) {
-            // Своя земля линии; зеркальная — у каждого противника напротив.
-            tokens += other.lands[zone]?.iceTokens ?? 0;
-            if (pid !== source.player) continue;
-            const mirror = other.zones.length - 1 - zone;
-            for (const enemyId of opponentsOf(draft, source.player)) {
-              tokens += draft.players[enemyId]!.lands[mirror]?.iceTokens ?? 0;
-            }
-          }
-        }
+        let tokens = p.lands[src.zone]?.iceTokens ?? 0;
+        const opp = opponentZoneFor(draft, source.player, src.zone);
+        if (opp) tokens += draft.players[opp.player]!.lands[opp.zone]?.iceTokens ?? 0;
         if (tokens < cond.min) return false;
         break;
       }
@@ -685,7 +718,7 @@ export function conditionsHold(
       case 'while_zone_has_building': {
         const src = source.instanceId ? instance(draft, source.instanceId) : null;
         if (!src || src.zone === null) return false;
-        if (!p.zones[src.zone]!.building) return false;
+        if (zoneBuildings(p.zones[src.zone]!).length === 0) return false;
         break;
       }
       case 'while_zone_has_no_creature': {
@@ -773,6 +806,25 @@ export function conditionsHold(
         if (!holds) return false;
         break;
       }
+      case 'while_any_player_hand_at_most': {
+        const holds = alivePlayerIds(draft).some((pid) => draft.players[pid]!.hand.length <= cond.max);
+        if (!holds) return false;
+        break;
+      }
+      case 'while_first_card_played': {
+        if (draft.turnPlayedCardIds.length !== 1) return false;
+        break;
+      }
+      case 'while_has_bonus_attack': {
+        const id = source.instanceId;
+        if (!id) return false;
+        const inst = instance(draft, id);
+        const turnBonus = draft.turnBuffs
+          .filter((b) => b.instanceId === id && b.stat === 'attack')
+          .reduce((sum, b) => sum + b.amount, 0);
+        if (inst.bonusAttack + turnBonus < (cond.min ?? 1)) return false;
+        break;
+      }
       case 'if_option': {
         // Branch gate: evaluated in runSteps before the step's choices are
         // counted (docs §6). By the time a step runs, its branch is chosen.
@@ -790,8 +842,22 @@ function sameTeam(draft: MatchState, a: string, b: string): boolean {
   return ta !== undefined && ta !== null && ta === tb;
 }
 
-function distinctLandTypes(types: string[]): number {
-  return new Set(types).size;
+const VIRTUAL_LAND_TYPES = ['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava'] as const;
+
+export function effectiveDistinctLandTypes(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): number {
+  const p = draft.players[playerId];
+  if (!p) return 0;
+  const set = new Set(p.lands.filter((l) => !l.flipped).map((l) => l.type));
+  for (const lt of VIRTUAL_LAND_TYPES) {
+    if (!set.has(lt) && landCountModifier(draft, ctx, playerId, lt) > 0) {
+      set.add(lt);
+    }
+  }
+  return set.size;
 }
 
 /** Resolve a stat amount: flat, per-discard, per-damage, per-lands, per-target. */
@@ -814,28 +880,46 @@ export function resolveStatAmount(
       return instance(draft, source.instanceId).damage * amount.amount;
     }
     case 'per_distinct_lands':
-      return distinctLandTypes(p.lands.filter((l) => !l.flipped).map((l) => l.type)) * amount.amount;
+      return effectiveDistinctLandTypes(draft, ctx, source.player) * amount.amount;
     case 'per_opponent_distinct_lands': {
-      const types = opponentsOf(draft, source.player).flatMap((pid) =>
-        draft.players[pid]!.lands.filter((l) => !l.flipped).map((l) => l.type),
-      );
-      return distinctLandTypes(types) * amount.amount;
+      const types = new Set<string>();
+      for (const pid of opponentsOf(draft, source.player)) {
+        for (const l of draft.players[pid]!.lands) {
+          if (!l.flipped) types.add(l.type);
+        }
+        for (const lt of VIRTUAL_LAND_TYPES) {
+          if (landCountModifier(draft, ctx, pid, lt) > 0) types.add(lt);
+        }
+      }
+      return types.size * amount.amount;
     }
     case 'per_lands': {
       let count = 0;
       const src = source.instanceId ? instance(draft, source.instanceId) : null;
-      const ownZoneCount = src ? draft.players[source.player]!.zones.length : 0;
       const choicePlayer = amount.where === 'choice'
         ? choices?.find((c) => c.kind === 'player')?.playerId
         : undefined;
       if (amount.where === 'choice' && !choicePlayer) return 0;
-      for (const pid of amount.where === 'own' ? [source.player] : amount.where === 'choice' ? [choicePlayer!] : draft.order) {
+      const pids =
+        amount.where === 'own'
+          ? [source.player]
+          : amount.where === 'choice'
+            ? [choicePlayer!]
+            : alivePlayerIds(draft);
+      for (const pid of pids) {
         const other = draft.players[pid]!;
         other.lands.forEach((land, zone) => {
           if (amount.where === 'adjacent') {
             if (!src || src.zone === null) return;
-            if (other.zones.length !== ownZoneCount) return;
-            if (Math.abs(zone - src.zone) !== 1) return;
+            if (pid === source.player) {
+              if (Math.abs(zone - src.zone) !== 1) return;
+            } else {
+              const adjMatch = [src.zone - 1, src.zone + 1].some((nz) => {
+                const opp = opponentZoneFor(draft, source.player, nz);
+                return Boolean(opp && opp.player === pid && opp.zone === zone);
+              });
+              if (!adjMatch) return;
+            }
           }
           if (amount.landType && (land.flipped || land.type !== amount.landType)) return;
           if (amount.flipped && !land.flipped) return;
@@ -843,6 +927,15 @@ export function resolveStatAmount(
           if (amount.token && land.iceTokens <= 0) return;
           count += 1;
         });
+        if (
+          amount.landType &&
+          !amount.flipped &&
+          !amount.empty &&
+          !amount.token &&
+          amount.where !== 'adjacent'
+        ) {
+          count += landCountModifier(draft, ctx, pid, amount.landType);
+        }
       }
       return count * amount.amount;
     }
@@ -872,7 +965,7 @@ export function resolveStatAmount(
       return draft.turnPlayedCardIds.filter(needle).length * amount.amount;
     }
     case 'per_token_players':
-      return draft.order.filter((pid) => draft.players[pid]!.lands.some((l) => l.iceTokens > 0)).length * amount.amount;
+      return alivePlayerIds(draft).filter((pid) => draft.players[pid]!.lands.some((l) => l.iceTokens > 0)).length * amount.amount;
     case 'per_target': {
       const targets = resolveTarget(draft, ctx, amount.target, source, undefined);
       let count = 0;
@@ -979,8 +1072,11 @@ function targetMatchesFilter(
   }
   if (filter.zoneBuilding) {
     const owner = draft.players[inst.controller]!;
-    if (inst.zone === null || !owner.zones[inst.zone]!.building) return false;
+    if (inst.zone === null || zoneBuildings(owner.zones[inst.zone]!).length === 0) return false;
   }
+  if (filter.cardType && card.type !== filter.cardType) return false;
+  if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
+  if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
   return true;
 }
 
@@ -1041,7 +1137,7 @@ export function analyzePlayedCardCostModifier(
         }
         case 'flamingo_chief_burn': {
           let burns = 0;
-          for (const pid of draft.order) {
+          for (const pid of alivePlayerIds(draft)) {
             for (const z of draft.players[pid]!.zones) {
               if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
             }
@@ -1055,7 +1151,7 @@ export function analyzePlayedCardCostModifier(
         case 'spiked_colossus_sacrifice': {
           const maxIce = Math.max(
             0,
-            ...draft.order.map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length),
+            ...alivePlayerIds(draft).map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length),
           );
           delta = -maxIce;
           break;
@@ -1063,7 +1159,7 @@ export function analyzePlayedCardCostModifier(
         case 'volcano_head_burn': {
           const maxOppBurn = Math.max(
             0,
-            ...draft.order.filter((pid) => pid !== playerId).map((pid) => draft.players[pid]!.burnTokens ?? 0),
+            ...opponentsOf(draft, playerId).map((pid) => draft.players[pid]!.burnTokens ?? 0),
           );
           delta = -maxOppBurn;
           break;
@@ -1102,6 +1198,12 @@ export function analyzePlayedCardCostModifier(
       if (chosen && card.name.toLowerCase().startsWith(chosen[0]!) && draft.turnPlayedCardIds.length === 0) {
         delta = -1;
       }
+    } else if (
+      ability.mechanic === 'king_of_ooo_non_hand_discount' &&
+      draft.instances[handInstanceId]?.location !== 'hand' &&
+      (draft.turnCounters[`non_hand_play:${playerId}`] ?? 0) === 0
+    ) {
+      delta = -1;
     }
     if (delta !== 0) {
       total += delta;
@@ -1175,6 +1277,15 @@ export function landCountModifier(
     if (effect.landType && effect.landType !== landType) return;
     total += effect.amount;
   });
+  forEachInheritedBuildingAbility(draft, ctx, (carrierSource, _donor, ability, _idx, carrierIsCreature) => {
+    if (carrierIsCreature || carrierSource.player !== playerId) return;
+    if (ability.kind !== 'passive' || ability.trigger !== undefined) return;
+    const single = Array.isArray(ability.effect) ? ability.effect[0] : ability.effect;
+    const effect: EffectSpec | undefined = single;
+    if (!effect || effect.op !== 'land_count_mod' || !conditionsHold(draft, ctx, carrierSource, ability.conditions, undefined)) return;
+    if (effect.landType && effect.landType !== landType) return;
+    total += effect.amount;
+  });
   return total;
 }
 
@@ -1188,8 +1299,8 @@ type RuleEffect = Extract<EffectSpec, { op: 'suppress' | 'no_retaliation' | 'dam
 function ruleEffects(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
-): Array<{ source: EffectSource; effect: RuleEffect }> {
-  const out: Array<{ source: EffectSource; effect: RuleEffect }> = [];
+): Array<{ source: EffectSource; effect: RuleEffect; onlyInstanceId?: string }> {
+  const out: Array<{ source: EffectSource; effect: RuleEffect; onlyInstanceId?: string }> = [];
   forSource(draft, ctx, (source, ability) => {
     if (ability.kind !== 'passive' || ability.trigger !== undefined) return;
     const effect = ability.effect;
@@ -1197,41 +1308,18 @@ function ruleEffects(
     if (!conditionsHold(draft, ctx, source, ability.conditions, undefined)) return;
     out.push({ source, effect: effect as RuleEffect });
   });
-  // Наследование строений (Вязаный котенок / Центр знаний, docs §H16): носитель
-  // наследует rule-тексты строений на СОСЕДНИХ своих землях (не наследники).
-  for (const pid of draft.order) {
-    const p = draft.players[pid]!;
-    for (let z = 0; z < p.zones.length; z++) {
-      const slots = [p.zones[z]!.creature, p.zones[z]!.building];
-      for (const hid of slots) {
-        if (!hid) continue;
-        const hCard = ctx.catalog.getCard(draft.instances[hid]!.cardId);
-        if (!hCard?.abilities?.some(
-          (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
-        )) continue;
-        for (const nz of [z - 1, z + 1]) {
-          if (nz < 0 || nz >= p.zones.length) continue;
-          const bid = p.zones[nz]!.building;
-          if (!bid) continue;
-          const bInst = draft.instances[bid]!;
-          const bCard = ctx.catalog.getCard(bInst.cardId);
-          if (!bCard?.abilities) continue;
-          if (bCard.abilities.some(
-            (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
-          )) continue; // донор не наследник — без цепочек
-          for (const a of bCard.abilities) {
-            if (a.kind !== 'passive' || a.trigger !== undefined) continue;
-            const eff = a.effect;
-            if (!eff || Array.isArray(eff) || !MODIFIER_OPS.has(eff.op)) continue;
-            if (eff.op === 'inherit_adjacent_buildings') continue;
-            const donorSource = { player: pid, instanceId: bid };
-            if (a.conditions && !conditionsHold(draft, ctx, donorSource, a.conditions, undefined)) continue;
-            out.push({ source: { player: pid, instanceId: hid }, effect: eff as RuleEffect });
-          }
-        }
-      }
-    }
-  }
+  forEachInheritedBuildingAbility(draft, ctx, (carrierSource, _donor, a, _idx, carrierIsCreature) => {
+    if (a.kind !== 'passive' || a.trigger !== undefined) return;
+    const eff = a.effect;
+    if (!eff || Array.isArray(eff) || !MODIFIER_OPS.has(eff.op)) return;
+    if (eff.op === 'inherit_adjacent_buildings') return;
+    if (a.conditions && !conditionsHold(draft, ctx, carrierSource, a.conditions, undefined)) return;
+    out.push({
+      source: carrierSource,
+      effect: eff as RuleEffect,
+      onlyInstanceId: carrierIsCreature ? carrierSource.instanceId ?? undefined : undefined,
+    });
+  });
   return out;
 }
 
@@ -1242,7 +1330,9 @@ function coversInstance(
   target: TargetRef,
   instanceId: string,
   filter?: TargetFilter,
+  onlyInstanceId?: string,
 ): boolean {
+  if (onlyInstanceId && instanceId !== onlyInstanceId) return false;
   const targets = resolveTarget(draft, ctx, target, source, undefined);
   return targets.some(
     (t) =>
@@ -1261,9 +1351,9 @@ export function isTriggerSuppressed(
   trigger: Trigger,
 ): boolean {
   if (!source.instanceId) return false;
-  for (const { source: modSource, effect } of ruleEffects(draft, ctx)) {
+  for (const { source: modSource, effect, onlyInstanceId } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'suppress' || (!effect.triggers?.includes(trigger) && !effect.all)) continue;
-    if (coversInstance(draft, ctx, modSource, effect.target, source.instanceId, effect.filter)) return true;
+    if (coversInstance(draft, ctx, modSource, effect.target, source.instanceId, effect.filter, onlyInstanceId)) return true;
   }
   return false;
 }
@@ -1274,11 +1364,31 @@ export function areActivesSuppressed(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   instanceId: string,
 ): boolean {
-  for (const { source: modSource, effect } of ruleEffects(draft, ctx)) {
+  for (const { source: modSource, effect, onlyInstanceId } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'suppress' || (!effect.actives && !effect.all)) continue;
-    if (coversInstance(draft, ctx, modSource, effect.target, instanceId, effect.filter)) return true;
+    if (coversInstance(draft, ctx, modSource, effect.target, instanceId, effect.filter, onlyInstanceId)) return true;
   }
   return false;
+}
+
+/** Detailed suppression status for view hints and UX distinction (actives vs all-text mute). */
+export function activeSuppressionDetails(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  instanceId: string,
+): { suppressedActives: boolean; suppressedAll: boolean } {
+  let suppressedActives = false;
+  let suppressedAll = false;
+  for (const { source: modSource, effect, onlyInstanceId } of ruleEffects(draft, ctx)) {
+    if (effect.op !== 'suppress') continue;
+    if (!coversInstance(draft, ctx, modSource, effect.target, instanceId, effect.filter, onlyInstanceId)) continue;
+    if (effect.all) {
+      suppressedAll = true;
+    } else if (effect.actives) {
+      suppressedActives = true;
+    }
+  }
+  return { suppressedActives, suppressedAll };
 }
 
 /** Is this attacker banned from attacking (Морозильная камера)? */
@@ -1287,9 +1397,22 @@ export function attacksSuppressed(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   attackerId: string,
 ): boolean {
-  for (const { source: modSource, effect } of ruleEffects(draft, ctx)) {
+  for (const { source: modSource, effect, onlyInstanceId } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'suppress' || (!effect.attacks && !effect.all)) continue;
-    if (coversInstance(draft, ctx, modSource, effect.target, attackerId, effect.filter)) return true;
+    if (coversInstance(draft, ctx, modSource, effect.target, attackerId, effect.filter, onlyInstanceId)) return true;
+  }
+  return false;
+}
+
+/** Are incoming attacks against this defender banned (Крутой пёс)? */
+export function incomingAttacksSuppressed(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  defenderId: string,
+): boolean {
+  for (const { source: modSource, effect, onlyInstanceId } of ruleEffects(draft, ctx)) {
+    if (effect.op !== 'suppress' || !effect.incomingAttacks) continue;
+    if (coversInstance(draft, ctx, modSource, effect.target, defenderId, effect.filter, onlyInstanceId)) return true;
   }
   return false;
 }
@@ -1532,7 +1655,27 @@ export function collectGrantedActives(
 }
 
 
-/** Combat modifiers of the DEFENDING creature (A8: «+N АТК пока защищается»). */
+export function zoneAllowsExtraBuilding(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+  zone: number,
+  muted?: Set<string>,
+): boolean {
+  const z = draft.players[playerId]?.zones[zone];
+  if (!z) return false;
+  const mutedSet = muted ?? mutedInstanceIds(draft, ctx);
+  for (const id of [z.creature, ...zoneBuildings(z)]) {
+    if (!id || mutedSet.has(id)) continue;
+    const card = ctx.catalog.getCard(draft.instances[id]!.cardId);
+    if (card?.abilities?.some((a) => a.kind === 'passive' && a.mechanic === 'allow_extra_building_on_lane')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Attack/defense modifiers of the DEFENDING creature (A8: «+N АТК пока защищается»). */
 export function defenseMods(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,

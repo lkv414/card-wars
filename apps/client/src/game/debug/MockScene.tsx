@@ -24,6 +24,8 @@ function cardView(instanceId: string, cardId: string, damage = 0, flipped = fals
     flipped,
     effAttack: meta?.attack ?? 0,
     effDefense: meta?.defense ?? 0,
+    absorbed: [],
+    muted: false,
   };
 }
 
@@ -44,40 +46,45 @@ function buildView(): PlayerView {
     heroId: string,
     d0: number,
     d1: number,
-  ) => ({
-    id,
-    nickname,
-    heroId,
-    lives: 23,
-    maxLives: 25,
-    actions: 2,
-    burnTokens: 0,
-    connected: true,
-    lands: landTypes.map((type, i) => ({ type, frozen: i === 2 && id === 'p1', flipped: false, iceTokens: 0 })),
-    zones: [
-      {
-        creature: cardView(`${id}-c0`, firstOf('creature', 0), d0),
-        building: null,
-      },
-      { creature: cardView(`${id}-c1`, firstOf('creature', 1), d1), building: null },
-      {
-        creature: null,
-        building: id === 'p1' ? cardView(`${id}-b2`, firstOf('building', 0)) : null,
-      },
-      { creature: null, building: null },
-    ],
-    deckCount: 31,
-    handCount: 5,
-    discard: [{ instanceId: `${id}-d0`, cardId: firstOf('creature', 2) }],
-    companion: null,
-    surrendered: false,
-    eliminated: false,
-    teamId: null,
-    battleReady: false,
-    mulliganDecision: null,
-    heroAbilityUsesThisTurn: 0,
-    heroOncePerGameUsed: false,
-  });
+  ) => {
+    const b2 = id === 'p1' ? cardView(`${id}-b2`, firstOf('building', 0)) : null;
+    return {
+      id,
+      nickname,
+      heroId,
+      lives: 23,
+      maxLives: 25,
+      actions: 2,
+      burnTokens: 0,
+      connected: true,
+      lands: landTypes.map((type, i) => ({ type, frozen: i === 2 && id === 'p1', flipped: false, iceTokens: 0 })),
+      zones: [
+        {
+          creature: cardView(`${id}-c0`, firstOf('creature', 0), d0),
+          building: null,
+          buildings: [],
+        },
+        { creature: cardView(`${id}-c1`, firstOf('creature', 1), d1), building: null, buildings: [] },
+        {
+          creature: null,
+          building: b2,
+          buildings: b2 ? [b2] : [],
+        },
+        { creature: null, building: null, buildings: [] },
+      ],
+      deckCount: 31,
+      handCount: 5,
+      discard: [{ instanceId: `${id}-d0`, cardId: firstOf('creature', 2) }],
+      companion: null,
+      surrendered: false,
+      eliminated: false,
+      teamId: null,
+      battleReady: false,
+      mulliganDecision: null,
+      heroAbilityUsesThisTurn: 0,
+      heroOncePerGameUsed: false,
+    };
+  };
 
   return {
     status: 'running',
@@ -98,6 +105,7 @@ function buildView(): PlayerView {
       p2: player('p2', 'Соперник (мок)', 'billy-eebb206', 3, 0),
     },
     myHand: hand,
+    playableFreeIds: [],
     castSpells: [],
     revealed: {},
     myPeek: [],

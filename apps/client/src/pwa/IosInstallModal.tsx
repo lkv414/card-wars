@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import { IconClose } from '../components/Icons';
+import { CwDialog } from '../components/CwDialog';
 
 interface IosInstallModalProps {
   isOpen: boolean;
@@ -7,58 +6,21 @@ interface IosInstallModalProps {
 }
 
 export function IosInstallModal({ isOpen, onClose }: IosInstallModalProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    // Auto-focus primary close button on open
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="pwa-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pwa-ios-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <CwDialog
+      open={isOpen}
+      onClose={onClose}
+      className="pwa-modal-dialog cw-paper-box"
+      titleId="pwa-ios-title"
+      title={
+        <span className="pwa-modal-title-wrap">
+          <img src="/icons/icon.svg" alt="" width="28" height="28" aria-hidden="true" />
+          <span>Установка на iOS</span>
+        </span>
+      }
     >
-      <div className="pwa-modal-dialog" ref={dialogRef}>
-        <div className="pwa-modal-header">
-          <div className="pwa-modal-header-icon" aria-hidden="true">
-            <img src="/icons/icon.svg" alt="" width="36" height="36" />
-          </div>
-          <div>
-            <h2 id="pwa-ios-title" className="pwa-modal-title">
-              Установка на iOS
-            </h2>
-            <p className="pwa-modal-subtitle">Запускайте Card Wars прямо с домашнего экрана</p>
-          </div>
-          <button
-            type="button"
-            className="pwa-modal-close-btn"
-            onClick={onClose}
-            aria-label="Закрыть окно"
-          >
-            <IconClose size={15} />
-          </button>
-        </div>
+      <div className="cw-dialog__body pwa-modal-body">
+        <p className="pwa-modal-subtitle">Запускайте Card Wars прямо с домашнего экрана</p>
 
         <ol className="pwa-steps-list">
           <li className="pwa-step-item">
@@ -100,18 +62,18 @@ export function IosInstallModal({ isOpen, onClose }: IosInstallModalProps) {
             </div>
           </li>
         </ol>
-
-        <div className="pwa-modal-actions">
-          <button
-            ref={closeButtonRef}
-            type="button"
-            className="btn-primary btn-xl pwa-modal-ok-btn"
-            onClick={onClose}
-          >
-            Понятно
-          </button>
-        </div>
       </div>
-    </div>
+
+      <div className="cw-dialog__actions pwa-modal-actions">
+        <button
+          type="button"
+          autoFocus
+          className="cw-btn-3d btn-green btn-sm pwa-modal-ok-btn"
+          onClick={onClose}
+        >
+          Понятно
+        </button>
+      </div>
+    </CwDialog>
   );
 }

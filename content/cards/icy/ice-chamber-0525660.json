@@ -23,7 +23,10 @@
         "actives": true,
         "attacks": true,
         "target": {
-          "kind": "this_lane_creature"
+          "kind": "this_lane_creatures"
+        },
+        "filter": {
+          "zoneToken": true
         },
         "duration": "aura"
       },

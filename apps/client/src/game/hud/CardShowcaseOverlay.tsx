@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalog } from '@card-wars/content';
-import type { HandCardView, PlayerView, TargetChoice } from '@card-wars/protocol';
-import { sendCommand, setUi, useGame } from '../../store';
+import type { CardView, HandCardView, PlayerView, TargetChoice } from '@card-wars/protocol';
+import { isPossumDiscardPending, sendCommand, setUi, useGame } from '../../store';
 import { resolveHandCardVisual } from '../handEffects';
 import { validTargets, type TargetAsk, type TargetingState } from '../targeting';
 import { soundEngine } from '../../sound/SoundEngine';
@@ -29,6 +29,8 @@ export interface CardShowcaseOverlayProps {
   targeting: TargetingState | null;
   visibleDiscardOpen: boolean;
   onCloseVisibleDiscard: () => void;
+  possumShowcaseOpen?: boolean;
+  onClosePossumShowcase?: () => void;
   onSubmitChoice: (candidate: TargetChoice) => void;
 }
 
@@ -179,6 +181,8 @@ export function CardShowcaseOverlay({
   targeting,
   visibleDiscardOpen,
   onCloseVisibleDiscard,
+  possumShowcaseOpen = false,
+  onClosePossumShowcase,
   onSubmitChoice,
 }: CardShowcaseOverlayProps) {
   const discardModalPlayer = useGame((s) => s.ui.discardModalPlayer);
@@ -263,6 +267,10 @@ export function CardShowcaseOverlay({
 
     // 3. Hand card pick (dim ineligible cards while preserving hand context)
     if (activeAsk?.kind === 'own_hand_card') {
+      const possumMode = isPossumDiscardPending(view);
+      if (possumMode && !possumShowcaseOpen) {
+        return null;
+      }
       const validIds = new Set(
         validTargets(view, activeAsk, sourceInstanceId, collected)
           .filter((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card')
@@ -279,11 +287,11 @@ export function CardShowcaseOverlay({
           : 'Выбор из руки'
         : (targeting?.label ?? 'Выбор из руки');
       return {
-        mode: 'own_hand_card' as const,
+        mode: possumMode ? ('possum_hand' as const) : ('own_hand_card' as const),
         title,
         subtitle: activeAsk.label ?? sourceInfo?.text ?? 'Выберите карту из руки',
-        canMinimize: true,
-        canClose: false,
+        canMinimize: !possumMode,
+        canClose: possumMode,
         isReadOnly: false,
         emptyText: 'В руке нет карт',
         groups: [
@@ -431,6 +439,7 @@ export function CardShowcaseOverlay({
     sourceInfo,
     targeting?.label,
     visibleDiscardOpen,
+    possumShowcaseOpen,
   ]);
 
   const isVisible = descriptor !== null && (descriptor.mode === 'discard_browser' || !showcaseMinimized);
@@ -445,12 +454,14 @@ export function CardShowcaseOverlay({
       setUi({ discardModalPlayer: null });
     } else if (descriptor.mode === 'visible_discard') {
       onCloseVisibleDiscard();
+    } else if (descriptor.mode === 'possum_hand') {
+      onClosePossumShowcase?.();
     } else if (targeting?.mode === 'active') {
       setUi({ targeting: null });
     } else if (descriptor.canMinimize) {
       setUi({ showcaseMinimized: true });
     }
-  }, [descriptor, targeting?.mode, onCloseVisibleDiscard]);
+  }, [descriptor, targeting?.mode, onCloseVisibleDiscard, onClosePossumShowcase]);
 
   // Focus entry & restoration
   useEffect(() => {
@@ -581,14 +592,49 @@ export function CardShowcaseOverlay({
   const showPeekOptional =
     descriptor.mode === 'peek' && isMyPending && view.pending?.kind === 'optional';
 
+  const findBoardCard = (instanceId: string): CardView | undefined => {
+    for (const pid of view.order) {
+      const p = view.players[pid];
+      if (!p) continue;
+      for (const z of p.zones) {
+        if (z.creature?.instanceId === instanceId) return z.creature;
+        if (z.building?.instanceId === instanceId) return z.building;
+        const b = z.buildings?.find((x) => x.instanceId === instanceId);
+        if (b) return b;
+      }
+      if (p.companion?.instanceId === instanceId) return p.companion;
+    }
+    return undefined;
+  };
+
   const openZoom = (card: ShowcaseCardItem) => {
-    setUi({ zoomedCard: { cardId: card.cardId, instanceId: card.instanceId } });
+    const live = findBoardCard(card.instanceId);
+    setUi({
+      zoomedCard: live
+        ? {
+            cardId: live.cardId,
+            instanceId: live.instanceId,
+            damage: live.damage,
+            shield: live.shield,
+            bonusAttack: live.bonusAttack,
+            bonusDefense: live.bonusDefense,
+            effAttack: live.effAttack,
+            effDefense: live.effDefense,
+            burnTokens: live.burnTokens,
+            flipped: live.flipped,
+            absorbed: live.absorbed,
+            muted: live.muted,
+          }
+        : { cardId: card.cardId, instanceId: card.instanceId },
+    });
   };
 
   const handlePick = (card: ShowcaseCardItem) => {
     onSubmitChoice({ kind: 'card', instanceId: card.instanceId });
     if (descriptor.mode === 'visible_discard') {
       onCloseVisibleDiscard();
+    } else if (descriptor.mode === 'possum_hand') {
+      onClosePossumShowcase?.();
     }
   };
 

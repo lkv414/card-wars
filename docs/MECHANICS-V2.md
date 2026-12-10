@@ -400,6 +400,12 @@ Contract decisions for the last 137 cards + 3 heroes (approved 2026-11-06). Text
 
 Каждый блок: правка этого документа → типы/валидатор → domain → protocol → HUD → mechanics-JSON → golden/unit-тесты → `pnpm --filter @card-wars/content generate && pnpm lint && pnpm typecheck && pnpm -r test` → git commit.
 
+### H17. Аудит FFA 3–4, боевого курсора и FAQ-правок (Stage 1 + Stage 2)
+
+- **Бой и паузы:** добавлены `combatCursor` (продолжение боя после пауз `start_of_battle_phase` / `attack_trigger` / `after_damage`), `endingTurn` (`end_of_turn` `pendingChoice`), `go_battle.attackOrder` и триггеры `on_creature_attacked` (Кровавый замок), `on_ice_token_removed`, `on_lives_changed`. Атака в бою не флипает атакующего; «Жираф» / «Ёж» используют `attack_mod.face`, получая ответный урон защитника.
+- **Новые таргеты, условия и эффекты:** `lane_landscape`, `token_removal` (`up_to_n` / `exact_k`), `creature_or_player`, `while_self_ready`, `while_any_player_hand_at_most`, `while_first_card_played`, `while_has_bonus_attack`, `if_payload_zone_own_creature`, `until_battle_phase`, `rememberLinked` + `linked_land`, `this_lane_creatures`, `each_own_creature_and_land`, `each_own_land_and_hero`, `suppress.incomingAttacks`, `set_instance_flag.absorbThisTurn`, `remove_tokens`, `arm_free_play`, `burn_creature`, `lane_strike_all.filter`, `AdditionalCost.discardFromHandOrName`, `TargetFilter.exactCost`, `HeroData.abilities[]`.
+- **Выбывание и стеки:** `ZoneState.buildings[]` («Здоровенный лесоруб»), `CardInstance.absorbed[]` («Поглощение»), `armedCombatSaves` («Сено на выброс»), `noteDiscard` триггерит глобальные реакции только на сброс из руки (кроме самовозврата «Невыносимый опоссум»), `start_of_next_turn` проверяет `playedTurn < turn`, все соседства и линии в `resolve.ts` / `modifiers.ts` / `handlers*.ts` переведены на `opponentZoneFor` и фильтрацию `!eliminated`.
+
 ## Открытые вопросы реализации
 
 - Состав опций `AdditionalCost` (какие «доп. стоимости» встречаются в каталоге) — при разборе M3.

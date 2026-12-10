@@ -1,14 +1,16 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, killInstance } from '../damage';
+import { dealToCreature, dealToPlayer } from '../damage';
+import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import { drawCards } from '../draw';
-import { clearZoneSlot, emit, instance, player } from '../util';
+import { emit, instance, player } from '../util';
 import { computeEff } from '../stats';
 import { opponentsOf, opponentZoneFor } from '../zones';
 import { pickRandom } from '../rng';
 import type { MatchState } from '../types';
 import { noteDiscard } from './effects';
+import { bounceToHand } from './primitives';
 import { resolveTarget } from './resolve';
 import type { EffectSource, MechanicHandler } from './registry';
 import type { PlayerId, TargetChoice, TriggerPayload } from './types';
@@ -258,15 +260,7 @@ export const returnCostActions: MechanicHandler = (
   if (!pick || pick.kind !== 'creature') throw new DomainError('invalid_choice', 'return_cost_actions needs a creature');
   const inst = instance(draft, pick.instanceId);
   const cost = ctx.catalog.getCard(inst.cardId)?.cost ?? 0;
-  const owner = player(draft, inst.controller);
-  inst.location = 'hand';
-  if (inst.zone !== null && inst.slot) {
-    clearZoneSlot(draft.players[inst.controller]!.zones[inst.zone]!, inst.slot, pick.instanceId);
-  }
-  inst.zone = null;
-  inst.slot = null;
-  owner.hand.push(pick.instanceId);
-  emit(ctx, { type: 'card_returned', player: inst.controller, instanceId: pick.instanceId, cardId: inst.cardId });
+  bounceToHand(draft, ctx, pick.instanceId);
   player(draft, source.player).actions += cost;
 };
 
@@ -284,7 +278,7 @@ export const destroyDrawCost: MechanicHandler = (
   if (!pick || pick.kind !== 'creature') throw new DomainError('invalid_choice', 'destroy_draw_cost needs a creature');
   const inst = instance(draft, pick.instanceId);
   const cost = ctx.catalog.getCard(inst.cardId)?.cost ?? 0;
-  killInstance(draft, ctx, pick.instanceId);
+  destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
   for (const pid of opponentsOf(draft, source.player)) {
     drawCards(draft, ctx, pid, cost);
   }
@@ -445,14 +439,12 @@ export const splashDamage: MechanicHandler = (
   const center = instance(draft, pick.instanceId);
   dealToCreature(draft, ctx, pick.instanceId, amount, source.instanceId);
   if (center.zone === null) return;
-  for (const pid of draft.order) {
-    const board = draft.players[pid]!;
-    if (board.zones.length !== draft.players[center.controller]!.zones.length) continue;
-    for (const z of [center.zone - 1, center.zone + 1]) {
-      if (z < 0 || z >= board.zones.length) continue;
-      const id = board.zones[z]?.creature;
-      if (id) dealToCreature(draft, ctx, id, amount, source.instanceId);
-    }
+  const board = draft.players[center.controller];
+  if (!board || board.eliminated) return;
+  for (const z of [center.zone - 1, center.zone + 1]) {
+    if (z < 0 || z >= board.zones.length) continue;
+    const id = board.zones[z]?.creature;
+    if (id) dealToCreature(draft, ctx, id, amount, source.instanceId);
   }
 };
 
@@ -533,7 +525,7 @@ export const sacrificeCostDamage: MechanicHandler = (
   const inst = instance(draft, pick.instanceId);
   if (inst.controller !== source.player) throw new DomainError('invalid_choice', 'sacrifice needs an own creature');
   const cost = ctx.catalog.getCard(inst.cardId)?.cost ?? 0;
-  killInstance(draft, ctx, pick.instanceId);
+  destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
   for (const pid of opponentsOf(draft, source.player)) {
     for (const zone of draft.players[pid]!.zones) {
       if (zone.creature) dealToCreature(draft, ctx, zone.creature, cost, source.instanceId);

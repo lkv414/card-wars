@@ -10,5 +10,9 @@
   "id": "banana-guard-ee62bbd",
   "kind": "hero",
   "image": "/content/heroes/banana-guard-ee62bbd.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "mechanic": "banana_guard_aura",
+    "text": "Каждое существо под твоим контролем получает +2 к атаке, если в игре есть другое существо с таким же названием."
+  }
 }

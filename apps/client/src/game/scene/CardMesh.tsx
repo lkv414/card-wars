@@ -1,22 +1,55 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { CardView, PlayerView } from '@card-wars/protocol';
+import type { AbsorbedCardView, CardView, PlayerView } from '@card-wars/protocol';
 import { catalog } from '@card-wars/content';
 import { CARD_H, CARD_T, CARD_W, FROST_D, NO_RAYCAST, TOKEN_D, TOKEN_T, slotLocalZ } from './layout';
-import { cardBackTexture, cardTexture, frostTexture, registerTextureDisposer, tokenTexture } from './textures';
-import { markCardPointerDown, sendCommand, setUi, showHint, useGame } from '../../store';
-import { activeAbilityOf, pick, selectActiveAsk, startForActive, startForPending, validTargets } from '../targeting';
+import { MESH_RAYCAST } from './sharedResources';
+import {
+  burnTokenTexture,
+  cardBackTexture,
+  cardTexture,
+  frostTexture,
+  modifierTokenTexture,
+  registerTextureDisposer,
+  tokenTexture,
+} from './textures';
+import {
+  draftedTokenRemovalCount,
+  markCardPointerDown,
+  sendCommand,
+  setUi,
+  showHint,
+  stepTokenRemovalDraft,
+  useGame,
+  type TokenRemovalTargetRef,
+} from '../../store';
+import {
+  activeAbilityOf,
+  pick,
+  resolveTokenRemovalSpec,
+  selectActiveAsk,
+  startForActive,
+  startForPending,
+  validTargets,
+} from '../targeting';
 import { DamagePile } from './DamagePile';
 import { StatusRibbon } from './StatusRibbon';
-import { triggerHapticVibration } from '../hud/useLongPress';
 
 const HOLD_MS = 650; // deliberate floop hold ~650ms so drag-and-drop never triggers floop by accident
 const HINT_HOLD_MS = 360; // feedback when holding a card that cannot floop
+const DOUBLE_TAP_MS = 380; // double-tap window for card zoom (keeps hold-to-floop conflict-free)
 const FLIP_ANIM_MS = 620; // smooth 3D jump + turn animation when card floops/unfloops
 const DRAG_THRESHOLD_PX = 16; // protects against micro-jitter while still entering drag smoothly
 const DRAG_LIFT_Y = 34; // card lift height while dragging
 const sharedEdgeMat = new THREE.MeshLambertMaterial({ color: '#2a3545' });
+const FIELD_CARD_BOX_GEO = new THREE.BoxGeometry(CARD_W, CARD_T, CARD_H);
+const FIELD_HITBOX_GEO = new THREE.PlaneGeometry(CARD_W + 6, CARD_H + 6);
+const FIELD_HITBOX_MAT = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+const TOKEN_SHARED_GEO = new THREE.CylinderGeometry(TOKEN_D / 2, TOKEN_D / 2, TOKEN_T, 20);
+const STATUS_DISC_GEO = new THREE.CylinderGeometry(11.5, 11.5, 2.6, 20);
+const STATUS_RING_GEO = new THREE.RingGeometry(12.5, 15.8, 24);
+const STATUS_HITBOX_GEO = new THREE.CylinderGeometry(15.5, 15.5, 10, 16);
 
 function findBoardCardDamage(view: PlayerView, instanceId: string): number {
   for (const pid of view.order) {
@@ -25,6 +58,8 @@ function findBoardCardDamage(view: PlayerView, instanceId: string): number {
     for (const z of p.zones) {
       if (z.creature?.instanceId === instanceId) return z.creature.damage;
       if (z.building?.instanceId === instanceId) return z.building.damage;
+      const bMatch = z.buildings?.find((b) => b.instanceId === instanceId);
+      if (bMatch) return bMatch.damage;
     }
   }
   return 0;
@@ -37,12 +72,14 @@ export function CardMesh({
   isMe,
   slot,
   zone,
+  buildingOffset,
 }: {
   card: CardView;
   view: PlayerView;
   isMe: boolean;
   slot: 'creature' | 'building' | 'companion';
   zone?: number;
+  buildingOffset?: [number, number, number];
 }) {
   const holder = useRef<THREE.Group>(null); // position: base slot or following drag
   const group = useRef<THREE.Group>(null); // floop rotation & 3D hop
@@ -53,6 +90,7 @@ export function CardMesh({
   const prevFlipped = useRef<boolean>(card.flipped);
   const flipAnimStart = useRef<number | null>(null);
   const baseTarget = useMemo(() => new THREE.Vector3(), []);
+  const dragTarget = useMemo(() => new THREE.Vector3(), []);
   const cardMeta = useMemo(() => catalog.getCard(card.cardId), [card.cardId]);
   const texture = useMemo(() => cardTexture(card.cardId), [card.cardId]);
   const back = useMemo(() => cardBackTexture(), []);
@@ -76,9 +114,15 @@ export function CardMesh({
     };
   }, [materials]);
 
+  const bx = buildingOffset?.[0] ?? 0;
+  const by = buildingOffset?.[1] ?? 0;
+  const bz = buildingOffset?.[2] ?? 0;
+  const absorbedCount = slot === 'creature' ? (card.absorbed?.length ?? 0) : 0;
+  const absorbedLift = absorbedCount > 0 ? Math.min(4, absorbedCount) * 1.2 : 0;
+
   const basePosition = useMemo<[number, number, number]>(
-    () => [0, 2.5, slotLocalZ(slot)],
-    [slot],
+    () => [bx, 2.5 + by + absorbedLift, slotLocalZ(slot) + bz],
+    [bx, by, bz, absorbedLift, slot],
   );
   const me = view.players[view.me]!;
   const myMain =
@@ -113,17 +157,9 @@ export function CardMesh({
     }
   }, [card.flipped, invalidate]);
 
-  const longPressTimer = useRef<number | null>(null);
-  const didLongPressRef = useRef(false);
   const justTriggeredFloopRef = useRef(false);
-  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
-
-  const clearLongPress = () => {
-    if (longPressTimer.current !== null) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
+  const tapStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
 
   const clearFloopTimer = () => {
     if (floopTimer.current !== null) {
@@ -134,7 +170,8 @@ export function CardMesh({
 
   holdActionRef.current = () => {
     clearFloopTimer();
-    clearLongPress();
+    tapStartRef.current = null;
+    lastTapRef.current = null;
     pendingPress.current = null;
     const holding = useGame.getState().ui.holdingFloop;
     if (holding?.instanceId !== card.instanceId) return;
@@ -165,16 +202,25 @@ export function CardMesh({
   // Hold -> drag: moving past threshold cancels floop and starts drag;
   // holding still triggers floop reliably via timer + progress ring.
   useEffect(() => {
-    if (!canDrag) return;
+    if (!isMe) return;
     const onMove = (e: PointerEvent) => {
       const press = pendingPress.current;
       if (!press) return;
       if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) < DRAG_THRESHOLD_PX) {
         return;
       }
-      clearLongPress();
+      tapStartRef.current = null;
+      lastTapRef.current = null;
       clearFloopTimer();
       pendingPress.current = null;
+      if (!canDrag) {
+        setUi({ holdingFloop: null });
+        if (!view.simplifiedDiscard) {
+          showHint('В режиме «Сброс по правилам» карты со стола нельзя сбрасывать без замены');
+        }
+        invalidate();
+        return;
+      }
       setUi({
         holdingFloop: null,
         dragging: card.instanceId,
@@ -186,7 +232,6 @@ export function CardMesh({
       invalidate();
     };
     const onUp = () => {
-      clearLongPress();
       clearFloopTimer();
       pendingPress.current = null;
       const holding = useGame.getState().ui.holdingFloop;
@@ -198,13 +243,12 @@ export function CardMesh({
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
-      clearLongPress();
       clearFloopTimer();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [canDrag, card.instanceId, invalidate]);
+  }, [isMe, canDrag, card.instanceId, invalidate, view.simplifiedDiscard]);
 
   useFrame((_, delta) => {
     const now = performance.now();
@@ -252,10 +296,10 @@ export function CardMesh({
       const draggingMe =
         ui.ui.dragging === card.instanceId && ui.ui.draggingFrom === 'field' && ui.ui.dragPoint;
       if (draggingMe) {
-        const target = new THREE.Vector3(ui.ui.dragPoint!.x, DRAG_LIFT_Y, ui.ui.dragPoint!.z);
-        holder.current.parent!.worldToLocal(target);
-        if (holder.current.position.distanceTo(target) > 0.1) {
-          holder.current.position.lerp(target, 1 - Math.exp(-25 * delta));
+        dragTarget.set(ui.ui.dragPoint!.x, DRAG_LIFT_Y, ui.ui.dragPoint!.z);
+        holder.current.parent!.worldToLocal(dragTarget);
+        if (holder.current.position.distanceTo(dragTarget) > 0.1) {
+          holder.current.position.lerp(dragTarget, 1 - Math.exp(-25 * delta));
           invalidate();
         }
       } else {
@@ -299,11 +343,12 @@ export function CardMesh({
     }
   });
 
-  // Target selection, Variant-2 unfreeze, and 3D damage_distribution modes.
+  // Target selection, Variant-2 unfreeze, 3D damage_distribution, and interactive token_removal modes.
   const targeting = useGame((st) => st.ui.targeting);
   const unfreezeMode = useGame((st) => st.ui.unfreezeMode);
   const damageDraft = useGame((st) => st.ui.damageDraft);
   const damageInputStep = useGame((st) => st.ui.damageInputStep);
+  const tokenRemovalDraft = useGame((st) => st.ui.tokenRemovalDraft);
 
   const currentAsk = selectActiveAsk(view, targeting);
   const isTarget =
@@ -323,7 +368,10 @@ export function CardMesh({
     zone ??
     (isMe
       ? me.zones.findIndex(
-          (z) => z.creature?.instanceId === card.instanceId || z.building?.instanceId === card.instanceId,
+          (z) =>
+            z.creature?.instanceId === card.instanceId ||
+            z.building?.instanceId === card.instanceId ||
+            z.buildings?.some((b) => b.instanceId === card.instanceId),
         )
       : -1);
   const isUnfreezeFieldTarget =
@@ -424,6 +472,65 @@ export function CardMesh({
   const draftDamage = isDamageTarget ? (damageDraft?.[card.instanceId] ?? card.damage) : card.damage;
   const draftDelta = isDamageTarget ? draftDamage - card.damage : 0;
 
+  // Interactive token removal on this creature during `token_removal`
+  const tokenRemovalSpec = useMemo(() => {
+    if (currentAsk?.kind !== 'token_removal') return null;
+    const sourceId =
+      view.pending?.player === view.me
+        ? (view.pending.instanceId ?? null)
+        : (targeting?.sourceInstanceId ?? null);
+    const collected = !view.pending && targeting?.mode === 'active' ? targeting.collected : [];
+    return resolveTokenRemovalSpec(view, currentAsk, sourceId, collected);
+  }, [currentAsk, view, targeting]);
+
+  const removalEntry = useMemo(() => {
+    if (slot !== 'creature' || !tokenRemovalSpec) return null;
+    return (
+      tokenRemovalSpec.targets.find((t) => t.kind === 'creature' && t.instanceId === card.instanceId) ?? null
+    );
+  }, [slot, tokenRemovalSpec, card.instanceId]);
+
+  const removalTargetRef = useMemo<TokenRemovalTargetRef>(
+    () => ({ kind: 'creature', instanceId: card.instanceId }),
+    [card.instanceId],
+  );
+  const draftDamageRemoved = removalEntry ? draftedTokenRemovalCount(tokenRemovalDraft, removalTargetRef, 'damage') : 0;
+  const draftBurnRemoved = removalEntry ? draftedTokenRemovalCount(tokenRemovalDraft, removalTargetRef, 'burn') : 0;
+  const draftShieldRemoved = removalEntry ? draftedTokenRemovalCount(tokenRemovalDraft, removalTargetRef, 'shield') : 0;
+  const draftAtkRemoved = removalEntry ? draftedTokenRemovalCount(tokenRemovalDraft, removalTargetRef, 'attack_token') : 0;
+  const draftDefRemoved = removalEntry ? draftedTokenRemovalCount(tokenRemovalDraft, removalTargetRef, 'defense_token') : 0;
+
+  const canRemoveDamage = Boolean(
+    removalEntry &&
+      (removalEntry.available.damage ?? 0) > 0 &&
+      tokenRemovalSpec?.tokenTypes.includes('damage'),
+  );
+  const canRemoveBurn = Boolean(
+    removalEntry &&
+      (removalEntry.available.burn ?? 0) > 0 &&
+      tokenRemovalSpec?.tokenTypes.includes('burn'),
+  );
+  const canRemoveShield = Boolean(
+    removalEntry &&
+      (removalEntry.available.shield ?? 0) > 0 &&
+      tokenRemovalSpec?.tokenTypes.includes('shield'),
+  );
+  const canRemoveAtkToken = Boolean(
+    removalEntry &&
+      (removalEntry.available.attack_token ?? 0) > 0 &&
+      tokenRemovalSpec?.tokenTypes.includes('attack_token'),
+  );
+  const canRemoveDefToken = Boolean(
+    removalEntry &&
+      (removalEntry.available.defense_token ?? 0) > 0 &&
+      tokenRemovalSpec?.tokenTypes.includes('defense_token'),
+  );
+
+  const effectiveBurn = Math.max(0, card.burnTokens - draftBurnRemoved);
+  const effectiveShield = Math.max(0, card.shield - draftShieldRemoved);
+  const effectiveBonusAtk = card.bonusAttack - draftAtkRemoved;
+  const effectiveBonusDef = card.bonusDefense - draftDefRemoved;
+
   const openZoom = () => {
     setUi({
       zoomedCard: {
@@ -437,6 +544,8 @@ export function CardMesh({
         effDefense: card.effDefense,
         burnTokens: card.burnTokens,
         flipped: card.flipped,
+        absorbed: card.absorbed,
+        muted: card.muted,
       },
     });
   };
@@ -445,12 +554,7 @@ export function CardMesh({
     if (justTriggeredFloopRef.current) {
       justTriggeredFloopRef.current = false;
       tapStartRef.current = null;
-      event.stopPropagation();
-      return;
-    }
-    if (didLongPressRef.current) {
-      didLongPressRef.current = false;
-      tapStartRef.current = null;
+      lastTapRef.current = null;
       event.stopPropagation();
       return;
     }
@@ -523,34 +627,41 @@ export function CardMesh({
     }
     const start = tapStartRef.current;
     tapStartRef.current = null;
+    const now = performance.now();
     if (
       !targeting &&
       !unfreezeMode &&
       !isDamageDistMode &&
       start &&
-      Math.hypot(event.nativeEvent.clientX - start.x, event.nativeEvent.clientY - start.y) <= 10
+      now - start.at <= 300 &&
+      !justTriggeredFloopRef.current &&
+      Math.hypot(event.nativeEvent.clientX - start.x, event.nativeEvent.clientY - start.y) <= 18
     ) {
-      event.stopPropagation();
-      openZoom();
+      const prev = lastTapRef.current;
+      if (
+        prev &&
+        now - prev.at <= DOUBLE_TAP_MS &&
+        Math.hypot(event.nativeEvent.clientX - prev.x, event.nativeEvent.clientY - prev.y) <= 28
+      ) {
+        lastTapRef.current = null;
+        event.stopPropagation();
+        openZoom();
+      } else {
+        lastTapRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY, at: now };
+      }
+    } else {
+      lastTapRef.current = null;
     }
   };
 
   const startHold = (event: ThreeEvent<PointerEvent>) => {
     if (event.nativeEvent.button !== 0) return;
     markCardPointerDown();
-    clearLongPress();
-    didLongPressRef.current = false;
-    tapStartRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY };
+    tapStartRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY, at: performance.now() };
     const ui = useGame.getState().ui;
     const inPickMode = Boolean(ui.targeting || ui.unfreezeMode || isDamageDistMode);
-    if (!canDrag || inPickMode) {
-      // Keep 450ms touch long-press zoom active even during targeting / damage_distribution / unfreeze.
-      longPressTimer.current = window.setTimeout(() => {
-        didLongPressRef.current = true;
-        triggerHapticVibration(30);
-        openZoom();
-        longPressTimer.current = null;
-      }, 450);
+    justTriggeredFloopRef.current = false;
+    if (inPickMode || !(isMe && myMain)) {
       return;
     }
 
@@ -574,7 +685,6 @@ export function CardMesh({
   };
 
   const cancelHold = () => {
-    clearLongPress();
     clearFloopTimer();
     pendingPress.current = null;
     const holding = useGame.getState().ui.holdingFloop;
@@ -585,7 +695,7 @@ export function CardMesh({
 
   useEffect(() => {
     return () => {
-      clearLongPress();
+      clearFloopTimer();
       if (useGame.getState().ui.hoveredCreatureInstanceId === card.instanceId) {
         setUi({ hoveredCreatureInstanceId: null });
       }
@@ -599,9 +709,9 @@ export function CardMesh({
         onClick={handleClick}
         onPointerDown={startHold}
         onPointerMove={(e) => {
-          if (longPressTimer.current !== null && tapStartRef.current) {
-            if (Math.hypot(e.nativeEvent.clientX - tapStartRef.current.x, e.nativeEvent.clientY - tapStartRef.current.y) > 10) {
-              clearLongPress();
+          if (tapStartRef.current) {
+            if (Math.hypot(e.nativeEvent.clientX - tapStartRef.current.x, e.nativeEvent.clientY - tapStartRef.current.y) > 18) {
+              tapStartRef.current = null;
             }
           }
         }}
@@ -614,7 +724,7 @@ export function CardMesh({
           invalidate();
         }}
         onPointerOut={() => {
-          clearLongPress();
+          tapStartRef.current = null;
           if (useGame.getState().ui.hoveredCreatureInstanceId === card.instanceId) {
             setUi({ hoveredCreatureInstanceId: null });
             invalidate();
@@ -630,21 +740,26 @@ export function CardMesh({
           openZoom();
         }}
       >
-        <mesh material={materials}>
-          <boxGeometry args={[CARD_W, CARD_T, CARD_H]} />
-        </mesh>
-        {/* Hitbox plane above tokens so holding/clicking the center of a damaged card never misses */}
-        <mesh position={[0, CARD_T + TOKEN_T + 1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[CARD_W + 6, CARD_H + 6]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-        </mesh>
+        <mesh material={materials} geometry={FIELD_CARD_BOX_GEO} />
+        {/* Hitbox plane above tokens so holding/clicking the center of a damaged card never misses;
+            disabled during interactive token_removal on this card so tokens receive clicks directly. */}
+        <mesh
+          position={[0, CARD_T + TOKEN_T + 1, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          geometry={FIELD_HITBOX_GEO}
+          material={FIELD_HITBOX_MAT}
+          raycast={removalEntry ? NO_RAYCAST : MESH_RAYCAST}
+        />
       </group>
+      {slot === 'creature' && card.absorbed && card.absorbed.length > 0 && (
+        <AbsorbedStack absorbed={card.absorbed} />
+      )}
       {/* 3D Status Ribbons: "ФЛЮП" (green) or "АТАКОВАЛ" (red) above creatures (docs/AUDIT-KIBERBUS-UIUX.md §3.2, §8 Этап 4).
           Mounted on holder (not group) so it remains horizontal and directly readable without inheriting 90deg tap rotation */}
       {slot === 'creature' && card.flipped && (
         <StatusRibbon status={view.phase === 'combat' ? 'attack' : 'floop'} />
       )}
-      {canDrag && (
+      {isMe && myMain && (
         <mesh ref={ring} position={[0, 18, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={false} raycast={NO_RAYCAST} renderOrder={999}>
           <ringGeometry args={[42, 52, 36]} />
           <meshBasicMaterial color="#48d9a0" transparent opacity={0.78} side={THREE.DoubleSide} depthTest={false} />
@@ -679,16 +794,50 @@ export function CardMesh({
           />
         </mesh>
       )}
-      {card.damage > 0 && <DamagePile instanceId={card.instanceId} damage={card.damage} slotZ={slotZ} />}
-      {card.shield > 0 && <ShieldBadge shield={card.shield} />}
-      {((slot === 'creature' &&
-        (card.bonusAttack !== 0 || card.bonusDefense !== 0 || card.burnTokens > 0 || card.damage > 0)) ||
-        isDamageTarget) && (
-        <LiveStatsStrip
-          attack={card.effAttack}
-          defense={Math.max(0, card.effDefense - draftDamage)}
-          burnTokens={card.burnTokens}
-          draftDelta={draftDelta}
+      {card.damage > 0 && (
+        <DamagePile
+          instanceId={card.instanceId}
+          damage={card.damage}
+          slotZ={slotZ}
+          removable={canRemoveDamage}
+          draftRemoved={draftDamageRemoved}
+          onRemoveToken={() => stepTokenRemovalDraft(removalTargetRef, 'damage', 1)}
+        />
+      )}
+      {effectiveShield > 0 && (
+        <InteractiveTokenBadge
+          texture={shieldBadgeTexture(effectiveShield)}
+          position={[-CARD_W / 2 + 10, 7, -CARD_H / 2 + 14]}
+          removable={canRemoveShield}
+          onRemove={() => stepTokenRemovalDraft(removalTargetRef, 'shield', 1)}
+          onUndo={() => stepTokenRemovalDraft(removalTargetRef, 'shield', -1)}
+        />
+      )}
+      {effectiveBurn > 0 && (
+        <InteractiveTokenBadge
+          texture={burnTokenTexture(effectiveBurn)}
+          position={[CARD_W / 2 - 10, 7, -CARD_H / 2 + 14]}
+          removable={canRemoveBurn}
+          onRemove={() => stepTokenRemovalDraft(removalTargetRef, 'burn', 1)}
+          onUndo={() => stepTokenRemovalDraft(removalTargetRef, 'burn', -1)}
+        />
+      )}
+      {slot === 'creature' && effectiveBonusAtk > 0 && (
+        <InteractiveTokenBadge
+          texture={modifierTokenTexture('attack_token', effectiveBonusAtk)}
+          position={[-CARD_W / 2 + 10, 7, CARD_H / 2 - 28]}
+          removable={canRemoveAtkToken}
+          onRemove={() => stepTokenRemovalDraft(removalTargetRef, 'attack_token', 1)}
+          onUndo={() => stepTokenRemovalDraft(removalTargetRef, 'attack_token', -1)}
+        />
+      )}
+      {slot === 'creature' && effectiveBonusDef > 0 && (
+        <InteractiveTokenBadge
+          texture={modifierTokenTexture('defense_token', effectiveBonusDef)}
+          position={[CARD_W / 2 - 10, 7, CARD_H / 2 - 28]}
+          removable={canRemoveDefToken}
+          onRemove={() => stepTokenRemovalDraft(removalTargetRef, 'defense_token', 1)}
+          onUndo={() => stepTokenRemovalDraft(removalTargetRef, 'defense_token', -1)}
         />
       )}
     </group>
@@ -698,45 +847,230 @@ export function CardMesh({
 /** "1"/"3" token mesh (also used for hero lives). */
 function TokenMesh({ face, y }: { face: 1 | 3; y: number }) {
   return (
-    <mesh position={[0, y, 0]} raycast={NO_RAYCAST}>
-      <cylinderGeometry args={[TOKEN_D / 2, TOKEN_D / 2, TOKEN_T, 20]} />
+    <mesh position={[0, y, 0]} raycast={NO_RAYCAST} geometry={TOKEN_SHARED_GEO}>
       <meshLambertMaterial map={tokenTexture(face)} />
     </mesh>
   );
 }
 export { TokenMesh };
 
-/** Frost token on a frozen land corner; clickable by owner during main phase to enter unfreezeMode. */
+/** Peeking absorbed creature cards stacked neatly underneath the top creature card (Поглощение). */
+function AbsorbedStack({ absorbed }: { absorbed: AbsorbedCardView[] }) {
+  const visible = absorbed.slice(-4);
+  return (
+    <group raycast={NO_RAYCAST}>
+      {visible.map((abs, idx) => {
+        const depth = visible.length - idx;
+        return (
+          <AbsorbedCardLayer
+            key={abs.instanceId}
+            cardId={abs.cardId}
+            x={-depth * 8.5}
+            y={-depth * 1.15}
+            z={depth * 5.5}
+            rotY={depth * 0.04}
+          />
+        );
+      })}
+    </group>
+  );
+}
+
+function AbsorbedCardLayer({
+  cardId,
+  x,
+  y,
+  z,
+  rotY,
+}: {
+  cardId: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}) {
+  const texture = useMemo(() => cardTexture(cardId), [cardId]);
+  const faceMat = useMemo(
+    () => new THREE.MeshLambertMaterial({ map: texture, color: '#cbd5e1' }),
+    [texture],
+  );
+  const materials = useMemo(
+    () => [sharedEdgeMat, sharedEdgeMat, faceMat, sharedEdgeMat, sharedEdgeMat, sharedEdgeMat],
+    [faceMat],
+  );
+
+  useEffect(() => {
+    return () => {
+      faceMat.dispose();
+    };
+  }, [faceMat]);
+
+  return (
+    <mesh
+      position={[x, y, z]}
+      rotation={[0, rotY, 0]}
+      geometry={FIELD_CARD_BOX_GEO}
+      material={materials}
+      raycast={NO_RAYCAST}
+    />
+  );
+}
+
+/** Shared interactive 3D disc token badge for shield, burn, and attack/defense modifier tokens. */
+export function InteractiveTokenBadge({
+  texture,
+  position,
+  removable = false,
+  onRemove,
+  onUndo,
+  scaleFactor = 1,
+}: {
+  texture: THREE.CanvasTexture;
+  position: [number, number, number];
+  removable?: boolean;
+  onRemove?: () => void;
+  onUndo?: () => void;
+  scaleFactor?: number;
+}) {
+  const invalidate = useThree((s) => s.invalidate);
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    if (!removable) {
+      setHovered(false);
+      if (document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    }
+    return () => {
+      if (document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [removable]);
+
+  const s = (hovered && removable ? 1.18 : 1) * scaleFactor;
+  return (
+    <group position={position} scale={[s, s, s]}>
+      <mesh geometry={STATUS_DISC_GEO} raycast={NO_RAYCAST}>
+        <meshLambertMaterial
+          map={texture}
+          emissive={removable ? '#fbbf24' : '#000000'}
+          emissiveIntensity={hovered && removable ? 0.52 : removable ? 0.24 : 0}
+        />
+      </mesh>
+      {removable && (
+        <>
+          <mesh position={[0, -1.2, 0]} rotation={[-Math.PI / 2, 0, 0]} geometry={STATUS_RING_GEO} raycast={NO_RAYCAST}>
+            <meshBasicMaterial
+              color={hovered ? '#fef08a' : '#facc15'}
+              transparent
+              opacity={hovered ? 0.95 : 0.72}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh
+            position={[0, 2, 0]}
+            geometry={STATUS_HITBOX_GEO}
+            material={FIELD_HITBOX_MAT}
+            onPointerDown={(e) => {
+              if (e.nativeEvent.button !== 0) return;
+              markCardPointerDown();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              if (e.nativeEvent.button !== 0) return;
+              markCardPointerDown();
+              e.stopPropagation();
+              onRemove?.();
+            }}
+            onContextMenu={(e) => {
+              if (!onUndo) return;
+              e.stopPropagation();
+              e.nativeEvent.preventDefault();
+              onUndo();
+            }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              setHovered(true);
+              document.body.style.cursor = 'pointer';
+              invalidate();
+            }}
+            onPointerOut={(e) => {
+              e.stopPropagation();
+              setHovered(false);
+              document.body.style.cursor = 'auto';
+              invalidate();
+            }}
+          />
+        </>
+      )}
+    </group>
+  );
+}
+
+/** Frost token on a frozen land corner; clickable by owner during main phase to enter unfreezeMode
+ *  or during interactive `token_removal` (`'ice'`). */
 export function FrostToken({
   canUnfreeze = false,
   isSelected = false,
+  iceCount = 1,
+  removable = false,
   onSelect,
   onBlockedClick,
+  onRemoveIce,
+  onUndoIce,
 }: {
   canUnfreeze?: boolean;
   isSelected?: boolean;
+  iceCount?: number;
+  removable?: boolean;
   onSelect?: () => void;
   onBlockedClick?: () => void;
+  onRemoveIce?: () => void;
+  onUndoIce?: () => void;
 }) {
-  const showHighlight = canUnfreeze || isSelected;
-  const interactive = Boolean(onSelect || onBlockedClick);
+  const invalidate = useThree((s) => s.invalidate);
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    if (!removable) {
+      setHovered(false);
+      if (document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    }
+    return () => {
+      if (document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [removable]);
+
+  const showHighlight = removable || canUnfreeze || isSelected;
+  const interactive = removable || Boolean(onSelect || onBlockedClick);
+  const scale = hovered && removable ? 1.16 : 1;
+  const ringColor = removable ? (hovered ? '#fef08a' : '#facc15') : isSelected ? '#67e8f9' : '#22d3ee';
+  const layers = Math.min(4, Math.max(1, iceCount));
   return (
-    <group>
-      <mesh position={[0, 0, 0]} raycast={NO_RAYCAST}>
-        <cylinderGeometry args={[FROST_D / 2, FROST_D / 2, TOKEN_T, 20]} />
-        <meshLambertMaterial
-          map={frostTexture()}
-          emissive={showHighlight ? '#0891b2' : '#000000'}
-          emissiveIntensity={isSelected ? 0.65 : canUnfreeze ? 0.35 : 0}
-        />
-      </mesh>
+    <group scale={[scale, scale, scale]}>
+      {Array.from({ length: layers }, (_, idx) => (
+        <mesh key={idx} position={[0, idx * (TOKEN_T + 0.5), 0]} raycast={NO_RAYCAST}>
+          <cylinderGeometry args={[FROST_D / 2, FROST_D / 2, TOKEN_T, 20]} />
+          <meshLambertMaterial
+            map={frostTexture()}
+            emissive={removable ? '#fbbf24' : showHighlight ? '#0891b2' : '#000000'}
+            emissiveIntensity={removable ? (hovered ? 0.55 : 0.3) : isSelected ? 0.65 : canUnfreeze ? 0.35 : 0}
+          />
+        </mesh>
+      ))}
       {showHighlight && (
         <mesh position={[0, -2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <ringGeometry args={[FROST_D / 2 + 1.5, FROST_D / 2 + (isSelected ? 7.5 : 5.5), 24]} />
+          <ringGeometry args={[FROST_D / 2 + 1.5, FROST_D / 2 + (isSelected || (removable && hovered) ? 7.5 : 5.5), 24]} />
           <meshBasicMaterial
-            color={isSelected ? '#67e8f9' : '#22d3ee'}
+            color={ringColor}
             transparent
-            opacity={isSelected ? 0.95 : 0.72}
+            opacity={isSelected || (removable && hovered) ? 0.95 : 0.72}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -753,11 +1087,38 @@ export function FrostToken({
             if (e.nativeEvent.button !== 0) return;
             markCardPointerDown();
             e.stopPropagation();
-            if (canUnfreeze) onSelect?.();
+            if (removable) onRemoveIce?.();
+            else if (canUnfreeze) onSelect?.();
             else onBlockedClick?.();
           }}
+          onContextMenu={(e) => {
+            if (!removable || !onUndoIce) return;
+            e.stopPropagation();
+            e.nativeEvent.preventDefault();
+            onUndoIce();
+          }}
+          onPointerOver={
+            removable
+              ? (e) => {
+                  e.stopPropagation();
+                  setHovered(true);
+                  document.body.style.cursor = 'pointer';
+                  invalidate();
+                }
+              : undefined
+          }
+          onPointerOut={
+            removable
+              ? (e) => {
+                  e.stopPropagation();
+                  setHovered(false);
+                  document.body.style.cursor = 'auto';
+                  invalidate();
+                }
+              : undefined
+          }
         >
-          <cylinderGeometry args={[FROST_D / 2 + 10, FROST_D / 2 + 10, 12, 16]} />
+          <cylinderGeometry args={[FROST_D / 2 + 10, FROST_D / 2 + 10, 14, 16]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
       )}
@@ -792,97 +1153,7 @@ function shieldBadgeTexture(shield: number): THREE.CanvasTexture {
   return tex;
 }
 
-function ShieldBadge({ shield }: { shield: number }) {
-  const tex = useMemo(() => shieldBadgeTexture(shield), [shield]);
-  return (
-    <mesh position={[-CARD_W / 2 + 10, 7, -CARD_H / 2 + 14]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-      <circleGeometry args={[12, 20]} />
-      <meshBasicMaterial map={tex} transparent />
-    </mesh>
-  );
-}
-
-const liveStatsCache = new Map<string, THREE.CanvasTexture>();
-
 registerTextureDisposer(() => {
   for (const tex of shieldBadgeCache.values()) tex.dispose();
   shieldBadgeCache.clear();
-  for (const tex of liveStatsCache.values()) tex.dispose();
-  liveStatsCache.clear();
 });
-
-function liveStatsTexture(
-  attack: number,
-  defense: number,
-  burnTokens: number,
-  draftDelta: number = 0,
-): THREE.CanvasTexture {
-  const hasDelta = draftDelta !== 0;
-  const key = hasDelta ? `${attack}/${defense}/${burnTokens}/d${draftDelta}` : `${attack}/${defense}/${burnTokens}`;
-  const existing = liveStatsCache.get(key);
-  if (existing) return existing;
-  const W = hasDelta ? 236 : 192;
-  const H = 56;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = hasDelta ? 'rgba(15, 23, 42, 0.94)' : 'rgba(15, 23, 42, 0.88)';
-  ctx.beginPath();
-  ctx.roundRect(4, 4, W - 8, 48, 12);
-  ctx.fill();
-  ctx.lineWidth = hasDelta ? 4 : 3;
-  ctx.strokeStyle = hasDelta
-    ? draftDelta > 0
-      ? '#facc15'
-      : '#4ade80'
-    : 'rgba(248, 250, 252, 0.25)';
-  ctx.stroke();
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#f87171';
-  ctx.fillText(`⚔${attack}`, 16, 29);
-  ctx.fillStyle = '#60a5fa';
-  ctx.fillText(`♥${defense}`, hasDelta ? 78 : 86, 29);
-  if (burnTokens > 0) {
-    ctx.fillStyle = '#fb923c';
-    ctx.fillText(`🔥${burnTokens}`, hasDelta ? 134 : 144, 29);
-  }
-  if (hasDelta) {
-    const deltaLabel = draftDelta > 0 ? `+${draftDelta}` : String(draftDelta);
-    ctx.textAlign = 'right';
-    ctx.font = '900 28px system-ui, sans-serif';
-    ctx.fillStyle = draftDelta > 0 ? '#fde047' : '#4ade80';
-    ctx.fillText(deltaLabel, W - 14, 29);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  liveStatsCache.set(key, tex);
-  return tex;
-}
-
-function LiveStatsStrip({
-  attack,
-  defense,
-  burnTokens,
-  draftDelta = 0,
-}: {
-  attack: number;
-  defense: number;
-  burnTokens: number;
-  draftDelta?: number;
-}) {
-  const tex = useMemo(
-    () => liveStatsTexture(attack, defense, burnTokens, draftDelta),
-    [attack, defense, burnTokens, draftDelta],
-  );
-  const planeW = draftDelta !== 0 ? 62 : 52;
-  return (
-    <mesh position={[0, 7.2, CARD_H / 2 - 11]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-      <planeGeometry args={[planeW, 15]} />
-      <meshBasicMaterial map={tex} transparent />
-    </mesh>
-  );
-}

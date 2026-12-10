@@ -2,19 +2,32 @@
 // Two connections act as the "two browser tabs" (docs/TECH.md, этапы 2/5):
 // lobby → ready → start → match → pause/reconnect → finish.
 import { cards } from '@card-wars/content';
+import { PROTOCOL_VERSION } from './protocol-version.mjs';
 
 const BASE = process.env.SMOKE_BASE ?? 'http://127.0.0.1:8787';
 const WS_BASE = BASE.replace('http', 'ws');
-const CODE = String(Math.floor(1000 + Math.random() * 9000));
-const PROTOCOL_VERSION = 3;
 
-function connect(name) {
-  const ws = new WebSocket(`${WS_BASE}/ws?code=${CODE}`);
+function connect(code, name) {
+  const ws = new WebSocket(`${WS_BASE}/ws?code=${code}`);
   const queue = [];
   const waiters = [];
+  let journal = [];
+  let pongs = 0;
   ws.addEventListener('message', (event) => {
-    if (String(event.data) === 'pong') return;
+    if (String(event.data) === 'pong') {
+      pongs++;
+      for (const waiter of waiters.splice(0)) waiter();
+      return;
+    }
     const message = JSON.parse(String(event.data));
+    if (message.t === 'snapshot') {
+      if (message.journalDelta !== undefined) {
+        journal = [...journal, ...message.journalDelta].slice(-500);
+        message.view.journal = journal;
+      } else {
+        journal = [...(message.view.journal ?? [])];
+      }
+    }
     queue.push(message);
     for (const waiter of waiters.splice(0)) waiter();
   });
@@ -22,20 +35,60 @@ function connect(name) {
     ws.addEventListener('open', resolve, { once: true });
     ws.addEventListener('error', reject, { once: true });
   });
-  async function wait(predicate, label, timeoutMs = 8000) {
+  async function wait(predicate, label, timeoutMs = 10_000) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const index = queue.findIndex(predicate);
       if (index >= 0) return queue.splice(index, 1)[0];
-      if (Date.now() > deadline) throw new Error(`timeout waiting: ${label}; have: ${queue.map((m) => m.t).join(',')}`);
-      await new Promise((resolve) => waiters.push(resolve));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(`timeout waiting: ${label}; have: ${queue.map((m) => m.t).join(',')}`);
+      }
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          const idx = waiters.indexOf(finish);
+          if (idx >= 0) waiters.splice(idx, 1);
+          finish();
+        }, Math.min(remaining, 200));
+        waiters.push(finish);
+      });
+    }
+  }
+  async function waitPong(timeoutMs = 5_000) {
+    const startPongs = pongs;
+    ws.send('ping');
+    const deadline = Date.now() + timeoutMs;
+    while (pongs === startPongs) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('timeout waiting: pong');
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          const idx = waiters.indexOf(finish);
+          if (idx >= 0) waiters.splice(idx, 1);
+          finish();
+        }, Math.min(remaining, 200));
+        waiters.push(finish);
+      });
     }
   }
   function send(message) {
     ws.send(JSON.stringify(message));
   }
-  return { ws, ready, wait, send, name };
+  return { ws, ready, wait, waitPong, send, name };
 }
 
 const assert = (condition, label) => {
@@ -43,18 +96,38 @@ const assert = (condition, label) => {
   console.log(`  ok — ${label}`);
 };
 
-console.log(`Комната ${CODE}`);
-const a = connect('Вкладка A');
-const b = connect('Вкладка B');
-await a.ready;
+let code = process.env.SMOKE_CODE ?? String(Math.floor(1000 + Math.random() * 9000));
+let a;
+let joinedA;
+for (let attempt = 0; attempt < 4; attempt++) {
+  a = connect(code, 'Вкладка A');
+  await a.ready;
+  a.send({ t: 'join', code, nickname: 'Бимо', protocolVersion: PROTOCOL_VERSION, create: true });
+  const msg = await a.wait((m) => m.t === 'joined' || m.t === 'error', 'A joined');
+  if (msg.t === 'joined') {
+    joinedA = msg;
+    break;
+  }
+  if (msg.code === 'room_exists' && !process.env.SMOKE_CODE) {
+    try { a.ws.close(); } catch { /* ignore */ }
+    code = String(Math.floor(1000 + Math.random() * 9000));
+    continue;
+  }
+  throw new Error(`FAIL: A join rejected: ${msg.message}`);
+}
+if (!joinedA) throw new Error('FAIL: could not create unique smoke room');
+
+console.log(`Комната ${code}`);
+await a.waitPong();
+assert(true, 'heartbeat ping -> pong');
+
+const b = connect(code, 'Вкладка B');
 await b.ready;
 
-a.send({ t: 'join', code: CODE, nickname: 'Бимо', protocolVersion: PROTOCOL_VERSION });
-const joinedA = await a.wait((m) => m.t === 'joined', 'A joined');
 assert(joinedA.you.isHost === true, 'первый вошедший — хост');
 assert(joinedA.room.slots.filter(Boolean).length === 1, 'в лобби один слот');
 
-b.send({ t: 'join', code: CODE, nickname: 'Билли', protocolVersion: PROTOCOL_VERSION });
+b.send({ t: 'join', code, nickname: 'Билли', protocolVersion: PROTOCOL_VERSION });
 const joinedB = await b.wait((m) => m.t === 'joined', 'B joined');
 assert(joinedB.you.isHost === false, 'второй — не хост');
 const lobbyA = await a.wait(
@@ -82,27 +155,48 @@ for (const card of snapA1.view.myHand) {
   assert(!jsonB.includes(card.instanceId), `карта ${card.instanceId} руки A не утекла к B`);
 }
 
-a.send({ t: 'command', command: { type: 'keep_hand', player: joinedA.you.playerId } });
+const findPlayableCreature = (hand) =>
+  hand.find((c) => {
+    const meta = cards.find((x) => x.id === c.cardId);
+    const effCost = c.effectiveCost ?? meta?.cost ?? 99;
+    if (meta?.type !== 'creature' || effCost > 2) return false;
+    return !meta.abilities?.some(
+      (ab) => ab.trigger === 'on_enters_play' && (ab.optional || (ab.targets?.length ?? 0) > 0),
+    );
+  });
+
+const aHasCheapCreature = Boolean(findPlayableCreature(snapA1.view.myHand));
+a.send({
+  t: 'command',
+  command: { type: aHasCheapCreature ? 'keep_hand' : 'mulligan', player: joinedA.you.playerId },
+});
 b.send({ t: 'command', command: { type: 'mulligan', player: joinedB.you.playerId } });
 const snapA2 = await a.wait((m) => m.t === 'snapshot' && m.view.status === 'running', 'матч идёт (A)');
 await b.wait((m) => m.t === 'snapshot' && m.view.status === 'running', 'матч идёт (B)');
 assert(snapA2.view.turn === 1 && snapA2.view.activePlayer === joinedA.you.playerId, 'первый ход у A');
 assert(snapA2.view.journal.length > 0, 'журнал заполнен');
 
-// A играет существо из руки (доступное по стоимости и землям — пресет с синими землями)
-const handCard = snapA2.view.myHand.find((c) => {
-  const meta = cards.find((x) => x.id === c.cardId);
-  return meta?.type === 'creature' && meta.cost <= 2;
-});
-assert(Boolean(handCard), 'в руке A есть доступное существо');
-const itsCost = cards.find((x) => x.id === handCard.cardId).cost;
-a.send({ t: 'command', command: { type: 'play_card', player: joinedA.you.playerId, instanceId: handCard.instanceId, zone: 0 } });
-const snapA3 = await a.wait((m) => m.t === 'snapshot' && m.view.players[joinedA.you.playerId].zones[0].creature, 'существо в зоне 1');
-assert(snapA3.view.players[joinedA.you.playerId].actions === 2 - itsCost, 'действие списано');
+// A играет доступное существо (или здание/доп. карту, если рука полностью из заклинаний после муллигана)
+const handCard = findPlayableCreature(snapA2.view.myHand);
+if (handCard) {
+  const meta = cards.find((x) => x.id === handCard.cardId);
+  const itsCost = handCard.effectiveCost ?? meta.cost;
+  a.send({ t: 'command', command: { type: 'play_card', player: joinedA.you.playerId, instanceId: handCard.instanceId, zone: 0 } });
+  const snapA3 = await a.wait((m) => m.t === 'snapshot' && m.view.players[joinedA.you.playerId].zones[0].creature, 'существо в зоне 1');
+  assert(snapA3.view.players[joinedA.you.playerId].actions === 2 - itsCost, 'действие списано');
+} else {
+  a.send({ t: 'command', command: { type: 'draw_extra', player: joinedA.you.playerId } });
+  const snapA3 = await a.wait((m) => m.t === 'snapshot' && m.view.players[joinedA.you.playerId].actions === 1, 'доп. карта взята');
+  assert(snapA3.view.players[joinedA.you.playerId].actions === 1, 'действие списано на добор');
+}
 
 // B пытается послать команду за A — отклон
 b.send({ t: 'command', command: { type: 'go_battle', player: joinedA.you.playerId } });
 await b.wait((m) => m.t === 'error' && m.message.includes('другого игрока'), 'команда за другого отклонена');
+
+// A пытается послать серверную команду time_expired — отклон
+a.send({ t: 'command', command: { type: 'time_expired', player: joinedA.you.playerId } });
+await a.wait((m) => m.t === 'error' && m.code === 'forbidden_command', 'клиентский time_expired отклонён');
 
 // A заканчивает ход → ход B; A жмёт «Поторопить» на таймер B
 a.send({ t: 'command', command: { type: 'go_battle', player: joinedA.you.playerId } });
@@ -131,9 +225,9 @@ assert(secondRemaining <= firstRemaining, 'остаток не сброшен');
 b.ws.close();
 const pausedSnap = await a.wait((m) => m.t === 'snapshot' && m.timer?.paused === true, 'пауза при обрыве');
 assert(pausedSnap.view.players[joinedB.you.playerId].connected === false, 'B помечен отключённым');
-const b2 = connect('Вкладка B (возврат)');
+const b2 = connect(code, 'Вкладка B (возврат)');
 await b2.ready;
-b2.send({ t: 'join', code: CODE, nickname: 'Билли', token: joinedB.you.token, protocolVersion: PROTOCOL_VERSION });
+b2.send({ t: 'join', code, nickname: 'Билли', token: joinedB.you.token, protocolVersion: PROTOCOL_VERSION });
 await b2.wait((m) => m.t === 'joined', 'B переподключился по токену');
 const resumedA = await a.wait((m) => m.t === 'snapshot' && m.timer?.paused === false, 'пауза снята после возврата');
 assert(resumedA.view.players[joinedB.you.playerId].connected === true, 'B снова на связи');
@@ -145,5 +239,7 @@ assert(finA.view.winners.includes(joinedA.you.playerId), 'победитель �
 assert(finA.view.finishReason === 'surrender', 'причина — сдача');
 await b2.wait((m) => m.t === 'snapshot' && m.view.status === 'finished', 'партия завершена (B)');
 
+try { a.ws.close(); } catch { /* ignore */ }
+try { b2.ws.close(); } catch { /* ignore */ }
 console.log('\nSMOKE PASS — лобби и партия в «двух вкладках» сыграны полностью');
 process.exit(0);

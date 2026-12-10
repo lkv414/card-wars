@@ -15,6 +15,16 @@
   "id": "kozlik-satany-e606e8e",
   "kind": "card",
   "image": "/content/cards/halloween/kozlik-satany-e606e8e.webp",
-  "abilities": [],
-  "flavorOnly": true
+  "abilities": [
+    {
+      "kind": "passive",
+      "trigger": "on_death",
+      "oncePerTurn": true,
+      "effect": {
+        "op": "draw_cards",
+        "count": 2
+      },
+      "text": "Когда первый раз за ход козлик Сатаны уничтожается, возьми 2 карты."
+    }
+  ]
 }

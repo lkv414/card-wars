@@ -1,16 +1,20 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, killInstance } from '../damage';
+import { dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
+import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { drawCards } from '../draw';
-import { emit, instance, player } from '../util';
+import { addBuildingToZone, emit, instance, player, zoneBuildings } from '../util';
 import { computeEff } from '../stats';
-import { opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import { pickRandom, shuffle } from '../rng';
 import type { Ctx } from '../util';
 import type { LandType, MatchState, PlayerId } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
-import { noteDiscard } from './effects';
+import { bumpCounter, noteDiscard } from './effects';
+import { enqueueTrigger } from './dispatch';
+import { countsAsTypes, landCountModifier, zoneAllowsExtraBuilding } from './modifiers';
 import { freezeLand, unfreezeLand } from './primitives';
+import type { TargetFilter } from './types';
 
 const land = (draft: MatchState, pid: PlayerId, zone: number) => draft.players[pid]!.lands[zone]!;
 
@@ -19,12 +23,15 @@ function moveCreature(draft: Draft<MatchState>, ctx: Ctx, instanceId: string, de
   if (inst.location !== 'field' || inst.slot !== 'creature' || inst.zone === null) return false;
   const from = inst.zone;
   if (destPlayer === inst.controller && zone === from) return false;
-  if (draft.players[destPlayer]!.zones[zone]!.creature) return false;
+  if (draft.players[destPlayer]!.eliminated || draft.players[destPlayer]!.zones[zone]!.creature) return false;
   draft.players[inst.controller]!.zones[from]!.creature = null;
+  inst.controller = destPlayer;
   inst.zone = zone;
   inst.movedThisTurn = true;
   draft.players[destPlayer]!.zones[zone]!.creature = instanceId;
   emit(ctx, { type: 'card_moved', player: destPlayer, instanceId, fromZone: from, toZone: zone });
+  bumpCounter(draft, 'line_change', destPlayer);
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId, player: destPlayer, zone });
   return true;
 }
 
@@ -32,21 +39,38 @@ function playCardFree(draft: Draft<MatchState>, ctx: Ctx, source: EffectSource, 
   const inst = instance(draft, instanceId);
   const card = ctx.catalog.getCard(inst.cardId);
   if (!card) return false;
+  if (card.type === 'companion' && draft.mode !== 'teams') return false;
   const owner = player(draft, source.player);
-  inst.controller = source.player;
-  inst.location = 'field';
-  inst.playedTurn = draft.turn;
-  inst.enteredThisTurn = true;
+  if (owner.eliminated) return false;
   const slot = card.type === 'building' ? 'building' : 'creature';
   let zone = destZone;
   if (zone === null) {
-    zone = owner.zones.findIndex((z) => !z[card.type === 'building' ? 'building' : 'creature']);
+    zone = owner.zones.findIndex((z, idx) =>
+      slot === 'building'
+        ? zoneBuildings(z).length === 0 || zoneAllowsExtraBuilding(draft, ctx, source.player, idx)
+        : !z.creature,
+    );
     if (zone < 0) return false;
   }
-  if (owner.zones[zone]![slot]) return false;
-  owner.zones[zone]![slot] = instanceId;
+  if (slot === 'building') {
+    const existing = zoneBuildings(owner.zones[zone]!);
+    if (existing.length > 0 && !zoneAllowsExtraBuilding(draft, ctx, source.player, zone)) return false;
+    addBuildingToZone(owner.zones[zone]!, instanceId);
+  } else {
+    if (owner.zones[zone]!.creature) return false;
+    owner.zones[zone]!.creature = instanceId;
+  }
+  inst.controller = source.player;
+  inst.location = 'field';
+  inst.slot = slot;
+  inst.playedTurn = draft.turn;
+  inst.enteredThisTurn = true;
   inst.zone = zone;
   emit(ctx, { type: 'card_played', player: source.player, instanceId, cardId: card.id, zone, slot, replacedInstanceId: null });
+  if (card.type === 'creature') {
+    bumpCounter(draft, 'creature_entered', source.player);
+  }
+  enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: source.player, zone });
   return true;
 }
 
@@ -72,14 +96,17 @@ export const drawDiscardRainbowAction: MechanicHandler = (draft, ctx, source) =>
   }
 };
 
-/** fiona_card_23: сбрось случайную свою карту руки — верни себя из сброса в руку. */
-export const discardToReturnSelf: MechanicHandler = (draft, ctx, source) => {
+/** fiona_card_23: сбрось карту руки — верни себя из сброса в руку (Невыносимый опоссум). */
+export const discardToReturnSelf: MechanicHandler = (draft, ctx, source, _params, choices) => {
   const id = source.instanceId;
   if (!id) return;
   const inst = instance(draft, id);
   if (inst.location !== 'discard') return;
   const p = player(draft, source.player);
-  const pay = pickRandom(draft.rng, p.hand);
+  const picked = choices?.find((c): c is Extract<import('./types').TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  const pay = picked && p.hand.includes(picked.instanceId)
+    ? picked.instanceId
+    : pickRandom(draft.rng, p.hand);
   if (!pay) return;
   const payInst = instance(draft, pay);
   payInst.location = 'discard';
@@ -88,7 +115,9 @@ export const discardToReturnSelf: MechanicHandler = (draft, ctx, source) => {
   emit(ctx, { type: 'card_discarded', player: source.player, instanceId: pay, cardId: payInst.cardId, from: 'hand' });
   noteDiscard(draft, ctx, source.player, { instanceId: pay, cardId: payInst.cardId, from: 'hand' });
   p.discard = p.discard.filter((x) => x !== id);
+  resetInstanceState(inst);
   inst.location = 'hand';
+  inst.controller = source.player;
   inst.zone = null;
   inst.slot = null;
   p.hand.push(id);
@@ -118,16 +147,19 @@ export const drawToLanePlayers: MechanicHandler = (draft, ctx, source) => {
   if (!source.instanceId) return;
   const zone = instance(draft, source.instanceId).zone;
   if (zone === null) return;
-  for (const pid of draft.order) {
-    if (!draft.players[pid]!.zones[zone]!.creature) continue;
-    drawCards(draft, ctx, pid, 1);
+  if (draft.players[source.player] && !draft.players[source.player]!.eliminated && draft.players[source.player]!.zones[zone]?.creature) {
+    drawCards(draft, ctx, source.player, 1);
+  }
+  const opp = opponentZoneFor(draft, source.player, zone);
+  if (opp && !draft.players[opp.player]?.eliminated && draft.players[opp.player]?.zones[opp.zone]?.creature) {
+    drawCards(draft, ctx, opp.player, 1);
   }
 };
 
 /** grand_prix_card_11: лечит по 1 урона со своих существ, пока хватает земель с жетонами. */
 export const healOnePerIceLand: MechanicHandler = (draft, ctx, source) => {
   let heals = 0;
-  for (const pid of draft.order) {
+  for (const pid of alivePlayerIds(draft)) {
     for (const l of draft.players[pid]!.lands) {
       if (l.iceTokens > 0) heals += 1;
     }
@@ -151,11 +183,14 @@ export const damageThenFreezeLand: MechanicHandler = (draft, ctx, source, params
   const amount = Number(params?.amount ?? 2);
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'creature') throw new DomainError('invalid_choice', 'needs a creature');
-  const targetZone = instance(draft, pick.instanceId).zone;
+  const before = instance(draft, pick.instanceId);
+  const targetZone = before.zone;
+  const targetCtrl = before.controller;
   dealToCreature(draft, ctx, pick.instanceId, amount, source.instanceId);
   const inst = instance(draft, pick.instanceId);
-  if (inst.location === 'discard' && targetZone !== null) {
-    freezeLand(draft, ctx, inst.controller, targetZone);
+  const lethal = inst.location === 'discard' || inst.damage >= computeEff(draft, ctx, pick.instanceId).defense;
+  if (lethal && targetZone !== null) {
+    freezeLand(draft, ctx, targetCtrl, targetZone);
   }
 };
 
@@ -172,20 +207,20 @@ export const moveSelfGainActionIfFrozen: MechanicHandler = (draft, ctx, source, 
   }
 };
 
-/** jake_card_6: при входе переместить существо противника в зеркальной зоне на соседнюю пустую его стороны. */
+/** jake_card_6: при входе переместить существо противника напротив на соседнюю пустую его стороны. */
 export const enterMoveLaneCreature: MechanicHandler = (draft, ctx, source, _params, _choices, payload) => {
   if (!source.instanceId || payload?.zone === undefined || payload.zone === null) return;
-  for (const pid of opponentsOf(draft, source.player)) {
-    const victimId = draft.players[pid]!.zones[payload.zone]!.creature;
-    if (!victimId) continue;
-    const victim = instance(draft, victimId);
-    if (victim.zone === null) continue;
-    for (const nz of [victim.zone - 1, victim.zone + 1]) {
-      if (nz < 0 || nz >= 4) continue;
-      if (!draft.players[pid]!.zones[nz]!.creature) {
-        moveCreature(draft, ctx, victimId, pid, nz);
-        return;
-      }
+  const opp = opponentZoneFor(draft, source.player, payload.zone);
+  if (!opp) return;
+  const oppPlayer = draft.players[opp.player];
+  if (!oppPlayer || oppPlayer.eliminated) return;
+  const victimId = oppPlayer.zones[opp.zone]?.creature;
+  if (!victimId) return;
+  for (const nz of [opp.zone - 1, opp.zone + 1]) {
+    if (nz < 0 || nz >= oppPlayer.zones.length) continue;
+    if (!oppPlayer.zones[nz]!.creature) {
+      moveCreature(draft, ctx, victimId, opp.player, nz);
+      return;
     }
   }
 };
@@ -216,8 +251,7 @@ export const sacrificeHalfDefDraw: MechanicHandler = (draft, ctx, source, params
   const inst = instance(draft, pick.instanceId);
   const def = computeEff(draft, ctx, pick.instanceId).defense;
   const half = inst.damage * 2 < def;
-  killInstance(draft, ctx, pick.instanceId);
-  emit(ctx, { type: 'creature_destroyed', instanceId: pick.instanceId, cardId: inst.cardId });
+  destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
   drawCards(draft, ctx, source.player, half ? full : fallback);
 };
 
@@ -229,10 +263,11 @@ export const selfRescueOnDeath: MechanicHandler = (draft, ctx, source, params) =
   if (inst.location !== 'discard') return;
   const p = player(draft, source.player);
   p.discard = p.discard.filter((x) => x !== id);
+  resetInstanceState(inst);
   inst.location = 'deck';
+  inst.controller = source.player;
   inst.zone = null;
   inst.slot = null;
-  inst.damage = 0;
   if (params?.destination === 'hand') {
     inst.location = 'hand';
     p.hand.push(id);
@@ -247,8 +282,10 @@ export const selfRescueOnDeath: MechanicHandler = (draft, ctx, source, params) =
 export const eachDrawCreatureOfType: MechanicHandler = (draft, ctx, _source, _params, choices) => {
   const zoneAnswer = choices?.find((c) => c.kind === 'landscape');
   if (!zoneAnswer || zoneAnswer.kind !== 'landscape') throw new DomainError('invalid_choice', 'needs a landscape');
-  const type = land(draft, zoneAnswer.player, zoneAnswer.zone).type;
-  for (const pid of draft.order) {
+  const srcLand = land(draft, zoneAnswer.player, zoneAnswer.zone);
+  if (srcLand.flipped) return;
+  const type = srcLand.type;
+  for (const pid of alivePlayerIds(draft)) {
     const p = draft.players[pid]!;
     const idx = p.deck.findIndex((id) => {
       const card = ctx.catalog.getCard(draft.instances[id]!.cardId);
@@ -396,18 +433,15 @@ export const destroyLaneAndSameName: MechanicHandler = (draft, ctx, _source, _pa
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'creature') throw new DomainError('invalid_choice', 'needs a creature');
   const name = ctx.catalog.getCard(instance(draft, pick.instanceId).cardId)?.name;
-  killInstance(draft, ctx, pick.instanceId);
-  emit(ctx, { type: 'creature_destroyed', instanceId: pick.instanceId, cardId: instance(draft, pick.instanceId).cardId });
+  destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
   if (!name) return;
-  for (const pid of draft.order) {
+  for (const pid of alivePlayerIds(draft)) {
     for (const z of draft.players[pid]!.zones) {
       const id = z.creature;
       if (!id) continue;
       const card = ctx.catalog.getCard(instance(draft, id).cardId);
       if (card?.name === name) {
-        const inst = instance(draft, id);
-        killInstance(draft, ctx, id);
-        emit(ctx, { type: 'creature_destroyed', instanceId: id, cardId: inst.cardId });
+        destroyInstanceWithTriggers(draft, ctx, id);
       }
     }
   }
@@ -417,12 +451,10 @@ export const destroyLaneAndSameName: MechanicHandler = (draft, ctx, _source, _pa
 export const resetAndRefill: MechanicHandler = (draft, ctx, source, params) => {
   const draw = Number(params?.draw ?? 5);
   const actions = Number(params?.actions ?? 3);
-  for (const pid of draft.order) {
+  for (const pid of alivePlayerIds(draft)) {
     for (const z of draft.players[pid]!.zones) {
       if (z.creature) {
-        const inst = instance(draft, z.creature);
-        killInstance(draft, ctx, z.creature);
-        emit(ctx, { type: 'creature_destroyed', instanceId: z.creature, cardId: inst.cardId });
+        destroyInstanceWithTriggers(draft, ctx, z.creature);
       }
     }
   }
@@ -447,34 +479,43 @@ export const alleyMove: MechanicHandler = (draft, ctx, source, params, _choices,
   if (lane === null) return;
   let alleys = 0;
   const alleyZones: number[] = [];
-  for (const pid of draft.order) {
-    for (let z = 0; z < 4; z++) {
-      const bid = draft.players[pid]!.zones[z]!.building;
-      if (bid && instance(draft, bid).cardId === alleyId && instance(draft, bid).controller === source.player) {
-        alleys += 1;
-        alleyZones.push(z);
+  for (const pid of alivePlayerIds(draft)) {
+    const pz = draft.players[pid]!.zones;
+    for (let z = 0; z < pz.length; z++) {
+      for (const bid of zoneBuildings(pz[z]!)) {
+        if (instance(draft, bid).cardId === alleyId && instance(draft, bid).controller === source.player) {
+          alleys += 1;
+          alleyZones.push(z);
+        }
       }
     }
   }
   if (alleys === 0) return;
-  const moverId = draft.players[source.player]!.zones[lane]!.creature;
+  const me = draft.players[source.player]!;
+  const moverId = me.zones[lane]!.creature;
   if (moverId) {
     for (const nz of [lane - 1, lane + 1]) {
-      if (nz < 0 || nz >= 4) continue;
+      if (nz < 0 || nz >= me.zones.length) continue;
       if (moveCreature(draft, ctx, moverId, source.player, nz)) break;
     }
   }
   if (alleys >= 2 && alleyZones.length >= 2) {
     const [a, b] = [alleyZones[0]!, alleyZones[1]!];
-    const ca = draft.players[source.player]!.zones[a]!.creature;
-    const cb = draft.players[source.player]!.zones[b]!.creature;
-    if (ca && cb) {
-      draft.players[source.player]!.zones[a]!.creature = cb;
-      draft.players[source.player]!.zones[b]!.creature = ca;
-      instance(draft, ca)!.zone = b;
-      instance(draft, cb)!.zone = a;
+    const ca = me.zones[a]!.creature;
+    const cb = me.zones[b]!.creature;
+    if (ca && cb && a !== b) {
+      me.zones[a]!.creature = cb;
+      me.zones[b]!.creature = ca;
+      instance(draft, ca).zone = b;
+      instance(draft, cb).zone = a;
+      instance(draft, ca).movedThisTurn = true;
+      instance(draft, cb).movedThisTurn = true;
       emit(ctx, { type: 'card_moved', player: source.player, instanceId: ca, fromZone: a, toZone: b });
       emit(ctx, { type: 'card_moved', player: source.player, instanceId: cb, fromZone: b, toZone: a });
+      bumpCounter(draft, 'line_change', source.player);
+      bumpCounter(draft, 'line_change', source.player);
+      enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: ca, player: source.player, zone: b });
+      enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: cb, player: source.player, zone: a });
     }
   }
   void payload;
@@ -488,7 +529,7 @@ export const borrowCreature: MechanicHandler = (draft, ctx, source, _params, cho
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'creature') throw new DomainError('invalid_choice', 'needs a creature');
   const inst = instance(draft, pick.instanceId);
-  if (inst.location !== 'field' || inst.zone === null) return;
+  if (inst.location !== 'field' || inst.zone === null || draft.players[inst.controller]?.eliminated) return;
   const destZone = lane;
   if (draft.players[source.player]!.zones[destZone]!.creature) return;
   const owner = inst.controller;
@@ -544,7 +585,9 @@ export const digPlayCompanion: MechanicHandler = (draft, ctx, source, params) =>
     player: source.player,
     cardIds: window.map((id) => draft.instances[id]?.cardId ?? id),
   });
-  const compIdx = window.findIndex((id) => ctx.catalog.getCard(instance(draft, id).cardId)?.type === 'companion');
+  const compIdx = draft.mode === 'teams'
+    ? window.findIndex((id) => ctx.catalog.getCard(instance(draft, id).cardId)?.type === 'companion')
+    : -1;
   for (const id of window) deckRemove(draft, source.player, id);
   for (const id of window) {
     if (id === window[compIdx]) continue;
@@ -576,7 +619,9 @@ export const armDamageEcho: MechanicHandler = (draft, _ctx, source, _params, cho
 export const damageOncePerLand: MechanicHandler = (draft, ctx, source, params, choices) => {
   const type = params?.landType as string | undefined;
   const amount = Number(params?.amount ?? 1);
-  const n = draft.players[source.player]!.lands.filter((l) => !type || l.type === type).length;
+  const baseLands = draft.players[source.player]!.lands.filter((l) => !l.flipped && (!type || l.type === type)).length;
+  const bonusLands = type ? landCountModifier(draft, ctx, source.player, type) : 0;
+  const n = baseLands + bonusLands;
   const seen = new Set<string>();
   let hits = 0;
   for (const pick of choices ?? []) {
@@ -588,32 +633,50 @@ export const damageOncePerLand: MechanicHandler = (draft, ctx, source, params, c
   }
 };
 
-/** Ядро удара по линиям — и как mechanic, и как op (jake_2v2_card_5). */
-export function laneStrikeAllCore(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
+/** Ядро удара по линиям — и как mechanic, и как op (Куча-мала / jake_2v2_card_5: без урона игроку при пустой зоне). */
+export function laneStrikeAllCore(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  playerId: PlayerId,
+  _source?: EffectSource,
+  filter?: TargetFilter,
+): void {
   const me = player(draft, playerId);
   for (let z = 0; z < me.zones.length; z++) {
     const id = me.zones[z]!.creature;
     if (!id) continue;
+    if (filter?.landType) {
+      const card = ctx.catalog.getCard(instance(draft, id).cardId);
+      if (card?.landType !== filter.landType && !countsAsTypes(draft, ctx, id).includes(filter.landType)) {
+        continue;
+      }
+    }
     const atk = computeEff(draft, ctx, id).attack;
     if (atk <= 0) continue;
     const opp = opponentZoneFor(draft, playerId, z);
-    if (!opp) continue;
+    if (!opp || draft.players[opp.player]?.eliminated) continue;
     const foe = draft.players[opp.player]!.zones[opp.zone]?.creature;
     if (foe) dealToCreature(draft, ctx, foe, atk, id);
-    else dealToPlayer(draft, ctx, opp.player, atk, id);
   }
 }
 
-/** ftg_card_67: сменить до 2 своих земель на типы, которых нет среди своих земель в игре. */
+/** ftg_card_67 (Музыкальный стул): сменить до 2 своих земель на типы, которых нет среди всех земель в игре (без rainbow). */
 export const swapLandsReserves: MechanicHandler = (draft, ctx, source, _params, choices) => {
   const p = player(draft, source.player);
+  const physicalTypes = new Set<string>(['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava']);
   for (let i = 0; i + 1 < (choices?.length ?? 0); i += 2) {
     const zoneAsk = choices![i]!;
     const typeAsk = choices![i + 1]!;
     if (zoneAsk.kind !== 'landscape' || typeAsk.kind !== 'option') continue;
     if (zoneAsk.player !== source.player) continue;
-    const present = new Set(p.lands.map((l) => l.type));
-    if (present.has(typeAsk.option as LandType)) continue; // тип уже в игре
+    if (!physicalTypes.has(typeAsk.option)) continue;
+    const present = new Set<string>();
+    for (const pid of alivePlayerIds(draft)) {
+      for (const l of draft.players[pid]!.lands) {
+        present.add(l.type);
+      }
+    }
+    if (present.has(typeAsk.option)) continue;
     const idx = zoneAsk.zone;
     if (idx < 0 || idx >= p.lands.length) continue;
     const l = p.lands[idx]!;
@@ -627,7 +690,7 @@ export const swapLandsReserves: MechanicHandler = (draft, ctx, source, _params, 
 
 /** jake_2v2_card_5: каждое свое существо наносит свой ATK существу противника на линии. */
 export const laneStrikeAll: MechanicHandler = (draft, ctx, source) => {
-  laneStrikeAllCore(draft, ctx, source.player);
+  laneStrikeAllCore(draft, ctx, source.player, source);
 };
 
 /** lemongrab_card_16: тяни за каждое существо, вошедшее на эту землю в этот ход. */
@@ -644,7 +707,7 @@ export const banishAttacker: MechanicHandler = (draft, ctx, _source, _params, _c
   if (!payload?.instanceId) return;
   const inst = instance(draft, payload.instanceId);
   if (inst.location !== 'field') return;
-  killInstance(draft, ctx, payload.instanceId);
+  destroyInstanceWithTriggers(draft, ctx, payload.instanceId);
 };
 
 /** lich_card_6: двойник — сыграть вторую из колоды и связать уходы. */

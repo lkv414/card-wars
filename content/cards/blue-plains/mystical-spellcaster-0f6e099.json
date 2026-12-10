@@ -18,7 +18,15 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "start_of_next_turn",
+      "trigger": "end_of_turn",
+      "conditions": [
+        {
+          "kind": "while_counter_at_least",
+          "counter": "card_played_non_blue",
+          "min": 2,
+          "scope": "own"
+        }
+      ],
       "mechanic": "mystical_spellcaster_heal",
       "targets": [
         {

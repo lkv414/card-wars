@@ -10,5 +10,16 @@
   "id": "football-53a517f",
   "kind": "hero",
   "image": "/content/heroes/football-53a517f.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_draw",
+    "mechanic": "football_draw_heal",
+    "text": "За каждую карту, которую ты берёшь из колоды в свой ход после первой, ты можешь снять 1 урон у выбранного существа.",
+    "optional": true,
+    "targets": [
+      {
+        "kind": "any_creature"
+      }
+    ]
+  }
 }

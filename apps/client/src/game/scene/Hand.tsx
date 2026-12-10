@@ -6,13 +6,16 @@ import { catalog } from '@card-wars/content';
 import { CARD_H, CARD_T, CARD_W, HAND, NO_RAYCAST, overMyDiscardRay, zoneFromWorld } from './layout';
 import { cardBackTexture, cardTexture, handEffectBadgeTexture, handEffectFrameTexture } from './textures';
 import { resolveDragHoverVisual, resolveHandCardVisual } from '../handEffects';
-import { markCardPointerDown, sendCommand, setUi, showHint, useGame } from '../../store';
+import { isPossumDiscardPending, markCardPointerDown, sendCommand, setUi, showHint, useGame } from '../../store';
 import { pick, selectActiveAsk, startForActive, startForPending, validTargets } from '../targeting';
-import { triggerHapticVibration } from '../hud/useLongPress';
 import { soundEngine } from '../../sound/SoundEngine';
 
 const DRAG_THRESHOLD_PX = 10;
+const DOUBLE_TAP_MS = 380;
 const sharedEdgeMat = new THREE.MeshBasicMaterial({ color: '#2a3545', fog: false });
+const HAND_BOX_GEO = new THREE.BoxGeometry(CARD_W, CARD_T, CARD_H);
+const HAND_HITBOX_GEO = new THREE.PlaneGeometry(CARD_W, CARD_H);
+const HAND_HITBOX_MAT = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
 function pickHandCardForUnfreeze(view: PlayerView, chosenId: string): void {
   const um = useGame.getState().ui.unfreezeMode;
@@ -51,6 +54,8 @@ function pickHandCardForUnfreeze(view: PlayerView, chosenId: string): void {
  */
 export function Hand({ view }: { view: PlayerView }) {
   const me = view.players[view.me]!;
+  const possumPending = isPossumDiscardPending(view);
+  const freeIds = useMemo(() => new Set(view.playableFreeIds ?? []), [view.playableFreeIds]);
   const myMain =
     view.activePlayers.includes(view.me) &&
     !me.battleReady &&
@@ -80,17 +85,20 @@ export function Hand({ view }: { view: PlayerView }) {
   const elevZ = HAND.camZ + 38;
   const elevDist = Math.max(10, Math.abs(elevZ));
   const elevHalfH = elevDist * Math.tan(THREE.MathUtils.degToRad(fovDeg / 2));
-  const baseScale = Math.min(0.95, Math.max(0.72, aspect * 0.8));
-  const maxSpan = Math.max(60, 2 * halfW - CARD_W * baseScale - 40);
+  const isCompactLandscape = size.height <= 540 && aspect >= 1.45;
+  const baseScale = isCompactLandscape
+    ? Math.min(1.06, Math.max(0.88, aspect * 0.5))
+    : Math.min(0.95, Math.max(0.72, aspect * 0.8));
+  const maxSpan = Math.max(60, 2 * halfW - CARD_W * baseScale - (isCompactLandscape ? 48 : 40));
   // UNO-style overlapping fan: tighter horizontal spacing + radial fan tilt.
   const step =
     items.length > 1
-      ? Math.min(38 * baseScale, maxSpan / (items.length - 1))
+      ? Math.min((isCompactLandscape ? 44 : 38) * baseScale, maxSpan / (items.length - 1))
       : 0;
   const fanStepRad =
-    items.length > 1 ? Math.min(0.085, 0.52 / Math.max(1, items.length - 1)) : 0;
+    items.length > 1 ? Math.min(isCompactLandscape ? 0.065 : 0.085, 0.52 / Math.max(1, items.length - 1)) : 0;
   // At rest, tuck the fan low near the bottom edge so the player's lands & hero are visible.
-  const baseY = -halfH + (CARD_H * baseScale) * 0.24;
+  const baseY = -halfH + (CARD_H * baseScale) * (isCompactLandscape ? 0.22 : 0.24);
 
   // Sync hand group with camera transform before paint and on every frame.
   useLayoutEffect(() => {
@@ -119,7 +127,7 @@ export function Hand({ view }: { view: PlayerView }) {
       const tTable = Math.abs(ray.direction.y) > 1e-6 ? (tableY - ray.origin.y) / ray.direction.y : 0;
       const px = ray.origin.x + ray.direction.x * tTable;
       const pz = ray.origin.z + ray.direction.z * tTable;
-      const zone = zoneFromWorld(view, px, pz);
+      const zone = isPossumDiscardPending(view) ? null : zoneFromWorld(view, px, pz);
       const overDiscard = overMyDiscardRay(
         view,
         ray.origin.x,
@@ -172,14 +180,12 @@ export function Hand({ view }: { view: PlayerView }) {
       if (!ui.dragging) return;
       const overDiscard = ui.draggingOverDiscard;
       const rect = gl.domElement.getBoundingClientRect();
-      const inCorner =
-        event.clientX > rect.right - 170 && event.clientY > rect.bottom - 220;
       const zone = ui.draggingOverZone;
       const source = ui.draggingFrom;
       const instanceId = ui.dragging;
       setUi({ dragging: null, draggingOverZone: null, draggingOverDiscard: false, dragPoint: null });
       if (ui.unfreezeMode && source === 'hand') {
-        if (overDiscard || inCorner || zone === ui.unfreezeMode.zone) {
+        if (overDiscard || zone === ui.unfreezeMode.zone) {
           pickHandCardForUnfreeze(view, instanceId);
         } else {
           setUi({ selectedHand: null, hoveredHand: null });
@@ -188,7 +194,18 @@ export function Hand({ view }: { view: PlayerView }) {
         return;
       }
 
-      if (overDiscard || inCorner) {
+      if (overDiscard) {
+        if (isPossumDiscardPending(view) && source === 'hand') {
+          soundEngine.playCardDiscard();
+          sendCommand({
+            type: 'resolve_choice',
+            player: view.me,
+            answer: { targets: [{ kind: 'card', instanceId }] },
+          });
+          setUi({ selectedHand: null, hoveredHand: null });
+          invalidate();
+          return;
+        }
         if (!view.simplifiedDiscard) {
           showHint(
             source === 'field'
@@ -206,11 +223,17 @@ export function Hand({ view }: { view: PlayerView }) {
           setUi({ selectedHand: null });
         }
       } else if (source === 'hand') {
+        if (isPossumDiscardPending(view)) {
+          setUi({ selectedHand: null, hoveredHand: null });
+          invalidate();
+          return;
+        }
         const playerState = view.players[view.me];
         const playedCard = view.myHand.find((c) => c.instanceId === instanceId);
         const cardMeta = playedCard ? catalog.getCard(playedCard.cardId) : undefined;
         const isDirectCard = cardMeta?.type === 'spell' || cardMeta?.type === 'companion';
-        const droppedOnTable = event.clientY < rect.bottom - 140;
+        const handDropClearance = Math.min(140, rect.height * 0.24);
+        const droppedOnTable = event.clientY < rect.bottom - handDropClearance;
 
         if (zone !== null) {
           const targetLand = playerState?.lands[zone];
@@ -313,9 +336,9 @@ export function Hand({ view }: { view: PlayerView }) {
     }
   }, [view.pending]);
 
-  // Outside own main phase, dragging/flooping/unfreeze is inactive — clear active drag/hold/unfreeze.
+  // Outside own main phase (unless Possum discard is pending), dragging/flooping/unfreeze is inactive.
   useEffect(() => {
-    if (myMain) return;
+    if (myMain || possumPending) return;
     const ui = useGame.getState().ui;
     if (ui.dragging || ui.holdingFloop || ui.unfreezeMode) {
       setUi({
@@ -327,7 +350,7 @@ export function Hand({ view }: { view: PlayerView }) {
         unfreezeMode: null,
       });
     }
-  }, [myMain]);
+  }, [myMain, possumPending]);
 
   // Auto-exit unfreezeMode when target land becomes unfrozen or played card leaves hand.
   useEffect(() => {
@@ -369,11 +392,13 @@ export function Hand({ view }: { view: PlayerView }) {
                 : 'candidate'
               : null;
           const canDragCard =
-            myMain &&
-            !targeting &&
-            !view.pending &&
-            !damageDraft &&
-            unfreezeState !== 'play_source';
+            possumPending ||
+            (myMain &&
+              !targeting &&
+              !view.pending &&
+              !damageDraft &&
+              unfreezeState !== 'play_source');
+          const isPlayableFree = myMain && !view.pending && freeIds.has(card.instanceId);
           return (
             <HandCard
               key={card.instanceId}
@@ -395,19 +420,34 @@ export function Hand({ view }: { view: PlayerView }) {
               playable={canDragCard}
               unfreezeState={unfreezeState}
               isHandTarget={handTargetIds.has(card.instanceId)}
+              isPlayableFree={isPlayableFree}
               view={view}
               pendingDrag={pendingDrag}
             />
           );
         })}
       </group>
-      {dragging && draggingFrom === 'hand' && <DragGhost view={view} instanceId={dragging} />}
+      {dragging && draggingFrom === 'hand' && (
+        <DragGhost
+          view={view}
+          instanceId={dragging}
+          isPlayableFree={myMain && !view.pending && freeIds.has(dragging)}
+        />
+      )}
     </>
   );
 }
 
 /** Ghost of a hand card following the pointer while dragging (docs/UI-3D.md). */
-function DragGhost({ view, instanceId }: { view: PlayerView; instanceId: string }) {
+function DragGhost({
+  view,
+  instanceId,
+  isPlayableFree = false,
+}: {
+  view: PlayerView;
+  instanceId: string;
+  isPlayableFree?: boolean;
+}) {
   const ref = useRef<THREE.Group>(null);
   const initialized = useRef(false);
   const draggingOverZone = useGame((s) => s.ui.draggingOverZone);
@@ -418,8 +458,8 @@ function DragGhost({ view, instanceId }: { view: PlayerView; instanceId: string 
   const landFrozen =
     draggingOverZone !== null ? view.players[view.me]?.lands[draggingOverZone]?.frozen : undefined;
   const dragVisual = useMemo(
-    () => resolveDragHoverVisual(handCard, cardMeta?.cost, draggingOverZone, landFrozen),
-    [handCard, cardMeta?.cost, draggingOverZone, landFrozen],
+    () => resolveDragHoverVisual(handCard, cardMeta?.cost, draggingOverZone, landFrozen, isPlayableFree),
+    [handCard, cardMeta?.cost, draggingOverZone, landFrozen, isPlayableFree],
   );
   const frameTex = useMemo(
     () => (dragVisual.borderKind ? handEffectFrameTexture(dragVisual.borderKind, true) : null),
@@ -512,6 +552,7 @@ function HandCard({
   playable,
   unfreezeState,
   isHandTarget,
+  isPlayableFree,
   view,
   pendingDrag,
 }: {
@@ -533,6 +574,7 @@ function HandCard({
   playable: boolean;
   unfreezeState: 'candidate' | 'play_source' | null;
   isHandTarget: boolean;
+  isPlayableFree: boolean;
   view: PlayerView;
   pendingDrag: MutableRefObject<{ id: string; x: number; y: number } | null>;
 }) {
@@ -562,7 +604,10 @@ function HandCard({
   const invalidate = useThree((s) => s.invalidate);
   const elevated = hovered;
   const cardMeta = useMemo(() => catalog.getCard(cardId), [cardId]);
-  const visual = useMemo(() => resolveHandCardVisual(handCard, cardMeta?.cost), [handCard, cardMeta?.cost]);
+  const visual = useMemo(
+    () => resolveHandCardVisual(handCard, cardMeta?.cost, isPlayableFree),
+    [handCard, cardMeta?.cost, isPlayableFree],
+  );
   const effectFrameTex = useMemo(
     () => (visual.primaryKind ? handEffectFrameTexture(visual.primaryKind, elevated) : null),
     [visual.primaryKind, elevated],
@@ -593,7 +638,7 @@ function HandCard({
       }
     }
 
-    const elevScale = baseScale * 1.5; // Crystal-clear prominent zoom
+    const elevScale = Math.min(baseScale * 1.5, (elevHalfH * 1.45) / CARD_H); // Crystal-clear prominent zoom bounded to viewport height
     const maxX = Math.max(0, halfW - (CARD_W * elevScale) / 2 - 8);
     const clampedX = elevated ? Math.max(-maxX, Math.min(maxX, rawX)) : rawX;
     const arcDrop = Math.abs(offset) * Math.abs(offset) * 1.9 + Math.abs(offset) * 2.4;
@@ -667,30 +712,13 @@ function HandCard({
     }
   });
 
-  const longPressTimer = useRef<number | null>(null);
-  const didLongPressRef = useRef(false);
-
-  const clearLongPress = () => {
-    if (longPressTimer.current !== null) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
-  useEffect(() => () => clearLongPress(), []);
+  const tapStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
 
   const handleDown = (event: ThreeEvent<PointerEvent>) => {
     if (event.nativeEvent.button !== 0) return;
     markCardPointerDown();
-    didLongPressRef.current = false;
-    clearLongPress();
-    longPressTimer.current = window.setTimeout(() => {
-      didLongPressRef.current = true;
-      pendingDrag.current = null;
-      triggerHapticVibration(30);
-      setUi({ zoomedCard: { cardId, instanceId } });
-      longPressTimer.current = null;
-    }, 450);
+    tapStartRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY, at: performance.now() };
 
     if (!playable) return;
     event.stopPropagation();
@@ -708,7 +736,7 @@ function HandCard({
   };
 
   const handleOut = () => {
-    clearLongPress();
+    tapStartRef.current = null;
     if (useGame.getState().ui.hoveredHand === instanceId) {
       setUi({ hoveredHand: null });
       invalidate();
@@ -716,11 +744,8 @@ function HandCard({
   };
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
-    clearLongPress();
-    if (didLongPressRef.current) {
-      didLongPressRef.current = false;
-      return;
-    }
+    const tapStart = tapStartRef.current;
+    tapStartRef.current = null;
     if (event.nativeEvent.button !== 0) return;
 
     if (unfreezeState === 'play_source') {
@@ -753,8 +778,28 @@ function HandCard({
       }
       return;
     }
-    // Hand cards are never click-selected (prevents stuck zoomed cards blocking board picks);
-    // cards are played via drag-and-drop onto the table/zones.
+    // Hand cards open CardZoomModal on double-tap (or right-click), leaving single click/hold conflict-free for drag.
+    const now = performance.now();
+    if (
+      tapStart &&
+      now - tapStart.at <= 300 &&
+      Math.hypot(event.nativeEvent.clientX - tapStart.x, event.nativeEvent.clientY - tapStart.y) <= 18
+    ) {
+      const prev = lastTapRef.current;
+      if (
+        prev &&
+        now - prev.at <= DOUBLE_TAP_MS &&
+        Math.hypot(event.nativeEvent.clientX - prev.x, event.nativeEvent.clientY - prev.y) <= 28
+      ) {
+        lastTapRef.current = null;
+        event.stopPropagation();
+        setUi({ zoomedCard: { cardId, instanceId } });
+      } else {
+        lastTapRef.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY, at: now };
+      }
+    } else {
+      lastTapRef.current = null;
+    }
   };
 
   return (
@@ -769,8 +814,6 @@ function HandCard({
       rotation={[Math.PI / 2 - 0.1, 0, -offset * fanStepRad]}
       scale={[baseScale, baseScale, baseScale]}
       onPointerDown={handleDown}
-      onPointerUp={clearLongPress}
-      onPointerCancel={clearLongPress}
       onPointerOver={handleOver}
       onPointerOut={handleOut}
       onClick={handleClick}
@@ -780,9 +823,7 @@ function HandCard({
         setUi({ zoomedCard: { cardId, instanceId } });
       }}
     >
-      <mesh material={materials}>
-        <boxGeometry args={[CARD_W, CARD_T, CARD_H]} />
-      </mesh>
+      <mesh material={materials} geometry={HAND_BOX_GEO} />
       {effectFrameTex && unfreezeState !== 'candidate' && !isHandTarget && (
         <mesh position={[0, -0.35, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
           <planeGeometry args={[CARD_W + 10, CARD_H + 10]} />
@@ -790,6 +831,18 @@ function HandCard({
             map={effectFrameTex}
             transparent
             opacity={elevated ? 0.96 : 0.82}
+            depthWrite={false}
+            fog={false}
+          />
+        </mesh>
+      )}
+      {isPlayableFree && visual.primaryKind === 'free' && unfreezeState !== 'candidate' && !isHandTarget && (
+        <mesh position={[0, -0.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[CARD_W + 16, CARD_H + 16]} />
+          <meshBasicMaterial
+            color="#4ade80"
+            transparent
+            opacity={elevated ? 0.36 : 0.22}
             depthWrite={false}
             fog={false}
           />
@@ -832,10 +885,7 @@ function HandCard({
         </mesh>
       )}
       {/* Transparent hitbox plane matching the exact card face for reliable UNO-fan hover */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, CARD_T + 0.2, 0]}>
-        <planeGeometry args={[CARD_W, CARD_H]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, CARD_T + 0.2, 0]} geometry={HAND_HITBOX_GEO} material={HAND_HITBOX_MAT} />
     </group>
   );
 }

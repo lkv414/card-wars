@@ -18,7 +18,36 @@
   "abilities": [
     {
       "kind": "passive",
-      "mechanic": "cotton_fort_lane_buff",
+      "trigger": "start_of_turn",
+      "optional": true,
+      "targets": [
+        {
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "exact_k",
+            "tokenTypes": [
+              "burn",
+              "ice",
+              "shield",
+              "attack_token",
+              "defense_token"
+            ],
+            "min": 1,
+            "max": 1,
+            "targetRef": {
+              "kind": "each_own_creature_and_land"
+            }
+          },
+          "label": "Убери 1 жетон (кроме урона)"
+        }
+      ],
+      "effect": {
+        "op": "remove_tokens",
+        "removal": {
+          "kind": "choice",
+          "index": 0
+        }
+      },
       "text": "В начале твоего хода ты можешь убрать 1 жетон (кроме урона) с дружественного существа или земли под твоим контролем."
     }
   ]

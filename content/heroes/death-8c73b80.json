@@ -10,5 +10,19 @@
   "id": "death-8c73b80",
   "kind": "hero",
   "image": "/content/heroes/death-8c73b80.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "death_flip_land_burn",
+    "targets": [
+      {
+        "kind": "own_landscape"
+      },
+      {
+        "kind": "opponent_player"
+      }
+    ],
+    "text": "Переверни лицевой стороной вниз любую землю под твоим контролем >>> Нанеси 4 урона сопернику.\n(Лимит: Один раз за ход.)",
+    "oncePerTurn": true
+  }
 }

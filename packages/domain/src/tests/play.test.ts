@@ -270,7 +270,7 @@ describe('розыгрыш карт', () => {
     expect(sAfterPlayUnfreeze.instances[onFrozen]!.location).toBe('discard');
   });
 
-  it('цветная карта за 0 действий требует ≥ 1 открытую землю своего типа', () => {
+  it('карта за 0 действий (печатный 0 или скидка до 0) не требует открытых земель своего типа', () => {
     let s = startedMatch();
     s = produce(s, (d) => {
       d.players[P1]!.lands.forEach((land) => {
@@ -279,16 +279,12 @@ describe('розыгрыш карт', () => {
     });
     s = forceToHand(s, P1, 'vanilla-swamp');
     const swampId = handCardId(s, P1, 'vanilla-swamp');
-    // Заклинание со стоимостью 0 типа swamp тоже требует ≥ 1 открытую землю swamp
+    // Заклинание со стоимостью 0 типа swamp играется без открытой земли swamp
     s = forceToHand(s, P1, 'spell-swamp-0');
-    fail(s, { type: 'play_card', player: P1, instanceId: handCardId(s, P1, 'spell-swamp-0') }, 'land_requirement_not_met');
-    // Снизим эффективную стоимость существа до 0 (как при скидке/бесплатном розыгрыше)
+    s = ok(s, { type: 'play_card', player: P1, instanceId: handCardId(s, P1, 'spell-swamp-0') });
+    // Снизим эффективную стоимость существа до 0 (как при скидке/бесплатном розыгрыше) — тоже без земли
     s = produce(s, (d) => {
       d.discounts.push({ player: P1, cardType: 'creature', amount: -2, grantedOnTurn: d.turn });
-    });
-    fail(s, { type: 'play_card', player: P1, instanceId: swampId, zone: 0 }, 'land_requirement_not_met');
-    s = produce(s, (d) => {
-      d.players[P1]!.lands[0]!.flipped = false;
     });
     s = ok(s, { type: 'play_card', player: P1, instanceId: swampId, zone: 0 });
     expect(s.players[P1]!.zones[0]!.creature).toBe(swampId);

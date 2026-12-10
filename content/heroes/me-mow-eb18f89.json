@@ -10,5 +10,16 @@
   "id": "me-mow-eb18f89",
   "kind": "hero",
   "image": "/content/heroes/me-mow-eb18f89.webp",
-  "ability": null
+  "ability": {
+    "kind": "passive",
+    "trigger": "on_damage_dealt",
+    "mechanic": "me_mow_mill_timeout",
+    "text": "Во время каждого твоего хода, если в первый раз наносишь 1 урон существу соперника, удали из игры нижнюю карту колоды выбранного соперника.\n(Лимит: 1 раз за существо в ход.)",
+    "optional": false,
+    "targets": [
+      {
+        "kind": "opponent_player"
+      }
+    ]
+  }
 }

@@ -22,10 +22,17 @@
       "mechanic": "wind_blown_wanderer_move_token",
       "targets": [
         {
-          "kind": "landscape"
-        },
-        {
-          "kind": "landscape"
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "exact_k",
+            "tokenTypes": [
+              "burn",
+              "ice"
+            ],
+            "min": 1,
+            "max": 1
+          },
+          "label": "Убери жетон ожога или мороза"
         }
       ],
       "text": "ФЛЮП >>> Перемести один любой жетон (кроме урона) с любого существа или земли на другое существо или землю."

@@ -1,16 +1,17 @@
 import type { Draft } from 'immer';
-import { afterEffects } from '../deaths';
+import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
-import { killInstance } from '../damage';
+import { currentLives, setLives } from '../damage';
 import { emit, instance, moveId, player } from '../util';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
+import { lastAliveInOrder } from './turn';
 import { runAbilityDirect } from '../mechanics/dispatch';
 import { noteDiscard } from '../mechanics/effects';
-import { areActivesSuppressed, collectGrantedActives, conditionsHold } from '../mechanics/modifiers';
-import { validateChoices } from '../mechanics/resolve';
+import { activeSuppressionDetails, collectGrantedActives, conditionsHold } from '../mechanics/modifiers';
+import { hasLegalChoice, validateChoices } from '../mechanics/resolve';
 import type { TargetChoice } from '../mechanics/types';
 
 /**
@@ -29,6 +30,7 @@ export function handleFloop(
 ): void {
   if (draft.status === 'finished') throw new DomainError('match_finished', 'match is finished');
   if (draft.status !== 'running') throw new DomainError('match_not_running', 'match is not running');
+  if (draft.players[playerId]?.eliminated) throw new DomainError('not_your_turn', 'player is eliminated');
   if (!isActive(draft, playerId)) throw new DomainError('not_your_turn', `not ${playerId}'s turn`);
   if (draft.players[playerId]!.battleReady) {
     throw new DomainError('wrong_phase', 'player is ready for battle');
@@ -52,7 +54,7 @@ export function handleFloop(
   }
   if (inst.flipped) throw new DomainError('already_flipped', 'card is already flipped');
 
-  // FFA: the first player cannot floop in their first turn;
+  // FFA: all non-last alive players cannot floop in round 1; last alive player CAN (TZ §2.1).
   // 2v2 wall: no floops in round 1; 2v2 neighbors: first 3 players cannot floop in round 1.
   let firstRoundForbidden = false;
   if (draft.round === 1) {
@@ -60,28 +62,30 @@ export function handleFloop(
       if (draft.teamVariant === 'wall') {
         firstRoundForbidden = true;
       } else {
-        firstRoundForbidden = draft.order.indexOf(draft.activePlayer) < 3;
+        firstRoundForbidden = draft.order.indexOf(playerId) < 3;
       }
     } else {
-      firstRoundForbidden = draft.activePlayer === draft.order[0];
+      firstRoundForbidden = playerId !== lastAliveInOrder(draft);
     }
   }
   if (firstRoundForbidden) {
     throw new DomainError('floop_forbidden_first_turn', 'floop is forbidden in the first round');
   }
   const actives = (card?.abilities ?? []).filter((a) => a.kind === 'active');
-  // Granted actives (Финн: «получают ПРИЕМ >>> …») come from live grant_ability auras.
+  // Granted actives (Финн / Школа / Дон Джон) come from live grant_ability auras/turnModifiers.
   const granted = collectGrantedActives(draft, ctx, instanceId);
-  const suppressed = areActivesSuppressed(draft, ctx, instanceId);
-  if (actives.length > 0 && suppressed && granted.length === 0) {
+  const { suppressedActives, suppressedAll } = activeSuppressionDetails(draft, ctx, instanceId);
+  if (suppressedActives) {
+    throw new DomainError('ability_suppressed', 'abilities of this card are suppressed');
+  }
+  if (actives.length > 0 && suppressedAll && granted.length === 0) {
     throw new DomainError('ability_suppressed', 'abilities of this card are suppressed');
   }
   if (actives.length === 0 && granted.length === 0) {
     throw new DomainError('card_has_no_floop', `card ${card?.id ?? inst.cardId} has no active ability`);
   }
-  // One «ПРИЕМ» per card in the original game (docs/MECHANICS-V2.md §4);
-  // a suppressed text leaves only the granted ability usable (Школа).
-  const ability = (suppressed ? granted[0] : (actives[0] ?? granted[0]))!;
+  // «Школа» sets suppress.all + grant_ability; a card with no printed active uses granted[0].
+  const ability = (suppressedAll ? granted[0] : (actives[0] ?? granted[0]))!;
 
   // Условие проверяется ДО оплаты: мёртвая способность не сжигает флюп и действия.
   if (ability.conditions && ability.conditions.length > 0 && !conditionsHold(draft, ctx, { player: playerId, instanceId }, ability.conditions, undefined)) {
@@ -104,27 +108,44 @@ export function handleFloop(
     throw new DomainError('insufficient_actions', `floop costs ${cost} actions`);
   }
 
-  // Atomic validation: additional-cost picks first; interactive arrays collect
-  // their ability choices during resolution (docs/MECHANICS-V2.md §6).
+  // Atomic validation: additional-cost picks first.
+  // For Array.isArray(ability.effect): allow either pre-collected targets OR lazy effect_step collection.
+  const allTargets = targets ?? [];
   const interactiveArray = Array.isArray(ability.effect);
-  const discardCount = handCostPicksCount(ability.additionalCost);
-  const costCount = costPicksCount(ability.additionalCost);
+  const discardCount = handCostPicksCount(ability.additionalCost, allTargets);
+  const costCount = costPicksCount(ability.additionalCost, allTargets);
   const declaredAsks = ability.targets ?? [];
-  const expectedTargets = costCount + (interactiveArray ? 0 : declaredAsks.length);
-  if ((targets?.length ?? 0) !== expectedTargets) {
+  const hasPrecollectedTargets = interactiveArray && declaredAsks.length > 0 && allTargets.length === costCount + declaredAsks.length;
+  const expectedTargets =
+    interactiveArray && !hasPrecollectedTargets ? costCount : costCount + declaredAsks.length;
+  if (allTargets.length !== expectedTargets) {
     throw new DomainError(
       'target_required',
       interactiveArray ? 'ability takes its choices during resolution' : `ability needs ${expectedTargets} targets`,
     );
   }
-  const allTargets = targets ?? [];
   const handPicks = costPicks(allTargets, discardCount, playerId, draft, ctx, ability.additionalCost);
-  if (!interactiveArray && declaredAsks.length > 0) {
+  const floopPicks = floopCostPicks(allTargets, discardCount, ability.additionalCost, draft, playerId, instanceId);
+  const sacPicks = sacrificePicks(allTargets, discardCount, ability.additionalCost, draft, ctx, playerId);
+  if (ability.additionalCost?.payLife && currentLives(draft, playerId) < ability.additionalCost.payLife) {
+    throw new DomainError('condition_not_met', 'not enough lives for additional cost');
+  }
+  if ((!interactiveArray || hasPrecollectedTargets) && declaredAsks.length > 0) {
     validateChoices(draft, ctx, { player: playerId, instanceId }, declaredAsks, allTargets.slice(costCount));
   }
+  if (interactiveArray && !hasPrecollectedTargets && declaredAsks.length > 0) {
+    if (!hasLegalChoice(draft, ctx, { player: playerId, instanceId }, declaredAsks, [])) {
+      throw new DomainError('invalid_target', 'no legal target available for ability');
+    }
+  }
 
-  // Apply: pay actions, pay additional cost, run, flip.
+  // Apply: pay actions, pay additional cost, flip before running (so self-removing effects don't throw), run, self-sacrifice.
   p.actions -= cost;
+  if (ability.additionalCost?.payLife) {
+    const nextLives = currentLives(draft, playerId) - ability.additionalCost.payLife;
+    setLives(draft, playerId, nextLives);
+    emit(ctx, { type: 'lives_changed', player: playerId, delta: -ability.additionalCost.payLife, lives: nextLives });
+  }
   for (const pickId of handPicks) {
     const pickInst = instance(draft, pickId);
     pickInst.location = 'discard';
@@ -138,32 +159,33 @@ export function handleFloop(
     });
     noteDiscard(draft, ctx, playerId, { instanceId: pickId, cardId: pickInst.cardId, from: 'hand' });
   }
-  for (const pickId of sacrificePicks(allTargets, discardCount, ability.additionalCost, draft, ctx, playerId)) {
-    killInstance(draft, ctx, pickId);
-  }
-  for (const pickId of floopCostPicks(allTargets, discardCount, ability.additionalCost, draft, playerId)) {
+  for (const pickId of floopPicks) {
     instance(draft, pickId).flipped = true;
     emit(ctx, { type: 'floop_used', player: playerId, instanceId: pickId, cardId: instance(draft, pickId).cardId, paidActions: 0 });
   }
+  for (const pickId of sacPicks) {
+    destroyInstanceWithTriggers(draft, ctx, pickId);
+  }
+  if (ability.oncePerTurn) draft.abilityUses[useKey] = draft.turn;
+  if (ability.maxUsesPerTurn !== undefined) {
+    draft.abilityUseCounts[useKey] = (draft.abilityUseCounts[useKey] ?? 0) + 1;
+  }
+  // «До N раз за ход» (docs §H15): карта остаётся готовой — лимитер счётчик.
+  if (ability.maxUsesPerTurn === undefined) inst.flipped = true;
+
   const abilityIndex = (card?.abilities ?? []).indexOf(ability);
   runAbilityDirect(
     draft,
     ctx,
     { player: playerId, instanceId },
     ability,
-    interactiveArray ? [] : allTargets.slice(costCount),
+    !interactiveArray || hasPrecollectedTargets ? allTargets.slice(costCount) : [],
     { player: playerId, instanceId, cardId: card!.id, abilityIndex: Math.max(0, abilityIndex) },
   );
-  if (ability.oncePerTurn) draft.abilityUses[useKey] = draft.turn;
-  if (ability.maxUsesPerTurn !== undefined) {
-    draft.abilityUseCounts[useKey] = (draft.abilityUseCounts[useKey] ?? 0) + 1;
-  }
 
-  // «До N раз за ход» (docs §H15): карта остаётся готовой — лимитер счётчик.
-  if (ability.maxUsesPerTurn === undefined) inst.flipped = true;
-  // «Уничтожь [эту карту] >>> …» — самопожертвование после эффекта.
-  if (ability.additionalCost?.destroySelf) {
-    killInstance(draft, ctx, instanceId);
+  // «Уничтожь [эту карту] >>> …» — самопожертвование после эффекта (with on_death / on_leave_play triggers).
+  if (ability.additionalCost?.destroySelf && (inst.location === 'field' || inst.location === 'companion')) {
+    destroyInstanceWithTriggers(draft, ctx, instanceId);
   }
   emit(ctx, { type: 'floop_used', player: playerId, instanceId, cardId: card!.id, paidActions: cost });
   afterEffects(draft, ctx);

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CARD_H, CARD_W, LAND_H, LAND_W, NO_RAYCAST, TOKEN_D, TOKEN_T } from './layout';
 import { tokenTexture } from './textures';
+import { markCardPointerDown } from '../../store';
 
 // Кучка жетонов урона с клиентской физсимуляцией (docs/UI-3D.md «Жетоны урона
 // и жизней»): жетоны падают на центр карты, отскакивают и раскатываются,
@@ -20,6 +21,10 @@ const LEAVING_S = 0.42;
 const CARD_REST_Y = 1.2 / 2 + TOKEN_T / 2;
 /** Отдых на земле-тайле: верх тайла на толщину карты ниже верха карты. */
 const LAND_REST_Y = CARD_REST_Y - 1.2;
+const DAMAGE_TOKEN_GEO = new THREE.CylinderGeometry(TOKEN_D / 2, TOKEN_D / 2, TOKEN_T, 20);
+const TOKEN_RING_GEO = new THREE.RingGeometry(TOKEN_D / 2 + 1.2, TOKEN_D / 2 + 4.4, 24);
+const TOKEN_HITBOX_GEO = new THREE.CylinderGeometry(TOKEN_D / 2 + 4, TOKEN_D / 2 + 4, TOKEN_T + 8, 16);
+const TOKEN_HITBOX_MAT = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
 /** Жадное разложение урона: floor(n/3) жетонов «3» + (n mod 3) «1». */
 function decomposition(damage: number): Array<{ key: string; face: 1 | 3 }> {
@@ -172,65 +177,166 @@ export function DamagePile({
   instanceId,
   damage,
   slotZ,
+  removable = false,
+  draftRemoved = 0,
+  onRemoveToken,
 }: {
   instanceId: string;
   damage: number;
   slotZ: number;
+  removable?: boolean;
+  draftRemoved?: number;
+  onRemoveToken?: (face: 1 | 3) => void;
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const [tokens, setTokens] = useState<TokenState[]>([]);
   const [leaving, setLeaving] = useState<LeavingToken[]>([]);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const simRef = useRef<Map<string, TokenState>>(new Map());
-  const meshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
+  const simListRef = useRef<TokenState[]>([]);
+  const meshesRef = useRef<Map<string, THREE.Group>>(new Map());
   const leavingMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
   const accRef = useRef(0);
+  const prevStateRef = useRef<{ instanceId: string; damage: number; draftRemoved: number }>({
+    instanceId,
+    damage,
+    draftRemoved: 0,
+  });
+  const pendingClickRef = useRef<{ key: string; face: 1 | 3 } | null>(null);
+  const splitSeqRef = useRef(1);
 
-  // Дифф разложения: спавн новых жетонов, уход исчезнувших (1+1 → 3 и т.п.).
   useEffect(() => {
-    const next = decomposition(damage);
-    const nextKeys = new Set(next.map((t) => t.key));
-    for (const t of next) {
-      if (!simRef.current.has(t.key)) {
-        simRef.current.set(t.key, spawnToken(t, `${instanceId}|${damage}`));
+    if (!removable) {
+      setHoveredKey(null);
+      if (document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
       }
     }
+    return () => {
+      if (document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [removable]);
+
+  // Дифф разложения: спавн новых жетонов, уход исчезнувших (1+1 → 3 и т.п.), и живой размен 3 → 2×1 в черновике.
+  useEffect(() => {
+    const prev = prevStateRef.current;
+    const effectiveDamage = Math.max(0, damage - draftRemoved);
+    const sameInstance = prev.instanceId === instanceId;
+    const sameServerDamage = prev.damage === damage;
+    const deltaRemoved = draftRemoved - prev.draftRemoved;
+    prevStateRef.current = { instanceId, damage, draftRemoved };
+
     const gone: LeavingToken[] = [];
-    for (const [key, st] of simRef.current) {
-      if (!nextKeys.has(key)) {
-        gone.push({ key, face: st.face, x: st.x, y: st.y, z: st.z, t: 0 });
-        simRef.current.delete(key);
+
+    if (sameInstance && sameServerDamage && deltaRemoved === 1 && pendingClickRef.current) {
+      const clicked = pendingClickRef.current;
+      pendingClickRef.current = null;
+      const st = simRef.current.get(clicked.key);
+      if (st) {
+        gone.push({ key: `${st.key}-leave-${splitSeqRef.current}`, face: st.face, x: st.x, y: st.y, z: st.z, t: 0 });
+        simRef.current.delete(st.key);
+        if (st.face === 3) {
+          // Размен 3 → два падающих жетона «1» прямо над местом кликнутого жетона
+          const seq = splitSeqRef.current++;
+          for (const side of [-1, 1] as const) {
+            const splitKey = `split-${seq}-${side > 0 ? 'r' : 'l'}`;
+            simRef.current.set(splitKey, {
+              key: splitKey,
+              face: 1,
+              x: st.x + side * 4,
+              z: st.z - side * 2,
+              y: st.y + 18,
+              vx: side * 62,
+              vz: -side * 28,
+              vy: 75,
+              angle: st.angle + side * 0.25,
+              spin: side * 3.5,
+              settled: false,
+            });
+          }
+        }
+      }
+    } else {
+      pendingClickRef.current = null;
+      // Если сервер уже применил точное количество после драфта и текущие грани совпадают, не перебрасываем кучку заново.
+      const currentTotal = Array.from(simRef.current.values()).reduce((sum, t) => sum + t.face, 0);
+      const keepExistingAfterCommit =
+        sameInstance && !sameServerDamage && draftRemoved === 0 && currentTotal === effectiveDamage && simRef.current.size > 0;
+
+      if (!keepExistingAfterCommit) {
+        const next = decomposition(effectiveDamage);
+        const nextKeys = new Set(next.map((t) => t.key));
+        for (const t of next) {
+          if (!simRef.current.has(t.key)) {
+            simRef.current.set(t.key, spawnToken(t, `${instanceId}|${effectiveDamage}`));
+          }
+        }
+        for (const [key, st] of simRef.current) {
+          if (!nextKeys.has(key)) {
+            gone.push({ key: `${key}-leave-${splitSeqRef.current++}`, face: st.face, x: st.x, y: st.y, z: st.z, t: 0 });
+            simRef.current.delete(key);
+          }
+        }
       }
     }
-    setTokens([...simRef.current.values()]);
+
+    const nextList = Array.from(simRef.current.values());
+    simListRef.current = nextList;
+    setTokens(nextList);
+    invalidate();
     if (gone.length > 0) {
-      setLeaving((l) => [...l, ...gone].slice(-8));
+      setLeaving((l) => [...l, ...gone].slice(-10));
       const timeoutId = setTimeout(() => {
         setLeaving((l) => l.filter((t) => t.t <= LEAVING_S));
       }, (LEAVING_S + 0.1) * 1000);
       return () => clearTimeout(timeoutId);
     }
-  }, [damage, instanceId]);
+  }, [damage, draftRemoved, instanceId, invalidate]);
 
   useFrame((_, delta) => {
-    const now = [...simRef.current.values()];
+    const now = simListRef.current;
+    let hasUnsettled = false;
+    for (let i = 0; i < now.length; i++) {
+      if (!now[i]!.settled) {
+        hasUnsettled = true;
+        break;
+      }
+    }
+    let hasActiveLeaving = false;
+    for (let i = 0; i < leaving.length; i++) {
+      if (leaving[i]!.t <= LEAVING_S) {
+        hasActiveLeaving = true;
+        break;
+      }
+    }
+    if (!hasUnsettled && !hasActiveLeaving) return;
+
     let moving = false;
-    accRef.current += Math.min(delta, 0.1);
-    while (accRef.current >= DT) {
-      accRef.current -= DT;
-      moving = step(now, DT, slotZ) || moving;
+    if (hasUnsettled) {
+      accRef.current += Math.min(delta, 0.1);
+      while (accRef.current >= DT) {
+        accRef.current -= DT;
+        moving = step(now, DT, slotZ) || moving;
+      }
+      for (let i = 0; i < now.length; i++) {
+        const t = now[i]!;
+        const group = meshesRef.current.get(t.key);
+        if (!group) continue;
+        group.position.set(t.x, t.y, t.z);
+        const tiltX = t.settled ? 0 : Math.max(-0.28, Math.min(0.28, -t.vz * 0.004));
+        const tiltZ = t.settled ? 0 : Math.max(-0.28, Math.min(0.28, t.vx * 0.004));
+        group.rotation.set(tiltX, t.angle, tiltZ);
+      }
     }
-    for (const t of now) {
-      const mesh = meshesRef.current.get(t.key);
-      if (!mesh) continue;
-      mesh.position.set(t.x, t.y, t.z);
-      const tiltX = t.settled ? 0 : Math.max(-0.28, Math.min(0.28, -t.vz * 0.004));
-      const tiltZ = t.settled ? 0 : Math.max(-0.28, Math.min(0.28, t.vx * 0.004));
-      mesh.rotation.set(tiltX, t.angle, tiltZ);
-    }
-    for (const l of leaving) {
+    let leavingStillActive = false;
+    for (let i = 0; i < leaving.length; i++) {
+      const l = leaving[i]!;
       if (l.t > LEAVING_S) continue;
       l.t += delta;
       l.y += 170 * delta;
+      if (l.t <= LEAVING_S) leavingStillActive = true;
       const mesh = leavingMeshesRef.current.get(l.key);
       if (mesh) {
         mesh.position.set(l.x, l.y, l.z);
@@ -240,26 +346,85 @@ export function DamagePile({
         mesh.visible = opacity > 0;
       }
     }
-    const hasActiveLeaving = leaving.some((l) => l.t <= LEAVING_S);
-    if (moving || hasActiveLeaving) invalidate();
+    if (moving || leavingStillActive) invalidate();
   });
+
+  const handleTokenClick = (e: ThreeEvent<MouseEvent>, t: TokenState) => {
+    if (!removable || e.nativeEvent.button !== 0) return;
+    markCardPointerDown();
+    e.stopPropagation();
+    pendingClickRef.current = { key: t.key, face: t.face };
+    onRemoveToken?.(t.face);
+  };
 
   return (
     <group>
-      {tokens.map((t) => (
-        <mesh
-          key={t.key}
-          ref={(m) => {
-            if (m) meshesRef.current.set(t.key, m);
-            else meshesRef.current.delete(t.key);
-          }}
-          position={[t.x, t.y, t.z]}
-          raycast={NO_RAYCAST}
-        >
-          <cylinderGeometry args={[TOKEN_D / 2, TOKEN_D / 2, TOKEN_T, 20]} />
-          <meshLambertMaterial map={tokenTexture(t.face)} />
-        </mesh>
-      ))}
+      {tokens.map((t) => {
+        const isHovered = removable && hoveredKey === t.key;
+        const scale = isHovered ? 1.16 : 1;
+        return (
+          <group
+            key={t.key}
+            ref={(g) => {
+              if (g) meshesRef.current.set(t.key, g);
+              else meshesRef.current.delete(t.key);
+            }}
+            position={[t.x, t.y, t.z]}
+            scale={[scale, scale, scale]}
+          >
+            <mesh
+              raycast={NO_RAYCAST}
+              geometry={DAMAGE_TOKEN_GEO}
+            >
+              <meshLambertMaterial
+                map={tokenTexture(t.face)}
+                emissive={removable ? '#fbbf24' : '#000000'}
+                emissiveIntensity={isHovered ? 0.5 : removable ? 0.22 : 0}
+              />
+            </mesh>
+            {removable && (
+              <>
+                <mesh
+                  position={[0, -TOKEN_T / 2 + 0.2, 0]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                  raycast={NO_RAYCAST}
+                  geometry={TOKEN_RING_GEO}
+                >
+                  <meshBasicMaterial
+                    color={isHovered ? '#fef08a' : '#facc15'}
+                    transparent
+                    opacity={isHovered ? 0.95 : 0.65}
+                    side={THREE.DoubleSide}
+                  />
+                </mesh>
+                <mesh
+                  position={[0, 1.5, 0]}
+                  geometry={TOKEN_HITBOX_GEO}
+                  material={TOKEN_HITBOX_MAT}
+                  onPointerDown={(e) => {
+                    if (e.nativeEvent.button !== 0) return;
+                    markCardPointerDown();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => handleTokenClick(e, t)}
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    setHoveredKey(t.key);
+                    document.body.style.cursor = 'pointer';
+                    invalidate();
+                  }}
+                  onPointerOut={(e) => {
+                    e.stopPropagation();
+                    setHoveredKey((cur) => (cur === t.key ? null : cur));
+                    document.body.style.cursor = 'auto';
+                    invalidate();
+                  }}
+                />
+              </>
+            )}
+          </group>
+        );
+      })}
       {leaving.map((l) => (
         <mesh
           key={l.key}
@@ -269,8 +434,8 @@ export function DamagePile({
           }}
           position={[l.x, l.y, l.z]}
           raycast={NO_RAYCAST}
+          geometry={DAMAGE_TOKEN_GEO}
         >
-          <cylinderGeometry args={[TOKEN_D / 2, TOKEN_D / 2, TOKEN_T, 20]} />
           <meshLambertMaterial map={tokenTexture(l.face)} transparent />
         </mesh>
       ))}

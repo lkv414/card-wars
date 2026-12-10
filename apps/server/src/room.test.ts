@@ -18,6 +18,7 @@ import { Room } from './room';
 class MockWebSocket {
   readyState = 1; // WebSocket.OPEN
   sent: ServerMessage[] = [];
+  rawSent: string[] = [];
   closed = false;
   tags: string[] = [];
   private attachment: unknown = null;
@@ -29,7 +30,12 @@ class MockWebSocket {
     return this.attachment;
   }
   send(data: string) {
-    this.sent.push(JSON.parse(data) as ServerMessage);
+    this.rawSent.push(data);
+    try {
+      this.sent.push(JSON.parse(data) as ServerMessage);
+    } catch {
+      // non-JSON frame such as 'pong'
+    }
   }
   close() {
     this.closed = true;
@@ -83,6 +89,22 @@ function createMockCtx(initial: Record<string, unknown> = {}) {
   return { ctx, store, sockets, getAlarm: () => alarmAt };
 }
 
+async function joinPlayer(
+  room: Room,
+  ctx: ReturnType<typeof createMockCtx>['ctx'],
+  nickname: string,
+  code = '1234',
+  create = false,
+) {
+  const ws = new MockWebSocket();
+  ctx.acceptWebSocket(ws);
+  await room.webSocketMessage(
+    ws as unknown as WebSocket,
+    JSON.stringify({ t: 'join', code, protocolVersion: PROTOCOL_VERSION, nickname, create }),
+  );
+  return ws;
+}
+
 describe('Room Durable Object', () => {
   it('migrates v1 monolithic room storage to split v2 keys on first load', async () => {
     const legacy = {
@@ -118,13 +140,7 @@ describe('Room Durable Object', () => {
   it('handles join, add_bot, set_bot_deck, start, emote, surrender, and rematch', async () => {
     const { ctx, sockets } = createMockCtx();
     const room = new Room(ctx as never, {} as never);
-    const ws1 = new MockWebSocket();
-    ctx.acceptWebSocket(ws1);
-
-    await room.webSocketMessage(
-      ws1 as unknown as WebSocket,
-      JSON.stringify({ t: 'join', code: '1234', protocolVersion: PROTOCOL_VERSION, nickname: 'Finn', create: true }),
-    );
+    const ws1 = await joinPlayer(room, ctx, 'Finn', '1234', true);
     const joined = ws1.lastOf('joined');
     if (!joined) throw new Error('ws1.sent=' + JSON.stringify(ws1.sent));
     expect(joined).toBeDefined();
@@ -203,13 +219,7 @@ describe('Room Durable Object', () => {
   it('protects against superseded tab close and pauses solo-vs-bot without forfeit deadline', async () => {
     const { ctx, store } = createMockCtx();
     const room = new Room(ctx as never, {} as never);
-    const ws1 = new MockWebSocket();
-    ctx.acceptWebSocket(ws1);
-
-    await room.webSocketMessage(
-      ws1 as unknown as WebSocket,
-      JSON.stringify({ t: 'join', code: '5678', protocolVersion: PROTOCOL_VERSION, nickname: 'Jake', create: true }),
-    );
+    const ws1 = await joinPlayer(room, ctx, 'Jake', '5678', true);
     const token = ws1.lastOf('joined')!.you.token;
 
     await room.webSocketMessage(
@@ -240,5 +250,172 @@ describe('Room Durable Object', () => {
     meta = store.get('meta') as { paused: boolean; reconnectDeadlineMs: number | null };
     expect(meta.paused).toBe(true);
     expect(meta.reconnectDeadlineMs).toBeNull();
+  });
+
+  it('rejects client-sent time_expired and answers heartbeat ping with pong', async () => {
+    const { ctx } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'Finn', '2222', true);
+    const ws2 = await joinPlayer(room, ctx, 'Jake', '2222');
+
+    await room.webSocketMessage(ws1 as unknown as WebSocket, 'ping');
+    expect(ws1.rawSent).toContain('pong');
+
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p2' } }));
+
+    await room.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({ t: 'command', command: { type: 'time_expired', player: 'p1' } }),
+    );
+    const err = ws1.lastOf('error');
+    expect(err?.code).toBe('forbidden_command');
+    expect(ws1.lastOf('snapshot')!.view.activePlayer).toBe('p1');
+  });
+
+  it('allows hurrying inactive pending owner in 1v1 without forwarding turn into battle', async () => {
+    const { ctx, store } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'Finn', '3333', true);
+    const ws2 = await joinPlayer(room, ctx, 'Jake', '3333');
+
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
+
+    // Hurry during mulligan must be ignored
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'hurry', player: 'p1', target: 'p2' }));
+    expect(ws1.lastOf('timer')).toBeUndefined();
+
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p2' } }));
+
+    // Inject a pending choice waiting on inactive p2 while p1 is active
+    const match = store.get('match') as Record<string, unknown>;
+    store.set('match', {
+      ...match,
+      pending: {
+        player: 'p2',
+        ask: { kind: 'optional' },
+        current: { player: 'p1', instanceId: null, cardId: null, abilityIndex: 0 },
+        queue: [],
+      },
+    });
+    // Force reload on next room access by re-instantiating Room over the same ctx/store
+    const room2 = new Room(ctx as never, {} as never);
+
+    vi.useFakeTimers();
+    try {
+      await room2.webSocketMessage(
+        ws1 as unknown as WebSocket,
+        JSON.stringify({ t: 'hurry', player: 'p1', target: 'p2' }),
+      );
+      const timerMsg = ws1.lastOf('timer');
+      expect(timerMsg?.timer.timers.some((t) => t.player === 'p2' && t.running)).toBe(true);
+
+      // Advance past 90s so pendingTimer expires
+      vi.advanceTimersByTime(100_000);
+      await room2.alarm();
+
+      const snap = ws1.lastOf('snapshot')!;
+      expect(snap.view.pending).toBeNull();
+      expect(snap.view.activePlayer).toBe('p1');
+      expect(snap.view.turn).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('delivers non-empty journalDelta after exceeding 500 journal lines', async () => {
+    const { ctx, store } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'Finn', '4444', true);
+    const ws2 = await joinPlayer(room, ctx, 'Jake', '4444');
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p2' } }));
+
+    // Fill journal to 500 lines and journalSeq = 500
+    const meta = store.get('meta') as { journalSeq: number };
+    meta.journalSeq = 500;
+    store.set('meta', meta);
+    store.set('journal', Array.from({ length: 500 }, (_, i) => `old-${i}`));
+
+    const room2 = new Room(ctx as never, {} as never);
+    const prevCount = ws1.sent.length;
+    await room2.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({ t: 'command', command: { type: 'go_battle', player: 'p1' } }),
+    );
+    const newSnapshots = ws1.sent.slice(prevCount).filter((m): m is Extract<ServerMessage, { t: 'snapshot' }> => m.t === 'snapshot');
+    expect(newSnapshots.length).toBe(1);
+    expect(newSnapshots[0]!.journalSeq).toBeGreaterThan(500);
+    expect(newSnapshots[0]!.journalDelta).toBeDefined();
+    expect(newSnapshots[0]!.journalDelta!.length).toBe(newSnapshots[0]!.journalSeq! - 500);
+  });
+
+  it('resumes FFA match when live players are connected even if eliminated player left', async () => {
+    const { ctx } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'P1', '7777', true);
+    const ws2 = await joinPlayer(room, ctx, 'P2', '7777');
+    const ws3 = await joinPlayer(room, ctx, 'P3', '7777');
+    const token3 = ws3.lastOf('joined')!.you.token;
+
+    for (const ws of [ws1, ws2, ws3]) {
+      await room.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
+    }
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
+    for (const [idx, ws] of [ws1, ws2, ws3].entries()) {
+      await room.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: `p${idx + 1}` } }));
+    }
+
+    // P2 surrenders (eliminated) and disconnects -> match must stay unpaused
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'surrender', player: 'p2' } }));
+    await room.webSocketClose(ws2 as unknown as WebSocket);
+    expect(ws1.lastOf('snapshot')!.timer?.paused).toBe(false);
+
+    // P3 disconnects -> paused, then P3 reconnects -> immediately unpaused despite P2 offline
+    await room.webSocketClose(ws3 as unknown as WebSocket);
+    expect(ws1.lastOf('snapshot')!.timer?.paused).toBe(true);
+
+    const ws3b = new MockWebSocket();
+    ctx.acceptWebSocket(ws3b);
+    await room.webSocketMessage(
+      ws3b as unknown as WebSocket,
+      JSON.stringify({ t: 'join', code: '7777', protocolVersion: PROTOCOL_VERSION, nickname: 'P3', token: token3 }),
+    );
+    expect(ws1.lastOf('snapshot')!.timer?.paused).toBe(false);
+  });
+
+  it('cleans up bot-only lobby on expiry and rejects rematch when already in lobby', async () => {
+    const { ctx, store } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'Host', '8888', true);
+
+    // Rematch in lobby must fail
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'rematch' } }));
+    expect(ws1.lastOf('error')?.message).toContain('после завершения');
+
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'add_bot' } }));
+
+    vi.useFakeTimers();
+    try {
+      ws1.close();
+      await room.webSocketClose(ws1 as unknown as WebSocket);
+      vi.advanceTimersByTime(70_000);
+      await room.alarm();
+      expect(store.size).toBe(0);
+
+      const wsNew = await joinPlayer(room, ctx, 'NewHost', '8888', true);
+      expect(wsNew.lastOf('joined')?.you.playerId).toBe('p1');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

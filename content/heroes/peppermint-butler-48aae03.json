@@ -10,5 +10,16 @@
   "id": "peppermint-butler-48aae03",
   "kind": "hero",
   "image": "/content/heroes/peppermint-butler-48aae03.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "peppermint_butler_low_hand_ping",
+    "targets": [
+      {
+        "kind": "any_creature"
+      }
+    ],
+    "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу.",
+    "oncePerTurn": true
+  }
 }

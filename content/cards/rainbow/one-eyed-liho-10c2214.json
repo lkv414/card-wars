@@ -15,5 +15,6 @@
   "id": "one-eyed-liho-10c2214",
   "kind": "card",
   "image": "/content/cards/rainbow/one-eyed-liho-10c2214.webp",
-  "abilities": []
+  "abilities": [],
+  "flavorOnly": true
 }

@@ -23,7 +23,7 @@
         "op": "play_from_discard",
         "match": {
           "cardIds": [
-            "jake_2v2_card_30"
+            "feeder-e9df6fc"
           ]
         },
         "destination": {
@@ -47,7 +47,7 @@
         },
         "filter": {
           "cardIds": [
-            "jake_2v2_card_30"
+            "feeder-e9df6fc"
           ]
         }
       },

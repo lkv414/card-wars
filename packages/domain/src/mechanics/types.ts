@@ -15,6 +15,7 @@ export type Trigger =
   | 'start_of_turn'
   | 'start_of_next_turn'
   | 'on_creature_attacks'
+  | 'on_creature_attacked'
   | 'on_damage_dealt'
   | 'on_line_change'
   | 'on_flip'
@@ -24,12 +25,14 @@ export type Trigger =
   | 'start_of_battle_phase'
   | 'on_companion_event'
   | 'on_freeze'
+  | 'on_ice_token_removed'
   /** A card returned to its owner's hand (Леди Ливнерог, docs §H7). */
   | 'on_return_to_hand'
   /** Any card hit a discard pile (Марселина: «когда враг сбрасывает карту», docs §H12). */
   | 'on_card_discarded'
   | 'on_burn'
   | 'on_heal'
+  | 'on_lives_changed'
   | 'on_coin_flip'
   | 'on_timeout'
   | 'end_of_turn';
@@ -108,7 +111,33 @@ export type TargetAskKind =
   /** Any building in play (lsp_card_39). */
   | 'any_building'
   /** One card of the private peek window, by position (charlie_card_22). */
-  | 'peek_card';
+  | 'peek_card'
+  /** Either own land in source's zone OR facing opponent land via opponentZoneFor. */
+  | 'lane_landscape'
+  /** Interactive token/damage removal choice (up-to-N or exact-K). */
+  | 'token_removal'
+  /** Any field creature OR any alive player («выбранной цели»). */
+  | 'creature_or_player';
+
+export type TokenKind = 'damage' | 'burn' | 'ice' | 'shield' | 'attack_token' | 'defense_token';
+
+export interface TokenRemovalAskSpec {
+  mode: 'up_to_n' | 'exact_k';
+  tokenTypes: TokenKind[];
+  min?: number;
+  max?: number;
+  /** Target(s) to remove tokens from; if omitted, uses prior creature/land choice or own board. */
+  targetRef?: TargetRef;
+}
+
+export interface TokenRemovalPick {
+  kind: 'creature' | 'land' | 'player';
+  instanceId?: string;
+  playerId?: PlayerId;
+  zone?: number;
+  token: TokenKind;
+  count: number;
+}
 
 export interface TargetAsk {
   kind: TargetAskKind;
@@ -127,6 +156,8 @@ export interface TargetAsk {
    * `add` — values are damage to ADD per creature (for distribute_damage).
    */
   mode?: 'reassign' | 'add';
+  /** Metadata for `token_removal` asks (up-to-N vs exact-K). */
+  tokenRemoval?: TokenRemovalAskSpec;
 }
 
 /** Player's answers sent with a command (floop / hero_ability / resolve_choice). */
@@ -142,7 +173,9 @@ export type TargetChoice =
   /** Named branch answer to a `choose_option` ask. */
   | { kind: 'option'; option: string }
   /** Damage values for every creature of `damage_distribution`. */
-  | { kind: 'amounts'; values: number[] };
+  | { kind: 'amounts'; values: number[] }
+  /** Interactive token/damage removal picks for `token_removal` asks. */
+  | { kind: 'token_removal'; removals: TokenRemovalPick[] };
 
 /** How an effect picks its targets: static board relations or a player choice by ask index. */
 export type TargetRef =
@@ -153,6 +186,8 @@ export type TargetRef =
   /** Own lands adjacent to the source's zone (Банши: «соседняя земля»). */
   | { kind: 'adjacent_own_land' }
   | { kind: 'this_lane_creature' }
+  /** Both own creature and facing opponent creature in the source's lane (Ледяночная камера). */
+  | { kind: 'this_lane_creatures' }
   /** Own creature in the source's lane (Школа: «твоё существо на этой линии»). */
   | { kind: 'this_lane_own_creature' }
   /**
@@ -218,7 +253,13 @@ export type TargetRef =
   /** Opponent creature facing the chosen zone (lsp_card_39). */
   | { kind: 'choice_zone_opponent_creature'; index: number }
   /** Cards of the source's private peek window (charlie_card_22). */
-  | { kind: 'peeked_cards' };
+  | { kind: 'peeked_cards' }
+  /** Land remembered on the instance by flip_land { rememberLinked: true }. */
+  | { kind: 'linked_land' }
+  /** Own creatures and own lands (Мшистый приют). */
+  | { kind: 'each_own_creature_and_land' }
+  /** Own lands and own player (hero) for ice-token removal (Покоренный Морозом). */
+  | { kind: 'each_own_land_and_hero' };
 
 export type StatKey = 'attack' | 'defense';
 
@@ -233,6 +274,8 @@ export type TurnCounterKind =
   | 'creature_cost_2_plus_played'
   | 'damage_dealt_to_enemy'
   | 'creature_attack'
+  | 'creature_cost_2_plus_played'
+  | 'card_played_non_blue'
   | 'returned_to_hand';
 
 /** Scope used by turn-counter reads/writes. */
@@ -252,6 +295,8 @@ export interface TargetFilter {
   cardType?: CardType;
   /** Only cards costing at most this much (Поднятие мертвых: «стоимостью 2 или менее»). */
   maxCost?: number;
+  /** Only cards costing exactly this much. */
+  exactCost?: number;
   /** Only creatures without damage (Пирогошторм). */
   undamaged?: boolean;
   /** Only flipped («неактивные») creatures (Лапа пумы). */
@@ -340,6 +385,16 @@ export type ConditionSpec =
   | { kind: 'while_damage_at_most'; amount: number; scope: 'self' | 'target' }
   | { kind: 'while_lane_empty_opponent' }
   | { kind: 'while_self_flipped' }
+  /** True when the instance is NOT flipped (ready / prepared), including wasFlipped on leave/death. */
+  | { kind: 'while_self_ready' }
+  /** True when any alive player has at most `max` cards in hand (Кукурузная крепость). */
+  | { kind: 'while_any_player_hand_at_most'; max: number }
+  /** True on on_creature_attacked when the attacked creature belongs to source.player in source's zone (Кровавый замок). */
+  | { kind: 'if_payload_zone_own_creature' }
+  /** True while the source instance has >= min bonusAttack / ATK tokens (Дон Джон). */
+  | { kind: 'while_has_bonus_attack'; min?: number }
+  /** True when the card is the first card played this turn (Носорог). */
+  | { kind: 'while_first_card_played' }
   | { kind: 'while_opponents_hand_empty' }
   | { kind: 'while_no_other_creatures'; scope?: 'own' | 'all' }
   | { kind: 'while_empty_lands'; min: number }
@@ -476,6 +531,8 @@ export interface AdditionalCost {
   destroyOwnBuilding?: number;
   /** Pay n lives (Рикардио, docs §H2). */
   payLife?: number;
+  /** Discard either `count` any hand cards OR `nameCount` cards matching `name` (Даррен). */
+  discardFromHandOrName?: { count: number; nameCount: number; name: string };
 }
 
 /**
@@ -498,7 +555,7 @@ type EffectOp =
       target: TargetRef;
       stat: StatKey;
       amount: StatAmount;
-      duration: 'permanent' | 'aura' | 'this_turn' | 'next_turn';
+      duration: 'permanent' | 'aura' | 'this_turn' | 'next_turn' | 'until_battle_phase';
       /** Aura target filter (Фея Шепард: только милые существа). */
       filter?: TargetFilter;
       /** Defense floor for the affected creature (Угнетающая пирамида: не ниже 1). */
@@ -511,7 +568,7 @@ type EffectOp =
   | { op: 'gain_shield'; target: TargetRef; amount: number }
   | { op: 'gain_actions'; amount: number }
   /** Turn a land face up (Бигфут) or face down (Червь шелухи); `until` reverts it automatically. */
-  | { op: 'flip_land'; target: TargetRef; down: boolean; until?: 'next_own_turn' }
+  | { op: 'flip_land'; target: TargetRef; down: boolean; until?: 'next_own_turn'; rememberLinked?: boolean }
   | { op: 'destroy'; target: TargetRef; /** Narrow the destruction (Громила: карта с этим названием). */
       filter?: TargetFilter }
   /**
@@ -569,8 +626,9 @@ type EffectOp =
   | { op: 'land_count_mod'; landType?: LandType; amount: number }
   /** Suppress triggers or actives of the covered cards (Дворец Костей, Чародейка Вайда);
    *  `all` = «без текста»: actives, triggers and passive modifiers (Пес, Школа);
-   *  `attacks` = «не могут атаковать» (Морозильная камера); `filter` narrows coverage. */
-  | { op: 'suppress'; target: TargetRef; actives?: boolean; triggers?: Trigger[]; all?: boolean; attacks?: boolean; spells?: boolean; creatureAbilities?: boolean; filter?: TargetFilter }
+   *  `attacks` = «не могут атаковать» (Морозильная камера);
+   *  `incomingAttacks` = «на них нельзя нападать» (Крутой пёс); `filter` narrows coverage. */
+  | { op: 'suppress'; target: TargetRef; actives?: boolean; triggers?: Trigger[]; all?: boolean; attacks?: boolean; incomingAttacks?: boolean; spells?: boolean; creatureAbilities?: boolean; filter?: TargetFilter }
   /** Attacking this creature provokes no retaliation (Призрачные бро). */
   | { op: 'no_retaliation'; target: TargetRef }
   /** Covered creature ignores the first N damage of each hit (Пушистая лиса). */
@@ -690,7 +748,7 @@ type EffectOp =
   | {
       op: 'set_instance_flag';
       target: TargetRef;
-      flag: 'noReady' | 'entersTapped' | 'cannotReplace' | 'cannotReturnFromDiscard';
+      flag: 'noReady' | 'entersTapped' | 'cannotReplace' | 'cannotReturnFromDiscard' | 'absorbThisTurn';
       value?: boolean;
     }
   /** Destroy N own creatures and draw one card per creature (Милый Оверлорд). */
@@ -722,8 +780,23 @@ type EffectOp =
   | { op: 'damage_bonus'; target: TargetRef; amount: number }
 
 
+  /** Interactive token/damage removal step using a `token_removal` choice. */
+  | { op: 'remove_tokens'; target?: TargetRef; removal: TargetRef }
+  /** Put burn token(s) on target creature(s) or player(s) (Голб / ветвления). */
+  | { op: 'burn_creature'; target: TargetRef; amount?: number }
+  /** Arm a free play for the current/next turn (Песчаный краб моряк). */
+  | {
+      op: 'arm_free_play';
+      cardType?: CardType;
+      landType?: LandType;
+      minCost?: number;
+      maxCost?: number;
+      exactCost?: number;
+      nameRequired?: boolean;
+      expires?: 'this_turn' | 'next_turn';
+    }
   /** Every own creature strikes the facing enemy with its ATK (jake_2v2_card_5). */
-  | { op: 'lane_strike_all' }
+  | { op: 'lane_strike_all'; filter?: TargetFilter }
   /** Rule aura: this card receives the rule texts of buildings on ADJACENT own lands (Котенок/Центр, docs §H16). */
   | { op: 'inherit_adjacent_buildings'; target: TargetRef };
 
@@ -778,6 +851,9 @@ export interface QueuedAbility {
   /** Catalog card id; null for heroes. */
   cardId: string | null;
   abilityIndex: number;
+  /** Inherited building cardId / index when queued via inherit_adjacent_buildings. */
+  inheritedCardId?: string;
+  inheritedAbilityIndex?: number;
   trigger?: Trigger;
   /** Player designated to receive the pendingChoice (defaults to qa.player). */
   beneficiary?: PlayerId;

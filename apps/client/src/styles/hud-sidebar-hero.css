@@ -217,6 +217,7 @@
   .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .status-section {
     display: flex;
     align-items: center;
+    justify-content: center;
   }
 
   .game-sidebar.hud-sidebar.collapsed:not(.mobile-open) .hud-status-card {
@@ -228,8 +229,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border-radius: 10px;
     border: 2px solid var(--cw-ink);
@@ -296,26 +299,68 @@
     border: 1px solid var(--cw-ink);
   }
 
-  /* Explicit Focus-Visible Outlines across Sidebar & Mobile Bar */
-  .hud-sidebar :is(button, a, [role='button'], [tabindex]):focus-visible,
-  .hud-mobile-bottom-bar button:focus-visible {
+  .hud-hero-compact-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .hud-hero-photo-btn {
+    position: relative;
+    width: 60px;
+    aspect-ratio: 1019 / 1365;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: 9px;
+    border: 2px solid var(--cw-ink);
+    background: var(--cw-bg-felt-deep);
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(20, 14, 8, 0.3);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .hud-hero-photo-btn.is-ready {
+    border-color: var(--cw-green);
+    box-shadow: 0 0 0 2px rgba(69, 173, 84, 0.45), 0 3px 8px rgba(37, 110, 50, 0.25);
+  }
+
+  .hud-hero-photo-btn:hover {
+    transform: scale(1.04);
+    border-color: var(--cw-gold);
+  }
+
+  .hud-hero-photo-dot {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: #52be62;
+    border: 1.5px solid var(--cw-ink);
+  }
+
+  .hud-status-metrics.is-compact-col {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .hud-status-metrics.is-compact-col .metric-pill {
+    padding: 4px 5px;
+    gap: 3px;
+  }
+
+  /* Explicit Focus-Visible Outlines across Sidebar */
+  .hud-sidebar :is(button, a, [role='button'], [tabindex]):focus-visible {
     outline: 3px solid var(--cw-gold);
     outline-offset: 2px;
   }
 
-  @media (max-width: 768px) {
-    .game-sidebar.hud-sidebar.collapsed .status-section {
-      display: none;
-    }
-
-    .game-sidebar.hud-sidebar.collapsed.mobile-open .status-section {
-      display: flex;
-    }
-
-    .hud-hero-mini-btn {
-      display: none;
-    }
-
+  @media (hover: none), (pointer: coarse), (max-width: 768px), (max-height: 540px) {
     .hud-hero-meta {
       padding-right: 46px;
     }
@@ -330,7 +375,6 @@
     }
 
     .hud-sidebar button,
-    .hud-mobile-bottom-bar button,
     .hud-player-row {
       min-height: 44px;
     }

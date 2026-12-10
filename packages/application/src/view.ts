@@ -1,4 +1,11 @@
-import { computeEff, handCardHints, pendingDamageDistribution } from '@card-wars/domain';
+import {
+  computeEff,
+  handCardHints,
+  mutedInstanceIds,
+  pendingDamageDistribution,
+  pendingTokenRemoval,
+  zoneBuildings,
+} from '@card-wars/domain';
 import type { DomainDeps, MatchState, PlayerId } from '@card-wars/domain';
 import type { CardView, HandCardView, PendingChoiceView, PlayerPublicView, PlayerView, RevealedCardView, TeamView } from '@card-wars/protocol';
 
@@ -15,6 +22,7 @@ function cardView(
   deps: DomainDeps,
   state: MatchState,
   instanceId: string,
+  mutedIds: Set<string>,
 ): CardView {
   const inst = state.instances[instanceId]!;
   const eff = computeEff(state, deps, instanceId);
@@ -29,6 +37,11 @@ function cardView(
     flipped: inst.flipped,
     effAttack: eff.attack,
     effDefense: eff.defense,
+    absorbed: (inst.absorbed ?? []).map((aid) => ({
+      instanceId: aid,
+      cardId: state.instances[aid]?.cardId ?? aid,
+    })),
+    muted: mutedIds.has(instanceId),
   };
 }
 
@@ -37,20 +50,28 @@ function pendingAbility(deps: DomainDeps, state: MatchState) {
   const pending = state.pending;
   if (!pending) return undefined;
   const current = pending.current;
+  if (current.inheritedCardId !== undefined && current.inheritedAbilityIndex !== undefined) {
+    return deps.catalog.getCard(current.inheritedCardId)?.abilities?.[current.inheritedAbilityIndex];
+  }
   if (current.instanceId) {
     const cardId = state.instances[current.instanceId]?.cardId ?? current.cardId;
     return cardId ? deps.catalog.getCard(cardId)?.abilities?.[current.abilityIndex] : undefined;
   }
-  return deps.catalog.getHero(state.players[current.player]!.heroId)?.ability;
+  const hero = deps.catalog.getHero(state.players[current.player]!.heroId);
+  if (current.abilityIndex === 0) return hero?.ability;
+  return hero?.abilities?.[current.abilityIndex - 1];
 }
 
 /** Which ask of which ability is awaited (total count read from the catalog). */
 function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
   const pending = state.pending!;
   const kind = pending.ask.kind;
-  const askCount = kind === 'optional' ? undefined : pendingAbility(deps, state)?.targets?.length;
+  const ability = pendingAbility(deps, state);
+  const askCount = kind === 'optional' ? undefined : ability?.targets?.length;
+  const ask = kind === 'optional' ? undefined : ability?.targets?.[pending.ask.askIndex];
   const current = pending.current;
   const damageDistribution = pendingDamageDistribution(state, deps);
+  const tokenRemoval = pendingTokenRemoval(state, deps);
   return {
     player: pending.player,
     kind,
@@ -60,7 +81,13 @@ function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
     cardId: current.cardId ?? undefined,
     instanceId: current.instanceId,
     abilityIndex: current.abilityIndex,
+    askKind: kind === 'optional' ? 'optional' : ask?.kind,
+    ...(ask?.label ? { askLabel: ask.label } : {}),
+    ...(ask?.options ? { askOptions: [...ask.options] } : {}),
+    ...(ask?.min !== undefined ? { askMin: ask.min } : {}),
+    ...(ask?.max !== undefined ? { askMax: ask.max } : {}),
     ...(damageDistribution ? { damageDistribution } : {}),
+    ...(tokenRemoval ? { tokenRemoval } : {}),
   };
 }
 
@@ -75,17 +102,22 @@ export function viewFor(
   me: PlayerId,
   options: ViewOptions = {},
 ): PlayerView {
+  const muted = mutedInstanceIds(state, deps);
   const players: Record<string, PlayerPublicView> = {};
   for (const pid of state.order) {
     const p = state.players[pid]!;
-    const heroUseKey = `${pid}:hero:0`;
-    const heroAbilityUsesThisTurn = Math.max(
-      state.abilityUseCounts[heroUseKey] ?? 0,
-      state.abilityUses[heroUseKey] === state.turn ? 1 : 0,
-    );
+    const hero = deps.catalog.getHero(p.heroId);
+    const heroAbList = [
+      ...(hero?.ability ? [{ ab: hero.ability, idx: 0 }] : []),
+      ...(hero?.abilities ?? []).map((ab, i) => ({ ab, idx: i + 1 })),
+    ];
+    const heroAbilityUsesThisTurn = heroAbList.reduce((max, { idx }) => {
+      const k = `${pid}:hero:${idx}`;
+      return Math.max(max, state.abilityUseCounts[k] ?? 0, state.abilityUses[k] === state.turn ? 1 : 0);
+    }, 0);
     const heroOncePerGameUsed = Boolean(
       p.heroOncePerGameUsed ||
-        (deps.catalog.getHero(p.heroId)?.ability?.oncePerGame && state.abilityUses[heroUseKey] !== undefined),
+        heroAbList.some(({ ab, idx }) => ab.oncePerGame && state.abilityUses[`${pid}:hero:${idx}`] !== undefined),
     );
     players[pid] = {
       id: p.id,
@@ -107,13 +139,14 @@ export function viewFor(
         };
       }),
       zones: p.zones.map((zone) => ({
-        creature: zone.creature ? cardView(deps, state, zone.creature) : null,
-        building: zone.building ? cardView(deps, state, zone.building) : null,
+        creature: zone.creature ? cardView(deps, state, zone.creature, muted) : null,
+        building: zone.building ? cardView(deps, state, zone.building, muted) : null,
+        buildings: zoneBuildings(zone).map((bid) => cardView(deps, state, bid, muted)),
       })),
       deckCount: p.deck.length,
       handCount: p.hand.length,
       discard: p.discard.map((id) => ({ instanceId: id, cardId: state.instances[id]!.cardId })),
-      companion: p.companion ? cardView(deps, state, p.companion) : null,
+      companion: p.companion ? cardView(deps, state, p.companion, muted) : null,
       surrendered: p.surrendered,
       eliminated: p.eliminated,
       teamId: p.teamId,
@@ -151,6 +184,38 @@ export function viewFor(
     }));
   }
 
+  const activeArmed = state.armedFreePlays.filter((fp) => fp.player === me && fp.expiresTurn >= state.turn);
+  const playableFreeIds: string[] = [];
+  const myHand: HandCardView[] = myPlayer.hand.map((id): HandCardView => {
+    const inst = state.instances[id]!;
+    const card = deps.catalog.getCard(inst.cardId);
+    const hints = handCardHints(state, deps, me, id);
+    const isArmedFree = Boolean(
+      card &&
+        activeArmed.some(
+          (fp) =>
+            (!fp.cardType || fp.cardType === card.type) &&
+            (!fp.landType || card.landType === fp.landType) &&
+            (fp.maxCost === undefined || card.cost <= fp.maxCost) &&
+            (fp.minCost === undefined || card.cost >= fp.minCost) &&
+            (fp.exactCost === undefined || card.cost === fp.exactCost) &&
+            (!fp.name || card.name === fp.name),
+        ),
+    );
+    if (hints.effectiveCost === 0 || isArmedFree) {
+      playableFreeIds.push(id);
+    }
+    return {
+      instanceId: id,
+      cardId: inst.cardId,
+      baseCost: hints.baseCost,
+      effectiveCost: hints.effectiveCost,
+      ...(hints.rumbleZones.length > 0 ? { rumbleZones: hints.rumbleZones } : {}),
+      ...(hints.frozenBypassZones.length > 0 ? { frozenBypassZones: hints.frozenBypassZones } : {}),
+      ...(hints.effectReasons.length > 0 ? { effectReasons: hints.effectReasons } : {}),
+    };
+  });
+
   return {
     status: state.status,
     phase: state.phase,
@@ -166,19 +231,8 @@ export function viewFor(
     order: state.order,
     me,
     players,
-    myHand: myPlayer.hand.map((id): HandCardView => {
-      const inst = state.instances[id]!;
-      const hints = handCardHints(state, deps, me, id);
-      return {
-        instanceId: id,
-        cardId: inst.cardId,
-        baseCost: hints.baseCost,
-        effectiveCost: hints.effectiveCost,
-        ...(hints.rumbleZones.length > 0 ? { rumbleZones: hints.rumbleZones } : {}),
-        ...(hints.frozenBypassZones.length > 0 ? { frozenBypassZones: hints.frozenBypassZones } : {}),
-        ...(hints.effectReasons.length > 0 ? { effectReasons: hints.effectReasons } : {}),
-      };
-    }),
+    myHand,
+    playableFreeIds,
     castSpells: state.castSpells.map((id) => ({
       instanceId: id,
       cardId: state.instances[id]!.cardId,

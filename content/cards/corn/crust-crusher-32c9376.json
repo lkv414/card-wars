@@ -20,9 +20,13 @@
       "kind": "passive",
       "effect": {
         "op": "damage_redirect",
+        "from": {
+          "kind": "this_lane_creature"
+        },
         "target": {
           "kind": "this_creature"
-        }
+        },
+        "excludeSelf": true
       },
       "text": "Крушитель корок может находиться на одной земле с другим существом. Когда другое существо на этой земле получает урон, вместо этого нанеси урон крушителю корок."
     }

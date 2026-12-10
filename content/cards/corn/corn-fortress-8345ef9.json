@@ -18,6 +18,21 @@
   "abilities": [
     {
       "kind": "passive",
+      "conditions": [
+        {
+          "kind": "while_any_player_hand_at_most",
+          "max": 1
+        }
+      ],
+      "effect": {
+        "op": "cost_mod",
+        "self": true,
+        "amount": -2
+      },
+      "text": "Если у любого игрока на руке не больше 1 карты, то можешь разыграть кукурузную крепость бесплатно."
+    },
+    {
+      "kind": "passive",
       "effect": {
         "op": "stat_buff",
         "target": {

@@ -3,34 +3,81 @@ import { dealToCreature, dealToPlayer } from '../damage';
 import { afterEffects } from '../deaths';
 import { computeEff } from '../stats';
 import { bumpCounter } from '../mechanics/effects';
-import { attacksSuppressed, defenseMods, dodgeMin } from '../mechanics/modifiers';
+import {
+  attackMods,
+  attacksSuppressed,
+  defenseMods,
+  dodgeMin,
+  hasNoRetaliation,
+  incomingAttacksSuppressed,
+} from '../mechanics/modifiers';
 import { opponentZoneFor, teammatesOf } from '../zones';
 import { rngInt } from '../rng';
 import type { Ctx } from '../util';
 import { emit, instance, player } from '../util';
-import type { MatchState } from '../types';
+import type { CombatCursor, MatchState, PlayerId } from '../types';
 import { lastAliveInOrder } from './turn';
 import { drainTriggers, enqueueTrigger } from '../mechanics/dispatch';
-import { attackMods, hasNoRetaliation } from '../mechanics/modifiers';
 
 export { mirrorZoneIndex } from '../zones';
 
+function zoneOrderFor(draft: MatchState, attackerId: PlayerId, zoneCount: number): number[] {
+  const defaultOrder = Array.from({ length: zoneCount }, (_, i) => i);
+  const custom = draft.combatAttackOrder?.[attackerId];
+  if (!custom || custom.length === 0) return defaultOrder;
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const z of custom) {
+    if (Number.isInteger(z) && z >= 0 && z < zoneCount && !seen.has(z)) {
+      seen.add(z);
+      out.push(z);
+    }
+  }
+  for (const z of defaultOrder) {
+    if (!seen.has(z)) out.push(z);
+  }
+  return out;
+}
+
 /**
  * Combat phase (docs/RULES.md): ready creatures attack zone by zone,
- * left to right. The defender creature retaliates simultaneously; an empty
- * defending zone takes the damage to the face. In 2v2 both allies attack,
- * each zone is paired by seating (docs/RULES.md).
+ * left to right by default (with `manualAttackOrder` / `combatAttackOrder`
+ * extension hook). Attacking does NOT set `flipped` (paper rule: only
+ * floop / entersTapped flips). Supports mid-combat `draft.pending` pause
+ * and resume via `draft.combatCursor`, and dynamic mid-combat retargeting
+ * when a neighbor is eliminated in FFA 3–4.
  *
- * Round 1: FFA — only the last player in turn order attacks; 2v2 — no attacks.
+ * Round 1: FFA — only the last alive player in turn order attacks;
+ * 2v2 wall — no attacks; 2v2 neighbors — only 4th player attacks.
  */
 export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
-  draft.phase = 'combat';
-  for (const pid of draft.activePlayers) {
-    emit(ctx, { type: 'phase_changed', player: pid, phase: 'combat' });
-    enqueueTrigger(draft, ctx, 'start_of_battle_phase', { player: pid });
+  const resuming = Boolean(draft.combatCursor);
+  if (!resuming) {
+    draft.phase = 'combat';
+    // Куча-мала (pile-up-3655248): buffs lasting "until start of battle phase" expire here.
+    draft.turnBuffs = draft.turnBuffs.filter((b) => !b.untilBattlePhase);
+    for (const pid of draft.activePlayers) {
+      if (draft.players[pid]?.eliminated) continue;
+      emit(ctx, { type: 'phase_changed', player: pid, phase: 'combat' });
+      enqueueTrigger(draft, ctx, 'start_of_battle_phase', { player: pid });
+    }
+    afterEffects(draft, ctx);
+    if (draft.status === 'finished') {
+      draft.combatCursor = null;
+      return;
+    }
+    if (draft.pending) {
+      draft.combatCursor = { attackerIndex: 0, zoneIndex: -1, stage: 'attack_trigger' };
+      return;
+    }
   }
-  afterEffects(draft, ctx);
-  if (draft.status === 'finished') return;
+
+  let cursor: CombatCursor | null = draft.combatCursor ?? null;
+  if (cursor && cursor.zoneIndex === -1) {
+    // Resumed after start_of_battle_phase pending; start from zone 0.
+    draft.combatCursor = null;
+    cursor = null;
+  }
 
   const firstActive = draft.activePlayers[0]!;
   const canAttack =
@@ -41,28 +88,118 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
       : !(draft.round === 1 && firstActive !== lastAliveInOrder(draft));
 
   if (canAttack) {
-    for (const attackerId of draft.activePlayers) {
+    const startAi = cursor ? cursor.attackerIndex : 0;
+    for (let ai = startAi; ai < draft.activePlayers.length; ai++) {
       if ((draft as MatchState).status === 'finished') break;
+      const attackerId = draft.activePlayers[ai]!;
       const attacker = player(draft, attackerId);
+      if (attacker.eliminated) continue;
 
-      for (let z = 0; z < attacker.zones.length; z++) {
+      const zoneOrder =
+        cursor && cursor.attackerIndex === ai && cursor.zoneOrder
+          ? cursor.zoneOrder
+          : zoneOrderFor(draft, attackerId, attacker.zones.length);
+      const startZi = cursor && cursor.attackerIndex === ai ? cursor.zoneIndex : 0;
+
+      for (let zi = startZi; zi < zoneOrder.length; zi++) {
         if ((draft as MatchState).status === 'finished') break;
+        const z = zoneOrder[zi]!;
+
+        // If resuming from `after_damage` of this zone, finish SBA and advance to next zone.
+        if (cursor && cursor.attackerIndex === ai && cursor.zoneIndex === zi && cursor.stage === 'after_damage') {
+          cursor = null;
+          draft.combatCursor = null;
+          afterEffects(draft, ctx);
+          if ((draft as MatchState).status === 'finished') return;
+          if (draft.pending) {
+            draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, zoneOrder, stage: 'after_damage' };
+            return;
+          }
+          continue;
+        }
+
+        const resumingAttackTrigger = Boolean(
+          cursor && cursor.attackerIndex === ai && cursor.zoneIndex === zi && cursor.stage === 'attack_trigger',
+        );
+        if (resumingAttackTrigger) {
+          cursor = null;
+          draft.combatCursor = null;
+        }
+
         const attackerInstanceId = attacker.zones[z]!.creature;
         if (!attackerInstanceId) continue;
         const attackerInstance = instance(draft, attackerInstanceId);
         if (attackerInstance.flipped) continue;
-        // Attack suppression aura (docs/MECHANICS-V2.md §3).
-        if (attacksSuppressed(draft, ctx, attackerInstanceId)) continue;
+        if (!resumingAttackTrigger && attacksSuppressed(draft, ctx, attackerInstanceId)) continue;
 
-        const target = opponentZoneFor(draft, attackerId, z);
+        let target = opponentZoneFor(draft, attackerId, z);
         if (!target) continue;
-        const defender = player(draft, target.player);
-        const defenderInstanceId = defender.zones[target.zone]?.creature ?? null;
+        let defender = player(draft, target.player);
+        if (defender.eliminated) continue;
+        let defenderInstanceId = defender.zones[target.zone]?.creature ?? null;
 
-        // Attacker replacement (Пирог Дудец, cake_card_33): resolve substitute before computing strike power.
+        // Check pre-trigger attack legality (Крутой пёс: opponents cannot attack protected neighbors).
+        if (!resumingAttackTrigger) {
+          const preMods = attackMods(draft, ctx, attackerInstanceId);
+          const preFace = preMods.some((m) => m.face);
+          if (defenderInstanceId && !preFace && incomingAttacksSuppressed(draft, ctx, defenderInstanceId)) {
+            continue;
+          }
+
+          bumpCounter(draft, 'creature_attack', attackerId);
+          enqueueTrigger(draft, ctx, 'on_creature_attacks', {
+            instanceId: attackerInstanceId,
+            player: attackerInstance.controller,
+            targetInstanceId: defenderInstanceId ?? undefined,
+            zone: z,
+          });
+          if (defenderInstanceId) {
+            enqueueTrigger(draft, ctx, 'on_creature_attacked', {
+              instanceId: defenderInstanceId,
+              player: target.player,
+              targetInstanceId: attackerInstanceId,
+              zone: target.zone,
+            });
+          }
+          drainTriggers(draft, ctx);
+          if ((draft as MatchState).status === 'finished') {
+            draft.combatCursor = null;
+            return;
+          }
+          if (draft.pending) {
+            draft.combatCursor = {
+              attackerIndex: ai,
+              zoneIndex: zi,
+              zoneOrder,
+              stage: 'attack_trigger',
+            };
+            return;
+          }
+        }
+
+        // Re-resolve target after attack triggers (in case a trigger eliminated a neighbor or moved/killed a creature).
+        if (draft.instances[attackerInstanceId]?.location !== 'field') {
+          afterEffects(draft, ctx);
+          if ((draft as MatchState).status === 'finished') return;
+          if (draft.pending) {
+            draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, zoneOrder, stage: 'after_damage' };
+            return;
+          }
+          continue;
+        }
+
+        target = opponentZoneFor(draft, attackerId, z);
+        if (!target) continue;
+        defender = player(draft, target.player);
+        if (defender.eliminated) continue;
+        defenderInstanceId = defender.zones[target.zone]?.creature ?? null;
+
+        // Attacker replacement (Пирог Дудец, cake_card_33): resolve substitute AFTER on_creature_attacks!
         let strikeId = attackerInstanceId;
         if (defenderInstanceId) {
-          const armIdx = draft.armedReplacements.findIndex((r) => r.attackerId === attackerInstanceId && r.expiresTurn >= draft.turn);
+          const armIdx = draft.armedReplacements.findIndex(
+            (r) => r.attackerId === attackerInstanceId && r.expiresTurn >= draft.turn,
+          );
           if (armIdx >= 0) {
             const subId = draft.armedReplacements[armIdx]!.substituteId;
             if (draft.instances[subId]?.location === 'field') strikeId = subId;
@@ -72,8 +209,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
         const strikeInstance = instance(draft, strikeId);
         const attackPower = computeEff(draft, ctx, strikeId).attack;
 
-        // Attacker combat modifiers (A3, docs/MECHANICS-V2.md §2A):
-        // multiplier / ATK bonus by zone land, direct face hit.
+        // Attacker combat modifiers (A3, docs/MECHANICS-V2.md §2A).
         const attackerLandObj = strikeInstance.zone !== null
           ? player(draft, strikeInstance.controller).lands[strikeInstance.zone]
           : null;
@@ -98,7 +234,6 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
             if ((defenderCard?.cost ?? 0) !== mod.defenderCost) continue;
           }
           if (mod.atkBonusPerAdjacentEnemy !== undefined && defenderInstanceId) {
-            // Target's neighbors on its own side (docs §H14).
             const defenderZone = instance(draft, defenderInstanceId).zone;
             if (defenderZone !== null) {
               let adjacentEnemies = 0;
@@ -109,43 +244,30 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
               attackPowerMod += mod.atkBonusPerAdjacentEnemy * adjacentEnemies;
             }
           }
-          if (mod.emptyLane && defenderInstanceId) continue; // empty lane only
+          if (mod.emptyLane && defenderInstanceId) continue;
           if (mod.face) faceDamage = true;
           if (mod.atkBonus) attackPowerMod += mod.atkBonus;
           if (mod.multiplier) attackPowerMod *= mod.multiplier;
         }
+        attackPowerMod = Math.max(0, attackPowerMod);
 
-        // Protection (docs §G5): attacks against a protected creature go to the face.
-        const defenderProtected = defenderInstanceId !== null && draft.protections.some((pr) => pr.instanceId === defenderInstanceId);
+        const defenderProtected =
+          defenderInstanceId !== null && draft.protections.some((pr) => pr.instanceId === defenderInstanceId);
+
         if (defenderProtected) {
-          enqueueTrigger(draft, ctx, 'on_creature_attacks', {
-            instanceId: attackerInstanceId,
-            player: attackerInstance.controller,
-            zone: z,
-            amount: attackPowerMod,
-          });
-          dealToPlayer(draft, ctx, target.player, attackPowerMod, attackerInstanceId);
-          enqueueTrigger(draft, ctx, 'on_damage_dealt', {
-            instanceId: attackerInstanceId,
-            player: attackerInstance.controller,
-            targetPlayer: target.player,
-            amount: attackPowerMod,
-          });
-          continue;
-        }
-        if (defenderInstanceId && !faceDamage) {
-          // Simultaneous exchange: both powers are computed before any damage lands.
-          bumpCounter(draft, 'creature_attack', attackerId);
-          // Dodge (docs §H14): d6 >= min cancels the entire combat exchange.
-          const dodgeThreshold = dodgeMin(draft, ctx, defenderInstanceId);
-          if (dodgeThreshold !== undefined) {
-            const roll = rngInt(draft.rng, 6) + 1;
-            emit(ctx, { type: 'dice_rolled', value: roll, reason: 'dodge' });
-            if (roll >= dodgeThreshold) continue;
+          dealToPlayer(draft, ctx, target.player, attackPowerMod, strikeId);
+          if (attackPowerMod > 0) {
+            enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+              instanceId: strikeId,
+              player: strikeInstance.controller,
+              targetPlayer: target.player,
+              amount: attackPowerMod,
+            });
           }
-          let retaliation = computeEff(draft, ctx, defenderInstanceId).attack;
-          // Defender combat context (A8): "+N ATK while defending against creatures
-          // on X land" — reads the attacker's zone land (ignoring flipped lands).
+        } else if (defenderInstanceId && faceDamage) {
+          // Жираф Весельчак / Ёж Прилипала (TZ §4 Q5): when attacking with 4+ damage,
+          // hits the defending player, while the defending creature STILL retaliates!
+          let retaliation = Math.max(0, computeEff(draft, ctx, defenderInstanceId).attack);
           const strikeZone = strikeInstance.zone;
           const strikeLandObj = strikeZone !== null
             ? player(draft, strikeInstance.controller).lands[strikeZone]
@@ -155,75 +277,112 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
             retaliation += mod.atkBonus;
           }
           if (hasNoRetaliation(draft, ctx, strikeId)) retaliation = 0;
-          enqueueTrigger(draft, ctx, 'on_creature_attacks', {
-            instanceId: strikeId,
-            player: strikeInstance.controller,
-            targetInstanceId: defenderInstanceId,
-            zone: z,
-            amount: attackPowerMod,
-          });
-          if (!draft.pending) drainTriggers(draft, ctx);
-          if (draft.instances[strikeId]?.location !== 'field' || draft.instances[defenderInstanceId]?.location !== 'field') {
-            if (!draft.pending) afterEffects(draft, ctx);
-            continue;
+          retaliation = Math.max(0, retaliation);
+
+          dealToPlayer(draft, ctx, target.player, attackPowerMod, strikeId);
+          if (attackPowerMod > 0) {
+            enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+              instanceId: strikeId,
+              player: strikeInstance.controller,
+              targetPlayer: target.player,
+              amount: attackPowerMod,
+            });
           }
-          dealToCreature(draft, ctx, defenderInstanceId, attackPowerMod, strikeId, false, true);
-          dealToCreature(draft, ctx, strikeId, retaliation, defenderInstanceId, false, true);
-          enqueueTrigger(draft, ctx, 'on_damage_dealt', {
-            instanceId: strikeId,
-            player: strikeInstance.controller,
-            targetInstanceId: defenderInstanceId,
-            amount: attackPowerMod,
-          });
-          // Damage echo (jake_2v2_card_36, docs §H16): when the armed creature hits,
-          // deal 2 damage to the defending player and give a card to the teammate.
-          const echoIdx = draft.armedDamageEcho.findIndex((e) => e.creatureId === attackerInstanceId && e.expiresTurn >= draft.turn);
-          if (echoIdx >= 0 && attackPowerMod > 0) {
-            const echo = draft.armedDamageEcho[echoIdx]!;
-            draft.armedDamageEcho.splice(echoIdx, 1);
-            dealToPlayer(draft, ctx, instance(draft, defenderInstanceId).controller, 2, echo.creatureId);
-            const mate = teammatesOf(draft, echo.playerId)[0];
-            if (mate) {
-              // Reward card goes to the teammate from the owner's hand, if any.
-              const p = player(draft, echo.playerId);
-              const give = p.hand[0];
-              if (give) {
-                const gi = instance(draft, give);
-                p.hand = p.hand.filter((x) => x !== give);
-                gi.controller = mate;
-                gi.location = 'hand';
-                draft.players[mate]!.hand.push(give);
+          if (retaliation > 0) {
+            dealToCreature(draft, ctx, strikeId, retaliation, defenderInstanceId, false, true);
+            enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+              instanceId: defenderInstanceId,
+              player: instance(draft, defenderInstanceId).controller,
+              targetInstanceId: strikeId,
+              amount: retaliation,
+            });
+          }
+        } else if (defenderInstanceId) {
+          // Dodge (docs §H14): d6 >= min cancels the entire combat exchange.
+          const dodgeThreshold = dodgeMin(draft, ctx, defenderInstanceId);
+          let dodged = false;
+          if (dodgeThreshold !== undefined) {
+            const roll = rngInt(draft.rng, 6) + 1;
+            emit(ctx, { type: 'dice_rolled', value: roll, reason: 'dodge' });
+            if (roll >= dodgeThreshold) dodged = true;
+          }
+          if (!dodged) {
+            let retaliation = Math.max(0, computeEff(draft, ctx, defenderInstanceId).attack);
+            const strikeZone = strikeInstance.zone;
+            const strikeLandObj = strikeZone !== null
+              ? player(draft, strikeInstance.controller).lands[strikeZone]
+              : null;
+            const attackerZoneLandType = strikeLandObj && !strikeLandObj.flipped ? strikeLandObj.type : null;
+            for (const mod of defenseMods(draft, ctx, defenderInstanceId, attackerZoneLandType)) {
+              retaliation += mod.atkBonus;
+            }
+            if (hasNoRetaliation(draft, ctx, strikeId)) retaliation = 0;
+            retaliation = Math.max(0, retaliation);
+
+            dealToCreature(draft, ctx, defenderInstanceId, attackPowerMod, strikeId, false, true);
+            dealToCreature(draft, ctx, strikeId, retaliation, defenderInstanceId, false, true);
+            if (attackPowerMod > 0) {
+              enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+                instanceId: strikeId,
+                player: strikeInstance.controller,
+                targetInstanceId: defenderInstanceId,
+                amount: attackPowerMod,
+              });
+            }
+            const echoIdx = draft.armedDamageEcho.findIndex((e) => e.creatureId === strikeId && e.expiresTurn >= draft.turn);
+            if (echoIdx >= 0 && attackPowerMod > 0) {
+              const echo = draft.armedDamageEcho[echoIdx]!;
+              draft.armedDamageEcho.splice(echoIdx, 1);
+              dealToPlayer(draft, ctx, instance(draft, defenderInstanceId).controller, 2, echo.creatureId);
+              const mate = teammatesOf(draft, echo.playerId)[0];
+              if (mate) {
+                const p = player(draft, echo.playerId);
+                const give = p.hand[0];
+                if (give) {
+                  const gi = instance(draft, give);
+                  p.hand = p.hand.filter((x) => x !== give);
+                  gi.controller = mate;
+                  gi.location = 'hand';
+                  draft.players[mate]!.hand.push(give);
+                }
               }
             }
+            if (retaliation > 0) {
+              enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+                instanceId: defenderInstanceId,
+                player: instance(draft, defenderInstanceId).controller,
+                targetInstanceId: strikeId,
+                amount: retaliation,
+              });
+            }
           }
-          enqueueTrigger(draft, ctx, 'on_damage_dealt', {
-            instanceId: defenderInstanceId,
-            player: instance(draft, defenderInstanceId).controller,
-            targetInstanceId: strikeId,
-            amount: retaliation,
-          });
         } else {
-          enqueueTrigger(draft, ctx, 'on_creature_attacks', {
-            instanceId: attackerInstanceId,
-            player: attackerInstance.controller,
-            zone: z,
-            amount: attackPowerMod,
-          });
-          if (!draft.pending) drainTriggers(draft, ctx);
-          dealToPlayer(draft, ctx, target.player, attackPowerMod, attackerInstanceId);
-          enqueueTrigger(draft, ctx, 'on_damage_dealt', {
-            instanceId: attackerInstanceId,
-            player: attackerInstance.controller,
-            targetPlayer: target.player,
-            amount: attackPowerMod,
-          });
+          // Empty defending zone -> direct damage to the alive neighbor.
+          dealToPlayer(draft, ctx, target.player, attackPowerMod, strikeId);
+          if (attackPowerMod > 0) {
+            enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+              instanceId: strikeId,
+              player: strikeInstance.controller,
+              targetPlayer: target.player,
+              amount: attackPowerMod,
+            });
+          }
         }
+
         // State-based deaths / triggers resolve after each zone's combat (PDF).
-        if (!draft.pending) afterEffects(draft, ctx);
+        afterEffects(draft, ctx);
+        if ((draft as MatchState).status === 'finished') {
+          draft.combatCursor = null;
+          return;
+        }
+        if (draft.pending) {
+          draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, zoneOrder, stage: 'after_damage' };
+          return;
+        }
       }
     }
   }
 
+  draft.combatCursor = null;
   afterEffects(draft, ctx);
-  // Stay in the combat phase; applyCommand finalises the turn once no choice is pending.
 }

@@ -17,13 +17,15 @@
   "image": "/content/cards/halloween/ognemingo-prizrachnyy-tkach-132bee3.webp",
   "abilities": [
     {
-      "kind": "passive",
-      "trigger": "on_creature_attacks",
-      "mechanic": "splash_chosen_target_ally",
-      "params": {
-        "amount": 2
-      },
-      "text": "ФЛЮП >>> Подожжи выбранное существо. Если огнеминго, призрачный ткач находится на земле призраков, то также подожжи соперника."
+      "kind": "active",
+      "cost": 0,
+      "mechanic": "burn_creature_and_lava_opponent",
+      "targets": [
+        {
+          "kind": "any_creature"
+        }
+      ],
+      "text": "ФЛЮП >>> Подожги выбранное существо. Если огнеминго, призрачный ткач находится на земле призраков, то также подожги соперника."
     }
   ]
 }

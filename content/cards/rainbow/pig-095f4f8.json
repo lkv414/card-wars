@@ -28,7 +28,7 @@
       },
       "targets": [
         {
-          "kind": "landscape",
+          "kind": "lane_landscape",
           "filter": {
             "landType": "corn"
           }

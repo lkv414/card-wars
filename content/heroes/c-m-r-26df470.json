@@ -10,5 +10,11 @@
   "id": "c-m-r-26df470",
   "kind": "hero",
   "image": "/content/heroes/c-m-r-26df470.webp",
-  "ability": null
+  "ability": {
+    "kind": "active",
+    "cost": 0,
+    "mechanic": "cmr_mill_pie_creature",
+    "text": "Один раз за ход ты можешь сбросить верхнюю карту своей колоды. Если это существо или на её изображении есть пирог, положи её на руку.",
+    "oncePerTurn": true
+  }
 }

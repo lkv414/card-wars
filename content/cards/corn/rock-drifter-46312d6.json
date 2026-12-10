@@ -19,12 +19,19 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
+      "targets": [
+        {
+          "kind": "lane_landscape"
+        }
+      ],
       "effect": {
         "op": "flip_land",
         "target": {
-          "kind": "this_lane_land"
+          "kind": "choice",
+          "index": 0
         },
-        "down": true
+        "down": true,
+        "rememberLinked": true
       },
       "text": "Когда Рок-н-рольщик вступает в игру, переверни землю в этой зоне лицом вниз."
     },
@@ -34,7 +41,7 @@
       "effect": {
         "op": "flip_land",
         "target": {
-          "kind": "this_lane_land"
+          "kind": "linked_land"
         },
         "down": false
       },

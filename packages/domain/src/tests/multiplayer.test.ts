@@ -236,14 +236,16 @@ describe('FFA 3–4 игрока', () => {
     expect(second.state.finishReason).toBe('surrender');
   });
 
-  it('обрыв в FFA завершает партию победой всех оставшихся', () => {
+  it('обрыв в FFA выбивает только отключившегося игрока; партия продолжается до последнего выжившего', () => {
     const s = newMatch(4);
     const res = applyCommand(s, { type: 'disconnect_loss', player: P2 }, deps);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.state.status).toBe('finished');
-    expect(res.state.finishReason).toBe('disconnect');
-    expect([...res.state.winners!].sort()).toEqual([P1, P3, P4].sort());
+    expect(res.state.status).toBe('running');
+    expect(res.state.players[P2]!.eliminated).toBe(true);
+    expect(res.state.players[P1]!.eliminated).toBe(false);
+    expect(res.state.players[P3]!.eliminated).toBe(false);
+    expect(res.state.players[P4]!.eliminated).toBe(false);
   });
 });
 

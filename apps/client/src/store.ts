@@ -1,10 +1,40 @@
 import { create } from 'zustand';
-import type { GameEvent } from '@card-wars/protocol';
-import type { LobbyCommand, LobbyView, PlayerView, TimerInfo } from '@card-wars/protocol';
-import type { Command } from '@card-wars/protocol';
-import type { TargetingState } from './game/targeting';
-import { parseSnapTarget } from './game/scene/cameraSnap';
+import { catalog } from '@card-wars/content';
+import type {
+  AbsorbedCardView,
+  Command,
+  GameEvent,
+  LobbyCommand,
+  LobbyView,
+  PlayerView,
+  TargetChoice,
+  TimerInfo,
+  TokenKindView,
+} from '@card-wars/protocol';
+import {
+  isValidTokenRemovalPicks,
+  pick as targetingPick,
+  resolveTokenRemovalSpec,
+  selectActiveAsk,
+  type TargetingState,
+} from './game/targeting';
 export { registerSourceAnchorElement, sourceAnchorSlot, type AnchorSlot } from './game/scene/sourceAnchorRef';
+
+/** Parses a snap identifier into its layer and optional player target ID (pure, no Three.js import). */
+export function parseSnapTarget(snap?: string): {
+  layer: 'top' | 'combat' | 'player' | 'follow' | 'opponents';
+  playerId: string | null;
+} {
+  if (!snap || snap === 'follow') return { layer: 'follow', playerId: null };
+  if (snap === 'opponents') return { layer: 'opponents', playerId: null };
+  if (snap === 'top') return { layer: 'top', playerId: null };
+  if (snap.startsWith('top_')) return { layer: 'top', playerId: snap.slice(4) };
+  if (snap === 'combat') return { layer: 'combat', playerId: null };
+  if (snap.startsWith('combat_')) return { layer: 'combat', playerId: snap.slice(7) };
+  if (snap === 'self') return { layer: 'player', playerId: null };
+  if (snap.startsWith('player_')) return { layer: 'player', playerId: snap.slice(7) };
+  return { layer: 'player', playerId: snap };
+}
 
 // Client state (docs/TECH.md «Клиент»): the snapshot is the single source of
 // truth for the scene; events only feed animations and the log. UI state
@@ -23,6 +53,37 @@ export interface EmoteToast {
   at: number;
 }
 
+export type TokenKind = TokenKindView;
+
+export interface LaneCloseUpTarget {
+  playerId: string;
+  zone: number;
+}
+
+export interface TokenRemovalTargetRef {
+  kind: 'creature' | 'land' | 'player';
+  instanceId?: string;
+  playerId?: string;
+  zone?: number;
+}
+
+export interface TokenRemovalDraftEntry {
+  kind: 'creature' | 'land' | 'player';
+  instanceId?: string;
+  playerId?: string;
+  zone?: number;
+  token: TokenKind;
+  count: number;
+}
+
+export interface TokenRemovalDraft {
+  removals: TokenRemovalDraftEntry[];
+  mode: 'up_to_n' | 'exact_k';
+  tokenTypes: TokenKind[];
+  min: number;
+  max: number;
+}
+
 export interface ZoomedCardInfo {
   cardId: string;
   instanceId?: string;
@@ -35,6 +96,8 @@ export interface ZoomedCardInfo {
   burnTokens?: number;
   flipped?: boolean;
   isHero?: boolean;
+  absorbed?: AbsorbedCardView[];
+  muted?: boolean;
 }
 
 export interface TomatoFlight {
@@ -78,6 +141,8 @@ export interface UiState {
   unfreezeMode: { zone: number; playInstanceId?: string } | null;
   damageDraft: Record<string, number> | null;
   damageInputStep: 1 | -1;
+  laneCloseUp: LaneCloseUpTarget | null;
+  tokenRemovalDraft: TokenRemovalDraft | null;
   showcaseMinimized: boolean;
   handCollapsed: boolean;
   watchMode: boolean;
@@ -91,6 +156,7 @@ interface GameStore {
   view: PlayerView | null;
   timer: TimerInfo | null;
   error: { code?: string; message: string } | null;
+  hint: string | null;
   eventsLog: GameEvent[];
   lastEventsSeq: number;
   // ui
@@ -124,6 +190,7 @@ export const useGame = create<GameStore>(() => ({
   view: null,
   timer: null,
   error: null,
+  hint: null,
   eventsLog: [],
   lastEventsSeq: 0,
   ui: {
@@ -148,6 +215,8 @@ export const useGame = create<GameStore>(() => ({
     unfreezeMode: null,
     damageDraft: null,
     damageInputStep: 1,
+    laneCloseUp: null,
+    tokenRemovalDraft: null,
     showcaseMinimized: false,
     handCollapsed: false,
     watchMode: false,
@@ -367,12 +436,31 @@ export function emitEmote(sender: string, text: string, emoji?: string): void {
 let hintTimeout: ReturnType<typeof setTimeout> | null = null;
 export function showHint(message: string): void {
   if (hintTimeout) clearTimeout(hintTimeout);
+  if (useGame.getState().status !== 'match') {
+    useGame.setState({ error: { message } });
+    hintTimeout = setTimeout(() => {
+      if (useGame.getState().error?.message === message) {
+        useGame.setState({ error: null });
+      }
+    }, 3200);
+    return;
+  }
+  useGame.setState({ hint: message });
+  hintTimeout = setTimeout(() => {
+    if (useGame.getState().hint === message) {
+      useGame.setState({ hint: null });
+    }
+  }, 3200);
+}
+
+export function showError(message: string): void {
+  if (hintTimeout) clearTimeout(hintTimeout);
   useGame.setState({ error: { message } });
   hintTimeout = setTimeout(() => {
     if (useGame.getState().error?.message === message) {
       useGame.setState({ error: null });
     }
-  }, 3200);
+  }, 3600);
 }
 
 export function pushEvents(events: GameEvent[]): void {
@@ -424,4 +512,180 @@ export function sendCommand(command: Command): void {
 
 export function sendLobbyCommand(command: LobbyCommand): void {
   useGame.getState().lobbyCommand(command);
+}
+
+function sameRemovalTarget(
+  a: TokenRemovalTargetRef,
+  b: TokenRemovalTargetRef,
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'creature') return a.instanceId === b.instanceId;
+  if (a.kind === 'land') return a.playerId === b.playerId && a.zone === b.zone;
+  return a.playerId === b.playerId;
+}
+
+export function totalDraftedRemovals(draft: TokenRemovalDraft | null): number {
+  if (!draft) return 0;
+  return draft.removals.reduce((sum, r) => sum + r.count, 0);
+}
+
+export function draftedTokenRemovalCount(
+  draft: TokenRemovalDraft | null,
+  target: TokenRemovalTargetRef,
+  token: TokenKind,
+): number {
+  if (!draft) return 0;
+  return draft.removals.find((r) => r.token === token && sameRemovalTarget(r, target))?.count ?? 0;
+}
+
+export function setLaneCloseUp(target: LaneCloseUpTarget | null): void {
+  setUi({ laneCloseUp: target });
+}
+
+function dispatchTokenRemovalCandidate(
+  view: PlayerView,
+  targeting: TargetingState | null,
+  removals: TokenRemovalDraftEntry[],
+): boolean {
+  const candidate: TargetChoice = { kind: 'token_removal', removals };
+  if (targeting) {
+    const result = targetingPick(view, targeting, candidate);
+    if (!result.accepted) return false;
+    if (result.command) {
+      sendCommand(result.command);
+    }
+    setUi({
+      targeting: result.nextState ?? null,
+      tokenRemovalDraft: null,
+      laneCloseUp: null,
+    });
+    return true;
+  }
+  const activeAsk = selectActiveAsk(view, null);
+  const spec = resolveTokenRemovalSpec(view, activeAsk, view.pending?.instanceId ?? null, []);
+  if (!view.pending || view.pending.player !== view.me || !isValidTokenRemovalPicks(spec, removals)) {
+    return false;
+  }
+  sendCommand({
+    type: 'resolve_choice',
+    player: view.me,
+    answer: { targets: [candidate] },
+  });
+  setUi({ tokenRemovalDraft: null, laneCloseUp: null });
+  return true;
+}
+
+/**
+ * Increment (or decrement with delta = -1) a token removal in `ui.tokenRemovalDraft`.
+ * In `'exact_k'` mode, reaching `max` auto-commits & dispatches immediately via `targeting.pick`.
+ */
+export function stepTokenRemovalDraft(
+  target: TokenRemovalTargetRef,
+  token: TokenKind,
+  delta: 1 | -1 = 1,
+): boolean {
+  const { view, ui } = useGame.getState();
+  if (!view) return false;
+  const ask = selectActiveAsk(view, ui.targeting);
+  if (!ask || ask.kind !== 'token_removal') return false;
+  const sourceInstanceId =
+    view.pending?.player === view.me
+      ? (view.pending.instanceId ?? null)
+      : (ui.targeting?.sourceInstanceId ?? null);
+  const collected = !view.pending && ui.targeting?.mode === 'active' ? ui.targeting.collected : [];
+  const spec = resolveTokenRemovalSpec(view, ask, sourceInstanceId, collected);
+  if (!spec || !spec.tokenTypes.includes(token)) return false;
+
+  const matched = spec.targets.find((t) => sameRemovalTarget(t, target));
+  const avail = matched?.available[token] ?? 0;
+  if (!matched || avail <= 0) return false;
+
+  const draft: TokenRemovalDraft = ui.tokenRemovalDraft ?? {
+    removals: [],
+    mode: spec.mode,
+    tokenTypes: spec.tokenTypes,
+    min: spec.min,
+    max: spec.max,
+  };
+
+  const total = totalDraftedRemovals(draft);
+  const idx = draft.removals.findIndex((r) => r.token === token && sameRemovalTarget(r, matched));
+  const curCount = idx >= 0 ? draft.removals[idx]!.count : 0;
+
+  let nextRemovals: TokenRemovalDraftEntry[];
+  if (delta > 0) {
+    if (curCount + 1 > avail) return false;
+    if (total + 1 > draft.max) return false;
+    if (idx >= 0) {
+      nextRemovals = draft.removals.map((r, i) => (i === idx ? { ...r, count: r.count + 1 } : r));
+    } else {
+      nextRemovals = [
+        ...draft.removals,
+        {
+          kind: matched.kind,
+          ...(matched.instanceId !== undefined ? { instanceId: matched.instanceId } : {}),
+          ...(matched.playerId !== undefined ? { playerId: matched.playerId } : {}),
+          ...(matched.zone !== undefined ? { zone: matched.zone } : {}),
+          token,
+          count: 1,
+        },
+      ];
+    }
+  } else {
+    if (curCount <= 0) return false;
+    if (curCount === 1) {
+      nextRemovals = draft.removals.filter((_, i) => i !== idx);
+    } else {
+      nextRemovals = draft.removals.map((r, i) => (i === idx ? { ...r, count: r.count - 1 } : r));
+    }
+  }
+
+  const nextDraft: TokenRemovalDraft = { ...draft, removals: nextRemovals };
+  const nextTotal = totalDraftedRemovals(nextDraft);
+
+  if (nextDraft.mode === 'exact_k' && nextTotal >= nextDraft.max) {
+    return dispatchTokenRemovalCandidate(view, ui.targeting, nextRemovals);
+  }
+
+  setUi({ tokenRemovalDraft: nextDraft });
+  return true;
+}
+
+export function confirmTokenRemovalDraft(): boolean {
+  const { view, ui } = useGame.getState();
+  if (!view || !ui.tokenRemovalDraft) return false;
+  const total = totalDraftedRemovals(ui.tokenRemovalDraft);
+  if (total < ui.tokenRemovalDraft.min || total > ui.tokenRemovalDraft.max) return false;
+  return dispatchTokenRemovalCandidate(view, ui.targeting, ui.tokenRemovalDraft.removals);
+}
+
+export function resetTokenRemovalDraft(): void {
+  const { ui } = useGame.getState();
+  if (!ui.tokenRemovalDraft) return;
+  setUi({ tokenRemovalDraft: { ...ui.tokenRemovalDraft, removals: [] } });
+}
+
+export function cancelLaneCloseUp(): void {
+  const { ui } = useGame.getState();
+  if (ui.targeting?.mode === 'active') {
+    setUi({ laneCloseUp: null, tokenRemovalDraft: null, targeting: null });
+    return;
+  }
+  setUi({ laneCloseUp: null });
+}
+
+/** True when awaiting own hand card discard to return `Невыносимый опоссум` (`discard_to_return_self`). */
+export function isPossumDiscardPending(view: PlayerView | null | undefined): boolean {
+  if (!view?.pending || view.pending.player !== view.me) return false;
+  if (view.pending.kind === 'optional') return false;
+  if (!view.pending.cardId) return false;
+  const card = catalog.getCard(view.pending.cardId);
+  const ability = card?.abilities?.[view.pending.abilityIndex ?? 0];
+  if (!ability) return false;
+  const askKind = view.pending.askKind ?? ability.targets?.[view.pending.askIndex ?? 0]?.kind;
+  return (
+    ability.trigger === 'on_card_discarded' &&
+    ability.mechanic === 'discard_to_return_self' &&
+    askKind === 'own_hand_card'
+  );
 }

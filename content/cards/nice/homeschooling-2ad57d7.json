@@ -17,11 +17,9 @@
   "image": "/content/cards/nice/homeschooling-2ad57d7.webp",
   "abilities": [
     {
-      "kind": "active",
-      "mechanic": "alley_move",
-      "params": {
-        "alleyCardId": "tree_trunks_card_26"
-      },
+      "kind": "passive",
+      "trigger": "start_of_turn",
+      "mechanic": "homeschooling_draw",
       "text": "В начале твоего хода, если ты контролируешь существо в этой зоне, на котором лежит 3 или более жетонов урона, возьми 1 карту."
     }
   ]

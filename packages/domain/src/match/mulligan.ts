@@ -4,12 +4,14 @@ import { shuffle } from '../rng';
 import type { Ctx } from '../util';
 import { emit, instance, player } from '../util';
 import type { MatchState, PlayerId } from '../types';
+import { teamOf } from '../zones';
 import { startTurn } from './turn';
 
 /** Mulligan: shuffle the whole hand back and draw a fresh starting hand (docs/RULES.md). */
 export function handleMulligan(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
   if (draft.status !== 'mulligan') throw new DomainError('mulligan_unavailable', 'not in mulligan phase');
   const p = player(draft, playerId);
+  if (p.eliminated) throw new DomainError('mulligan_unavailable', 'player is eliminated');
   if (draft.mulliganDecisions[playerId] !== undefined) {
     throw new DomainError('mulligan_unavailable', 'decision already made');
   }
@@ -30,7 +32,8 @@ export function handleMulligan(draft: Draft<MatchState>, ctx: Ctx, playerId: Pla
 
 export function handleKeepHand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
   if (draft.status !== 'mulligan') throw new DomainError('mulligan_unavailable', 'not in mulligan phase');
-  player(draft, playerId);
+  const p = player(draft, playerId);
+  if (p.eliminated) throw new DomainError('mulligan_unavailable', 'player is eliminated');
   if (draft.mulliganDecisions[playerId] !== undefined) {
     throw new DomainError('mulligan_unavailable', 'decision already made');
   }
@@ -39,10 +42,18 @@ export function handleKeepHand(draft: Draft<MatchState>, ctx: Ctx, playerId: Pla
   maybeStartMatch(draft, ctx);
 }
 
-function maybeStartMatch(draft: Draft<MatchState>, ctx: Ctx): void {
-  const allDecided = draft.order.every((pid) => draft.mulliganDecisions[pid] !== undefined);
+export function maybeStartMatch(draft: Draft<MatchState>, ctx: Ctx): void {
+  const alive = draft.order.filter((pid) => !draft.players[pid]!.eliminated);
+  if (alive.length <= 1) return;
+  const allDecided = alive.every((pid) => draft.mulliganDecisions[pid] !== undefined);
   if (!allDecided) return;
   draft.status = 'running';
-  draft.activePlayer = draft.order[0]!;
+  const firstAlive = alive[0]!;
+  const isWall = draft.mode === 'teams' && draft.teamVariant === 'wall';
+  const firstTeam = isWall ? teamOf(draft, firstAlive) : null;
+  draft.activePlayers = firstTeam
+    ? firstTeam.playerIds.filter((pid) => !draft.players[pid]!.eliminated)
+    : [firstAlive];
+  draft.activePlayer = draft.activePlayers[0]!;
   startTurn(draft, ctx);
 }

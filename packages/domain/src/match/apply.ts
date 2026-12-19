@@ -10,9 +10,9 @@ import { noteDiscard } from '../mechanics/effects';
 import { resolveCombat } from './combat';
 import { handleFloop } from './floop';
 import { handleHeroAbility } from './hero';
-import { handleKeepHand, handleMulligan } from './mulligan';
+import { handleKeepHand, handleMulligan, maybeStartMatch } from './mulligan';
 import { handlePlayCard } from './play';
-import { endTurn } from './turn';
+import { endTurn, startTurn } from './turn';
 import { enqueueLeavePlay, resolvePending, skipPending } from '../mechanics/dispatch';
 import { isMuted } from '../mechanics/modifiers';
 import { resetInstanceState } from '../damage';
@@ -38,7 +38,9 @@ export function applyCommand(
     const next = produce(state, (draft) => {
       handle(draft, ctx, command);
       if (draft.status === 'running' && !draft.pending) {
-        if (draft.endingTurn) {
+        if (draft.startTurnCursor) {
+          startTurn(draft, ctx);
+        } else if (draft.endingTurn) {
           endTurn(draft, ctx);
         } else if (draft.phase === 'combat') {
           if (draft.combatCursor) {
@@ -118,6 +120,7 @@ function handleSurrender(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId)
   if (wasActive) {
     draft.endingTurn = false;
     draft.combatCursor = null;
+    draft.startTurnCursor = null;
     endTurn(draft, ctx);
   }
 }
@@ -152,9 +155,14 @@ function handleDisconnectLoss(draft: Draft<MatchState>, ctx: Ctx, playerId: Play
     finishMatch(draft, ctx, alive, 'disconnect');
     return;
   }
+  if (draft.status === 'mulligan') {
+    maybeStartMatch(draft, ctx);
+    return;
+  }
   if (wasActive) {
     draft.endingTurn = false;
     draft.combatCursor = null;
+    draft.startTurnCursor = null;
     endTurn(draft, ctx);
   }
 }

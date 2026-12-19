@@ -547,19 +547,28 @@ export function AnimLayer() {
     };
   }, []);
 
-  useFrame(() => {
+  useEffect(() => {
+    if (alive.length === 0) return;
     const now = performance.now();
-    let pruned = false;
-    for (let i = anims.length - 1; i >= 0; i--) {
-      if (now - anims[i]!.start > anims[i]!.duration + 60) {
-        anims.splice(i, 1);
-        pruned = true;
+    let minEnd = Infinity;
+    for (const anim of alive) {
+      const end = anim.start + anim.duration + 60;
+      if (end < minEnd) minEnd = end;
+    }
+    const delay = Math.max(16, minEnd - now);
+    const timer = window.setTimeout(() => {
+      const cutoff = performance.now();
+      let pruned = false;
+      for (let i = anims.length - 1; i >= 0; i--) {
+        if (cutoff - anims[i]!.start > anims[i]!.duration + 60) {
+          anims.splice(i, 1);
+          pruned = true;
+        }
       }
-    }
-    if (pruned) {
-      queueMicrotask(() => setAlive([...anims]));
-    }
-  });
+      if (pruned) setAlive([...anims]);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [alive]);
 
   return (
     <group>
@@ -591,7 +600,19 @@ function TomatoFlightGhost({ flight, view }: { flight: TomatoFlight; view: Playe
   useEffect(() => {
     invalidate();
     soundEngine.playTomatoThrow();
-  }, [invalidate]);
+    const remaining = Math.max(0, flight.startedAt + duration - performance.now());
+    const timer = window.setTimeout(() => {
+      if (landedRef.current) return;
+      landedRef.current = true;
+      removeTomatoFlight(flight.id);
+      if (flight.target === view.me) {
+        addTomatoSplat();
+        addCameraTrauma(0.22);
+      }
+      soundEngine.playTomatoSplat();
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [invalidate, flight.id, flight.startedAt, flight.target, view.me]);
 
   useFrame(() => {
     if (!groupRef.current) return;
@@ -606,14 +627,6 @@ function TomatoFlightGhost({ flight, view }: { flight: TomatoFlight; view: Playe
 
     if (t < 1) {
       invalidate();
-    } else if (!landedRef.current) {
-      landedRef.current = true;
-      removeTomatoFlight(flight.id);
-      if (flight.target === view.me) {
-        addTomatoSplat();
-        addCameraTrauma(0.22);
-      }
-      soundEngine.playTomatoSplat();
     }
   });
 

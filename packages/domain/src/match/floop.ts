@@ -7,7 +7,7 @@ import { emit, instance, moveId, player } from '../util';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
-import { lastAliveInOrder } from './turn';
+import { isFirstRoundRestricted } from './turn';
 import { runAbilityDirect } from '../mechanics/dispatch';
 import { noteDiscard } from '../mechanics/effects';
 import { activeSuppressionDetails, collectGrantedActives, conditionsHold } from '../mechanics/modifiers';
@@ -56,19 +56,7 @@ export function handleFloop(
 
   // FFA: all non-last alive players cannot floop in round 1; last alive player CAN (TZ §2.1).
   // 2v2 wall: no floops in round 1; 2v2 neighbors: first 3 players cannot floop in round 1.
-  let firstRoundForbidden = false;
-  if (draft.round === 1) {
-    if (draft.mode === 'teams') {
-      if (draft.teamVariant === 'wall') {
-        firstRoundForbidden = true;
-      } else {
-        firstRoundForbidden = draft.order.indexOf(playerId) < 3;
-      }
-    } else {
-      firstRoundForbidden = playerId !== lastAliveInOrder(draft);
-    }
-  }
-  if (firstRoundForbidden) {
+  if (isFirstRoundRestricted(draft, playerId)) {
     throw new DomainError('floop_forbidden_first_turn', 'floop is forbidden in the first round');
   }
   const actives = (card?.abilities ?? []).filter((a) => a.kind === 'active');

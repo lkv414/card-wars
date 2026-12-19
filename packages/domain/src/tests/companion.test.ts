@@ -24,9 +24,9 @@ const deps = { config: defaultConfig, catalog };
 const P3 = 'p3';
 const P4 = 'p4';
 const LANDS = [
-  ['swamp', 'swamp', 'swamp', 'rainbow'],
+  ['swamp', 'swamp', 'swamp', 'good'],
   ['corn', 'corn', 'good', 'swamp'],
-  ['swamp', 'swamp', 'swamp', 'rainbow'],
+  ['swamp', 'swamp', 'swamp', 'good'],
   ['corn', 'corn', 'good', 'swamp'],
 ] as const;
 
@@ -128,7 +128,7 @@ describe('парные карты 2 на 2', () => {
         ...s.players,
         [P1]: {
           ...s.players[P1]!,
-          lands: s.players[P1]!.lands.map((l, idx) => (idx === 0 ? { ...l, type: 'ice' } : l)),
+          lands: s.players[P1]!.lands.map((l, idx) => (idx === 0 || idx === 3 ? { ...l, type: 'ice' } : l)),
         },
       },
     };

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
 import { makeRoomCode } from './roomCode';
-import { setQuality, useGame } from './store';
+import { setQuality, useQuality } from './quality';
 import { PwaInstallButton, PwaInstallPrompt } from './pwa';
 import { soundEngine } from './sound/SoundEngine';
 import { CwDialog } from './components/CwDialog';
@@ -32,7 +32,7 @@ function routeFromLocation(): { screen: Screen; code: string | null } {
 }
 
 export function App() {
-  const quality = useGame((s) => s.ui.quality);
+  const quality = useQuality((s) => s.quality);
   const [nickname, setNickname] = useState(() => localStorage.getItem('cw-nickname') ?? '');
   const [codeInput, setCodeInput] = useState('');
   const [screen, setScreen] = useState<Screen>(() => routeFromLocation().screen);
@@ -142,7 +142,7 @@ function MainMenu({
   onEnter: (code: string, create?: boolean, quickbot?: boolean) => void;
   onDecks: () => void;
 }) {
-  const quality = useGame((s) => s.ui.quality);
+  const quality = useQuality((s) => s.quality);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundEngine.getSettings().muted);

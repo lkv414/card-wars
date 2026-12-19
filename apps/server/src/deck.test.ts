@@ -66,5 +66,12 @@ describe('validateDeck', () => {
     const badLand = asLobbyDeck(valid);
     badLand.lands = ['unknown_land', ...badLand.lands.slice(1)] as string[];
     expect(validateDeck(badLand, deps).ok).toBe(false);
+
+    const rainbowLand = asLobbyDeck(valid);
+    rainbowLand.lands = ['rainbow', 'corn', 'corn', 'corn'] as string[];
+    expect(validateDeck(rainbowLand, deps)).toEqual({
+      ok: false,
+      error: 'Радужные земли нельзя добавлять в колоду',
+    });
   });
 });

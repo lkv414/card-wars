@@ -19,6 +19,7 @@ const heroCache = new Map<string, THREE.CanvasTexture>();
 const scanStatus = new Map<string, 'loading' | 'done'>();
 const scanListeners = new Set<() => void>();
 const extraDisposers = new Set<() => void>();
+let cacheGeneration = 0;
 
 /** Подписка на завершение загрузок сканов — сцена перерисовывает кадр (frameloop="demand"). */
 export function subscribeImageLoads(cb: () => void): () => void {
@@ -35,6 +36,7 @@ export function registerTextureDisposer(disposer: () => void): void {
 
 /** Выгрузка всех закэшированных текстур из VRAM (docs/UI-3D.md, threejs-textures). */
 export function disposeAllTextures(): void {
+  cacheGeneration += 1;
   for (const tex of cardCache.values()) tex.dispose();
   cardCache.clear();
   for (const tex of tokenCache.values()) tex.dispose();
@@ -56,8 +58,10 @@ function requestScan(cardId: string, card: CardData | undefined, canvas: HTMLCan
   const url = card?.image;
   if (!url || scanStatus.has(cardId)) return;
   scanStatus.set(cardId, 'loading');
+  const gen = cacheGeneration;
   const img = new Image();
   img.onload = () => {
+    if (gen !== cacheGeneration) return;
     scanStatus.set(cardId, 'done');
     const W = canvas.width;
     const H = canvas.height;
@@ -75,6 +79,7 @@ function requestScan(cardId: string, card: CardData | undefined, canvas: HTMLCan
     notifyScanLoaded();
   };
   img.onerror = () => {
+    if (gen !== cacheGeneration) return;
     // остаётся заглушка — она уже нарисована
     scanStatus.delete(cardId);
     notifyScanLoaded();
@@ -234,8 +239,10 @@ export function heroTexture(heroId: string): THREE.CanvasTexture {
   heroCache.set(heroId, texture);
   const url = hero?.image;
   if (url) {
+    const gen = cacheGeneration;
     const img = new Image();
     img.onload = () => {
+      if (gen !== cacheGeneration) return;
       const scale = Math.max(W / img.width, H / img.height);
       const w = img.width * scale;
       const h = img.height * scale;
@@ -292,8 +299,10 @@ export function cardBackTexture(): THREE.CanvasTexture {
 
   // Load real card back artwork from content/other/card-back-6cefc0e.webp
   if (typeof Image !== 'undefined') {
+    const gen = cacheGeneration;
     const img = new Image();
     img.onload = () => {
+      if (gen !== cacheGeneration) return;
       ctx.clearRect(0, 0, W, H);
       ctx.save();
       roundRect(ctx, 6, 6, W - 12, H - 12, 30);
@@ -579,9 +588,11 @@ function requestLandScan(
   const key = `land-scan-${url ?? type}-${frozen ? 1 : 0}`;
   if (scanStatus.has(key)) return;
   scanStatus.set(key, 'loading');
+  const gen = cacheGeneration;
 
   const img = new Image();
   img.onload = () => {
+    if (gen !== cacheGeneration) return;
     scanStatus.set(key, 'done');
     const W = canvas.width;
     const H = canvas.height;
@@ -628,6 +639,7 @@ function requestLandScan(
     notifyScanLoaded();
   };
   img.onerror = () => {
+    if (gen !== cacheGeneration) return;
     scanStatus.delete(key);
     notifyScanLoaded();
   };

@@ -273,7 +273,12 @@ describe('journalLines', () => {
     if (!k1.ok) throw new Error(k1.rejected.message);
     const k2 = applyCommand(k1.state, { type: 'keep_hand', player: 'p2' }, deps);
     if (!k2.ok) throw new Error(k2.rejected.message);
-    const s = k2.state;
+    // Advance to round 2 so P1 can legally use their hero ability (forbidden for first player in round 1).
+    const b1 = applyCommand(k2.state, { type: 'go_battle', player: 'p1' }, deps);
+    if (!b1.ok) throw new Error(b1.rejected.message);
+    const b2 = applyCommand(b1.state, { type: 'go_battle', player: 'p2' }, deps);
+    if (!b2.ok) throw new Error(b2.rejected.message);
+    const s = b2.state;
     const res = applyCommand(
       s,
       { type: 'hero_ability', player: 'p1' },

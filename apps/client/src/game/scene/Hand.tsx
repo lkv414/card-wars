@@ -3,6 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { HandCardView, PlayerView } from '@card-wars/protocol';
 import { catalog } from '@card-wars/content';
+import { getDragPoint, setDragPoint } from './dragPointRef';
 import { CARD_H, CARD_T, CARD_W, HAND, NO_RAYCAST, overMyDiscardRay, zoneFromWorld } from './layout';
 import { cardBackTexture, cardTexture, handEffectBadgeTexture, handEffectFrameTexture } from './textures';
 import { resolveDragHoverVisual, resolveHandCardVisual } from '../handEffects';
@@ -138,12 +139,11 @@ export function Hand({ view }: { view: PlayerView }) {
         ray.direction.z,
       );
       const ui = useGame.getState().ui;
-      ui.dragPoint = { x: px, z: pz };
+      setDragPoint({ x: px, z: pz });
       if (ui.draggingOverZone !== zone || ui.draggingOverDiscard !== overDiscard) {
         useGame.setState((s) => ({
           ui: {
             ...s.ui,
-            dragPoint: { x: px, z: pz },
             draggingOverZone: zone,
             draggingOverDiscard: overDiscard,
           },
@@ -157,6 +157,7 @@ export function Hand({ view }: { view: PlayerView }) {
       if (pending) {
         if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) <= DRAG_THRESHOLD_PX) return;
         pendingDrag.current = null;
+        setDragPoint(null);
         setUi({
           selectedHand: null,
           hoveredHand: null,
@@ -164,7 +165,6 @@ export function Hand({ view }: { view: PlayerView }) {
           draggingFrom: 'hand',
           draggingOverZone: null,
           draggingOverDiscard: false,
-          dragPoint: null,
         });
         updateDragRay(event.clientX, event.clientY);
         return;
@@ -183,7 +183,8 @@ export function Hand({ view }: { view: PlayerView }) {
       const zone = ui.draggingOverZone;
       const source = ui.draggingFrom;
       const instanceId = ui.dragging;
-      setUi({ dragging: null, draggingOverZone: null, draggingOverDiscard: false, dragPoint: null });
+      setDragPoint(null);
+      setUi({ dragging: null, draggingOverZone: null, draggingOverDiscard: false });
       if (ui.unfreezeMode && source === 'hand') {
         if (overDiscard || zone === ui.unfreezeMode.zone) {
           pickHandCardForUnfreeze(view, instanceId);
@@ -247,6 +248,7 @@ export function Hand({ view }: { view: PlayerView }) {
           const bypassesFrozen = Boolean(playedCard?.frozenBypassZones?.includes(zone));
           if (targetLand?.frozen && isCreatureCard && !bypassesFrozen) {
             if (otherHandCards.length > 0 || canFieldUnfreeze) {
+              setDragPoint(null);
               setUi({
                 unfreezeMode: { zone, playInstanceId: instanceId },
                 handCollapsed: false,
@@ -255,7 +257,6 @@ export function Hand({ view }: { view: PlayerView }) {
                 dragging: null,
                 draggingOverZone: null,
                 draggingOverDiscard: false,
-                dragPoint: null,
                 holdingFloop: null,
                 targeting: null,
               });
@@ -341,11 +342,11 @@ export function Hand({ view }: { view: PlayerView }) {
     if (myMain || possumPending) return;
     const ui = useGame.getState().ui;
     if (ui.dragging || ui.holdingFloop || ui.unfreezeMode) {
+      setDragPoint(null);
       setUi({
         dragging: null,
         draggingOverZone: null,
         draggingOverDiscard: false,
-        dragPoint: null,
         holdingFloop: null,
         unfreezeMode: null,
       });
@@ -450,6 +451,7 @@ function DragGhost({
 }) {
   const ref = useRef<THREE.Group>(null);
   const initialized = useRef(false);
+  const invalidate = useThree((s) => s.invalidate);
   const draggingOverZone = useGame((s) => s.ui.draggingOverZone);
   const handCard = view.myHand.find((c) => c.instanceId === instanceId);
   const cardId = handCard?.cardId ?? '';
@@ -485,7 +487,7 @@ function DragGhost({
   useFrame((_, delta) => {
     const g = ref.current;
     if (!g) return;
-    const dragPoint = useGame.getState().ui.dragPoint;
+    const dragPoint = getDragPoint();
     if (!dragPoint) {
       g.visible = false;
       initialized.current = false;
@@ -495,11 +497,15 @@ function DragGhost({
       g.position.set(dragPoint.x, 42, dragPoint.z);
       g.visible = true;
       initialized.current = true;
+      invalidate();
       return;
     }
     const t = 1 - Math.exp(-30 * delta);
     g.position.x += (dragPoint.x - g.position.x) * t;
     g.position.z += (dragPoint.z - g.position.z) * t;
+    if (Math.hypot(dragPoint.x - g.position.x, dragPoint.z - g.position.z) > 0.2) {
+      invalidate();
+    }
   });
 
   return (
@@ -675,6 +681,15 @@ function HandCard({
     elevHalfH,
   ]);
 
+  useLayoutEffect(() => {
+    const g = mesh.current;
+    if (!g) return;
+    g.position.set(target.x, target.y, target.z);
+    g.rotation.set(target.rotX, target.rotY, target.rotZ);
+    g.scale.set(target.scale, target.scale, target.scale);
+    // Initial transform applied once on mount; useFrame handles subsequent transitions.
+  }, []);
+
   useFrame((_, delta) => {
     const g = mesh.current;
     if (!g) return;
@@ -806,13 +821,6 @@ function HandCard({
     <group
       ref={mesh}
       renderOrder={elevated ? 999 : index}
-      position={[
-        offset * step,
-        baseY - (Math.abs(offset) * Math.abs(offset) * 1.9 + Math.abs(offset) * 2.4),
-        HAND.camZ + index * 0.8,
-      ]}
-      rotation={[Math.PI / 2 - 0.1, 0, -offset * fanStepRad]}
-      scale={[baseScale, baseScale, baseScale]}
       onPointerDown={handleDown}
       onPointerOver={handleOver}
       onPointerOut={handleOut}

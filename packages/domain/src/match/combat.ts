@@ -16,7 +16,7 @@ import { rngInt } from '../rng';
 import type { Ctx } from '../util';
 import { emit, instance, player } from '../util';
 import type { CombatCursor, MatchState, PlayerId } from '../types';
-import { lastAliveInOrder } from './turn';
+import { isFirstRoundRestricted } from './turn';
 import { drainTriggers, enqueueTrigger } from '../mechanics/dispatch';
 
 export { mirrorZoneIndex } from '../zones';
@@ -80,12 +80,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
   }
 
   const firstActive = draft.activePlayers[0]!;
-  const canAttack =
-    draft.mode === 'teams'
-      ? draft.teamVariant === 'wall'
-        ? draft.round !== 1
-        : !(draft.round === 1 && draft.order.indexOf(firstActive) < 3)
-      : !(draft.round === 1 && firstActive !== lastAliveInOrder(draft));
+  const canAttack = !isFirstRoundRestricted(draft, firstActive);
 
   if (canAttack) {
     const startAi = cursor ? cursor.attackerIndex : 0;

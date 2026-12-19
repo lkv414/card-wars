@@ -51,24 +51,26 @@ export function Hud({ code }: { code: string }) {
     const interesting = fresh.find(
       (ev) =>
         ev.type === 'hero_ability_used' ||
-        ev.type === 'ability_triggered' ||
-        ev.type === 'spell_played' ||
+        ev.type === 'spell_cast' ||
+        ev.type === 'floop_used' ||
         ev.type === 'cards_revealed',
     );
     if (!interesting) return;
     let label = '';
     if (interesting.type === 'hero_ability_used') {
-      const hid = String(interesting.heroId ?? '');
+      const playerId = String(interesting.player ?? '');
+      const players = useGame.getState().view?.players;
+      const hid = String(interesting.heroId ?? players?.[playerId]?.heroId ?? '');
       const hero = catalog.getHero(hid);
       label = `Герой: ${hero?.name ?? hid}`;
-    } else if (interesting.type === 'spell_played') {
+    } else if (interesting.type === 'spell_cast') {
       const cid = String(interesting.cardId ?? '');
       const card = catalog.getCard(cid);
       label = `Заклинание: ${card?.name ?? cid}`;
-    } else if (interesting.type === 'ability_triggered') {
+    } else if (interesting.type === 'floop_used') {
       const cid = String(interesting.cardId ?? '');
       const card = catalog.getCard(cid);
-      label = `Сработала способность: ${card?.name ?? cid}`;
+      label = `Флюп: ${card?.name ?? cid}`;
     } else if (interesting.type === 'cards_revealed') {
       const rawIds = interesting.cardIds;
       const cardIds = Array.isArray(rawIds) ? rawIds.filter((x): x is string => typeof x === 'string') : [];

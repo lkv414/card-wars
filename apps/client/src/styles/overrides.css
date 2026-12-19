@@ -608,7 +608,7 @@
     }
 
     .ui-v2 .lobby-shell {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .ui-v2 .lobby-arena {
@@ -631,13 +631,13 @@
 
   @media (max-width: 679.98px) {
     .ui-v2 .decks-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .ui-v2 .lobby-players__list--ffa,
     .ui-v2 .lobby-players__list--neighbors,
     .ui-v2 .lobby-players__list--wall {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .ui-v2 .lobby-players__list--neighbors .lobby-seat-0,
@@ -871,6 +871,84 @@
   :is(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline: 3px solid var(--cw-gold);
     outline-offset: 2px;
+  }
+
+  .ui-v2 :is(.lobby-shell > *, .lobby-arena, .lobby-sidebar, .lobby-settings, .lobby-topbar, .lobby-player, .lobby-my-deck-bar__row) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ui-v2 :is(.lobby-settings select, .lobby-my-deck-bar__row select, .lobby-bot-deck-select) {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* P0 @layer kit > layout override fixes for .cw-felt-box overlays (MW-02/MW-06/MW-07) */
+  .hud-pause-banner.cw-felt-box {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 86;
+  }
+
+  .hud-emotes-popover.cw-felt-box {
+    position: absolute;
+    right: calc(100% + 10px);
+    bottom: 64px;
+    background-color: var(--cw-paper);
+    background-image: none;
+    color: var(--cw-ink);
+    z-index: 100;
+  }
+
+  @media (max-height: 540px) {
+    .hud-pause-banner.cw-felt-box {
+      top: 10px;
+      max-width: min(360px, calc(100% - 24px));
+    }
+
+    .hud-mobile-mulligan-bar.cw-felt-box {
+      position: fixed;
+      bottom: 52px;
+      left: 12px;
+      right: 68px;
+      z-index: 42;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      padding: 8px 12px;
+      pointer-events: auto;
+    }
+
+    .hud-emotes-popover.cw-felt-box {
+      position: fixed;
+      left: 10px;
+      right: 62px;
+      bottom: 10px;
+      top: auto;
+      width: auto;
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      z-index: 100;
+    }
+
+    .hud-emotes-popover .emotes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .hud-emotes-popover .emotes-close-btn {
+      min-width: 44px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

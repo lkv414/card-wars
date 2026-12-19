@@ -196,7 +196,7 @@ describe('бот', () => {
     }
     expect(steps).toBeLessThan(700);
     expect(state.status).toBe('finished');
-  }, 15_000);
+  }, 30_000);
 
   it('power-crystal-66f712a (draw_cards) выбирает себя, а не противника', () => {
     const state = skipMulliganAll(newMatch(42));

@@ -277,7 +277,6 @@ export function PlayerBoard({ view, pid, isMe }: { view: PlayerView; pid: string
                             dragging: null,
                             draggingOverZone: null,
                             draggingOverDiscard: false,
-                            dragPoint: null,
                             holdingFloop: null,
                             targeting: null,
                           });

@@ -1,5 +1,5 @@
 import type { CardCatalog, GameConfig, LandType } from '@card-wars/domain';
-import { LAND_TYPES, getLand, type DeckPreset } from '@card-wars/content';
+import { PLAYABLE_LAND_TYPES, getLand, type DeckPreset } from '@card-wars/content';
 import type { LobbyDeck } from '@card-wars/protocol';
 
 export interface DeckSetup {
@@ -24,7 +24,12 @@ export function validateDeck(
   }
   const lands = deck.lands as LandType[];
   for (const land of lands) {
-    if (!LAND_TYPES.includes(land)) return { ok: false, error: `Неизвестный тип земли: ${land}` };
+    if (land === 'rainbow') {
+      return { ok: false, error: 'Радужные земли нельзя добавлять в колоду' };
+    }
+    if (!(PLAYABLE_LAND_TYPES as readonly string[]).includes(land)) {
+      return { ok: false, error: `Неизвестный тип земли: ${land}` };
+    }
   }
 
   if (deck.cards.length < config.deckSize) {

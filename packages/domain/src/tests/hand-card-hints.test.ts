@@ -82,7 +82,7 @@ const deps = { config: defaultConfig, catalog: testCatalog };
 function startedMatch(): MatchState {
   const { state } = createMatch(
     deps,
-    makeSetup({ p1Lands: ['swamp', 'ice', 'swamp', 'rainbow'] }),
+    makeSetup({ p1Lands: ['swamp', 'ice', 'swamp', 'good'] }),
   );
   let s = mustOk(applyCommand(state, { type: 'keep_hand', player: P1 }, deps));
   s = mustOk(applyCommand(s, { type: 'keep_hand', player: P2 }, deps));

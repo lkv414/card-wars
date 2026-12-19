@@ -82,7 +82,7 @@ export function createMatch(
     if (p.lands.length !== config.landsPerPlayer) {
       invalid(`lands of ${p.id}: ${p.lands.length}, expected ${config.landsPerPlayer}`);
     }
-    const PHYSICAL_LANDS = new Set(['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava', 'rainbow']);
+    const PHYSICAL_LANDS = new Set(['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava']);
     for (const land of p.lands) {
       if (!PHYSICAL_LANDS.has(land)) {
         invalid(`invalid deck land type "${land}" for ${p.id}`);
@@ -179,6 +179,7 @@ export function createMatch(
     simplifiedDiscard: Boolean(setup.simplifiedDiscard),
     manualAttackOrder: Boolean(setup.manualAttackOrder),
     combatCursor: null,
+    startTurnCursor: null,
     endingTurn: false,
     teams,
     players,

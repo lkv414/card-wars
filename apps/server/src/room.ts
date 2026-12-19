@@ -116,6 +116,8 @@ const WS_RATE_CAPACITY = 25;
 const WS_RATE_REFILL_PER_MS = 25 / 1000;
 const TOMATO_COOLDOWN_MS = 250;
 const EMOTE_COOLDOWN_MS = 600;
+const MAX_UNAUTH_SOCKETS = 8;
+const UNAUTH_JOIN_TTL_MS = 15_000;
 
 function freshState(): RoomState {
   return {
@@ -148,6 +150,7 @@ function freshState(): RoomState {
 export class Room extends DurableObject {
   private state: RoomState | null = null;
   private rateBuckets = new WeakMap<WebSocket, { tokens: number; lastMs: number; lastTomatoMs: number; lastEmoteMs: number }>();
+  private unauthSince = new WeakMap<WebSocket, number>();
 
   private allowWsMessage(ws: WebSocket, now: number): { allowed: boolean; bucket: { tokens: number; lastMs: number; lastTomatoMs: number; lastEmoteMs: number } } {
     let bucket = this.rateBuckets.get(ws);
@@ -272,8 +275,15 @@ export class Room extends DurableObject {
     if (upgrade !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
     }
+    const now = Date.now();
+    this.pruneExpiredUnauthSockets(now);
+    const unauthCount = this.allSockets().length - this.authenticatedSockets().length;
+    if (unauthCount >= MAX_UNAUTH_SOCKETS) {
+      return new Response('Too many pending connections', { status: 429 });
+    }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
+    this.unauthSince.set(pair[1], now);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -421,9 +431,7 @@ export class Room extends DurableObject {
     if (state.finishedCleanupAt !== null && now >= state.finishedCleanupAt) {
       const hardExpired = state.finishedHardCleanupAt !== null && now >= state.finishedHardCleanupAt;
       if (this.authenticatedSockets().length === 0 || hardExpired) {
-        for (const ws of this.allSockets()) {
-          try { ws.close(4000, 'room_expired'); } catch { /* ignore */ }
-        }
+        this.closeAllSockets(4000, 'room_expired');
         await this.ctx.storage.deleteAll();
         this.state = freshState();
         await this.ctx.storage.deleteAlarm();
@@ -434,6 +442,7 @@ export class Room extends DurableObject {
     }
 
     if (state.soloCleanupAt !== null && now >= state.soloCleanupAt && this.authenticatedSockets().length === 0) {
+      this.closeAllSockets(4000, 'room_expired');
       await this.ctx.storage.deleteAll();
       this.state = freshState();
       await this.ctx.storage.deleteAlarm();
@@ -444,6 +453,7 @@ export class Room extends DurableObject {
       const cleaned = this.cleanupLobbySessions(state, now);
       if (cleaned) {
         if (state.phase === 'lobby' && state.sessions.length === 0 && this.authenticatedSockets().length === 0) {
+          this.closeAllSockets(4000, 'room_expired');
           await this.ctx.storage.deleteAll();
           this.state = freshState();
           await this.ctx.storage.deleteAlarm();
@@ -1313,9 +1323,33 @@ export class Room extends DurableObject {
   private attachmentOf(ws: WebSocket): WsAttachment | null {
     try {
       const raw = (ws as WebSocket & { deserializeAttachment?: () => unknown }).deserializeAttachment?.();
-      return (raw as WsAttachment) ?? null;
+      if (
+        raw &&
+        typeof raw === 'object' &&
+        typeof (raw as WsAttachment).playerId === 'string' &&
+        (raw as WsAttachment).playerId.length > 0
+      ) {
+        return raw as WsAttachment;
+      }
+      return null;
     } catch {
       return null;
+    }
+  }
+
+  private pruneExpiredUnauthSockets(now: number): void {
+    for (const ws of this.allSockets()) {
+      if (this.attachmentOf(ws)) continue;
+      const since = this.unauthSince.get(ws);
+      if (since !== undefined && now - since >= UNAUTH_JOIN_TTL_MS) {
+        try { ws.close(4008, 'join_timeout'); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  private closeAllSockets(code: number, reason: string): void {
+    for (const ws of this.allSockets()) {
+      try { ws.close(code, reason); } catch { /* ignore */ }
     }
   }
 
@@ -1343,7 +1377,7 @@ export class Room extends DurableObject {
   }
 
   private broadcast(message: unknown): void {
-    for (const ws of this.allSockets()) this.sendTo(ws, message);
+    for (const ws of this.authenticatedSockets()) this.sendTo(ws, message);
   }
 
   private broadcastLobbyInfo(state: RoomState): void {

@@ -37,7 +37,7 @@ function round2(s: MatchState): MatchState {
 }
 
 function startedIcy(): MatchState {
-  const { state } = createMatch(deps, makeSetup({ p1Lands: ['ice', 'ice', 'swamp', 'rainbow'], p2Lands: ['corn', 'corn', 'good', 'swamp'] }));
+  const { state } = createMatch(deps, makeSetup({ p1Lands: ['ice', 'ice', 'swamp', 'good'], p2Lands: ['corn', 'corn', 'good', 'swamp'] }));
   let s = mustOk(applyCommand(state, { type: 'keep_hand', player: P1 }, deps));
   s = mustOk(applyCommand(s, { type: 'keep_hand', player: P2 }, deps));
   return s;

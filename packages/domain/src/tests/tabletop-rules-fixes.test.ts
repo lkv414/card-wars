@@ -27,16 +27,16 @@ const P3 = 'p3';
 const P4 = 'p4';
 
 function startedMatch(seed = 12345): MatchState {
-  const { state } = createMatch(deps, makeSetup({ seed }));
+  const { state } = createMatch(deps, makeSetup({ seed, p1Lands: ['swamp', 'swamp', 'corn', 'good'] }));
   let s = mustOk(applyCommand(state, { type: 'keep_hand', player: P1 }, deps));
   s = mustOk(applyCommand(s, { type: 'keep_hand', player: P2 }, deps));
   return s;
 }
 
 const LANDS = [
-  ['swamp', 'swamp', 'corn', 'rainbow'],
+  ['swamp', 'swamp', 'corn', 'good'],
   ['corn', 'corn', 'good', 'swamp'],
-  ['swamp', 'swamp', 'corn', 'rainbow'],
+  ['swamp', 'swamp', 'corn', 'good'],
   ['corn', 'corn', 'good', 'swamp'],
 ] as const;
 

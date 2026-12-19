@@ -43,8 +43,8 @@ function newMatch(): MatchState {
   const preset = deckPresets[0]!;
   const { state } = createMatch(deps, {
     players: [
-      { id: 'p1', nickname: 'P1', heroId: preset.heroId, deck: [...preset.deck], lands: ['blue', 'blue', 'blue', 'rainbow'] },
-      { id: 'p2', nickname: 'P2', heroId: deckPresets[1]!.heroId, deck: [...deckPresets[1]!.deck], lands: ['good', 'good', 'good', 'rainbow'] },
+      { id: 'p1', nickname: 'P1', heroId: preset.heroId, deck: [...preset.deck], lands: ['blue', 'blue', 'blue', 'blue'] },
+      { id: 'p2', nickname: 'P2', heroId: deckPresets[1]!.heroId, deck: [...deckPresets[1]!.deck], lands: ['good', 'good', 'good', 'good'] },
     ],
     seed: 42,
   });
@@ -54,7 +54,10 @@ function newMatch(): MatchState {
   s = applyCommand(s.state, { type: 'keep_hand', player: 'p2' }, deps);
   expect(s.ok).toBe(true);
   if (!s.ok) throw new Error(s.rejected.message);
-  return s.state;
+  return edit(s.state, (d) => {
+    d.players.p1!.lands[3]!.type = 'rainbow';
+    d.players.p2!.lands[3]!.type = 'rainbow';
+  });
 }
 
 function edit(state: MatchState, fn: (draft: MatchState) => void): MatchState {
@@ -845,6 +848,7 @@ describe('golden: ауры и модификаторы (M2)', () => {
   it('герой Бимо: сброс карты с руки >>> 1 урон выбранному существу; раз за ход', () => {
     let s = newMatch();
     s = edit(s, (d) => {
+      d.round = 2;
       d.players.p1!.heroId = 'hero_bmo';
       const p2 = d.players.p2!;
       const a = p2.deck[0]!;

@@ -41,7 +41,9 @@ export function parseSnapTarget(snap?: string): {
 // (selections, pick modes, quality) lives here and never touches match state.
 // Target picking returns with mechanics v2 (docs/TECH.md № 2).
 
-export type Quality = 'low' | 'high';
+import { type Quality, setQuality } from './quality';
+export type { Quality };
+export { setQuality };
 export type CameraMode = 'follow' | 'self' | 'top' | 'opponents' | 'manual';
 export type CameraSnap = 'top' | 'self' | 'combat' | 'opponents' | 'follow' | `player_${string}` | string;
 
@@ -116,7 +118,6 @@ export interface TomatoSplat {
 }
 
 export interface UiState {
-  quality: Quality;
   cameraMode: CameraMode;
   cameraSnap?: CameraSnap;
   activeEmote?: EmoteToast | null;
@@ -129,8 +130,6 @@ export interface UiState {
   draggingFrom: 'hand' | 'field';
   draggingOverZone: number | null;
   draggingOverDiscard: boolean;
-  /** World coordinates of the pointer while dragging (raycast on table plane). */
-  dragPoint: { x: number; z: number } | null;
   holdingFloop: { instanceId: string; startedAt: number; startX: number; startY: number } | null;
   targeting: TargetingState | null;
   journalOpen: boolean;
@@ -194,7 +193,6 @@ export const useGame = create<GameStore>(() => ({
   eventsLog: [],
   lastEventsSeq: 0,
   ui: {
-    quality: (safeGetItem('cw-quality') as Quality) ?? 'high',
     cameraMode: (safeGetItem('cw-camera-mode') as CameraMode) === 'self' ? 'self' : 'follow',
     cameraSnap: (safeGetItem('cw-camera-snap') as CameraSnap) ?? 'follow',
     activeEmote: null,
@@ -204,7 +202,6 @@ export const useGame = create<GameStore>(() => ({
     draggingFrom: 'hand',
     draggingOverZone: null,
     draggingOverDiscard: false,
-    dragPoint: null,
     holdingFloop: null,
     targeting: null,
     journalOpen: false,
@@ -307,11 +304,6 @@ export function patchConnection(part: Partial<GameStore>): void {
 
 export function setUi(part: Partial<UiState>): void {
   useGame.setState((state) => ({ ui: { ...state.ui, ...part } }));
-}
-
-export function setQuality(quality: Quality): void {
-  safeSetItem('cw-quality', quality);
-  setUi({ quality });
 }
 
 export function setCameraMode(cameraMode: CameraMode): void {

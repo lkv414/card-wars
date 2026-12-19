@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
 import type { HeroData } from '@card-wars/content';
 import { catalog } from '@card-wars/content';
+import { useQuality } from '../../quality';
 import {
   sendCommand,
   sendEmote,
@@ -111,7 +112,11 @@ function getHeroAbilityStatus(params: {
     matchRunning,
     eliminated,
   } = params;
-  const ability = hero?.ability;
+  const allAbilities = [
+    ...(hero?.ability ? [hero.ability] : []),
+    ...(hero?.abilities ?? []),
+  ];
+  const ability = allAbilities.find((a) => a.kind === 'active') ?? allAbilities[0];
   if (!ability) {
     return {
       isActive: false,
@@ -250,7 +255,7 @@ export function downloadJournal(journal: string[], code: string): () => void {
 export function HudSidebar({ code }: HudSidebarProps) {
   const view = useGame((s) => s.view)!;
   const journalOpen = useGame((s) => s.ui.journalOpen);
-  const quality = useGame((s) => s.ui.quality);
+  const quality = useQuality((s) => s.quality);
   const cameraSnap = useGame((s) => s.ui.cameraSnap);
   const timer = useGame((s) => s.timer);
 

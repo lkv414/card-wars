@@ -24,6 +24,7 @@ import {
   useGame,
   type TokenRemovalTargetRef,
 } from '../../store';
+import { getDragPoint, setDragPoint } from './dragPointRef';
 import {
   activeAbilityOf,
   pick,
@@ -135,16 +136,34 @@ export function CardMesh({
   const ability = activeAbilityOf(card.cardId);
   const hasAbility = ability !== null;
   const abilityCost = activeMeta?.cost ?? 0;
+  const lastAlive = useMemo(() => {
+    for (let i = view.order.length - 1; i >= 0; i--) {
+      const pid = view.order[i]!;
+      if (!view.players[pid]?.eliminated) return pid;
+    }
+    return view.order[view.order.length - 1];
+  }, [view.order, view.players]);
+  const isTeammateCompanion =
+    slot === 'companion' &&
+    view.mode === 'teams' &&
+    me.teamId !== null &&
+    view.order.some(
+      (pid) =>
+        pid !== view.me &&
+        view.players[pid]?.teamId === me.teamId &&
+        view.players[pid]?.companion?.instanceId === card.instanceId,
+    );
+  const canControl = isMe || isTeammateCompanion;
   const firstRoundForbidden =
     view.round === 1 &&
     (view.mode === 'teams'
       ? view.teamVariant === 'neighbors'
         ? view.order.indexOf(view.me) < 3
         : true
-      : view.me === view.order[0]);
+      : view.me !== lastAlive);
 
   const canDrag = isMe && myMain && Boolean(view.simplifiedDiscard); // drag from field only in simplified discard mode
-  const canHold = isMe && myMain && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
+  const canHold = canControl && myMain && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
   const slotZ = slotLocalZ(slot);
   const invalidate = useThree((s) => s.invalidate);
 
@@ -202,7 +221,7 @@ export function CardMesh({
   // Hold -> drag: moving past threshold cancels floop and starts drag;
   // holding still triggers floop reliably via timer + progress ring.
   useEffect(() => {
-    if (!isMe) return;
+    if (!canControl) return;
     const onMove = (e: PointerEvent) => {
       const press = pendingPress.current;
       if (!press) return;
@@ -221,13 +240,13 @@ export function CardMesh({
         invalidate();
         return;
       }
+      setDragPoint(null);
       setUi({
         holdingFloop: null,
         dragging: card.instanceId,
         draggingFrom: 'field',
         draggingOverZone: null,
         draggingOverDiscard: false,
-        dragPoint: null,
       });
       invalidate();
     };
@@ -248,7 +267,7 @@ export function CardMesh({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [isMe, canDrag, card.instanceId, invalidate, view.simplifiedDiscard]);
+  }, [canControl, canDrag, card.instanceId, invalidate, view.simplifiedDiscard]);
 
   useFrame((_, delta) => {
     const now = performance.now();
@@ -293,10 +312,11 @@ export function CardMesh({
 
     // Drag from field: card lifts and follows the pointer (world -> local).
     if (holder.current) {
+      const dp = getDragPoint();
       const draggingMe =
-        ui.ui.dragging === card.instanceId && ui.ui.draggingFrom === 'field' && ui.ui.dragPoint;
+        ui.ui.dragging === card.instanceId && ui.ui.draggingFrom === 'field' && dp;
       if (draggingMe) {
-        dragTarget.set(ui.ui.dragPoint!.x, DRAG_LIFT_Y, ui.ui.dragPoint!.z);
+        dragTarget.set(dp.x, DRAG_LIFT_Y, dp.z);
         holder.current.parent!.worldToLocal(dragTarget);
         if (holder.current.position.distanceTo(dragTarget) > 0.1) {
           holder.current.position.lerp(dragTarget, 1 - Math.exp(-25 * delta));
@@ -324,20 +344,14 @@ export function CardMesh({
           const s = 0.4 + holdProgress * 0.9;
           ring.current.scale.set(s, s, s);
           material.opacity = 0.4 + holdProgress * 0.55;
-          invalidate();
-          if (holdProgress >= 1) {
-            holdActionRef.current();
-          }
+          if (holdProgress < 1) invalidate();
         } else {
           material.color.set('#f6ad55');
           const p = Math.min(1, holdElapsed / HINT_HOLD_MS);
           const s = 0.4 + p * 0.55;
           ring.current.scale.set(s, s, s);
           material.opacity = 0.45 + p * 0.4;
-          invalidate();
-          if (holdElapsed >= HINT_HOLD_MS) {
-            holdActionRef.current();
-          }
+          if (holdElapsed < HINT_HOLD_MS) invalidate();
         }
       }
     }
@@ -661,7 +675,7 @@ export function CardMesh({
     const ui = useGame.getState().ui;
     const inPickMode = Boolean(ui.targeting || ui.unfreezeMode || isDamageDistMode);
     justTriggeredFloopRef.current = false;
-    if (inPickMode || !(isMe && myMain)) {
+    if (inPickMode || !(canControl && myMain)) {
       return;
     }
 

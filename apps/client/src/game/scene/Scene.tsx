@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { useQuality } from '../../quality';
 import {
   cycleCameraPlayer,
   isRecentCardPointerDown,
@@ -50,7 +51,7 @@ const MAX_ZOOM_SCALE = 1.65; // zoom out up to 1.65x further
  */
 export function Scene() {
   const view = useGame((s) => s.view);
-  const quality = useGame((s) => s.ui.quality);
+  const quality = useQuality((s) => s.quality);
   if (!view) return null;
 
   return (
@@ -100,7 +101,7 @@ function ImageLoadTicker() {
 
 function SceneContent() {
   const view = useGame((s) => s.view);
-  const quality = useGame((s) => s.ui.quality);
+  const quality = useQuality((s) => s.quality);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);

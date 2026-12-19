@@ -28,8 +28,8 @@ function newMatch(): MatchState {
   const preset = deckPresets[0]!;
   const { state } = createMatch(deps, {
     players: [
-      { id: 'p1', nickname: 'P1', heroId: preset.heroId, deck: [...preset.deck], lands: ['blue', 'blue', 'blue', 'rainbow'] },
-      { id: 'p2', nickname: 'P2', heroId: deckPresets[1]!.heroId, deck: [...deckPresets[1]!.deck], lands: ['good', 'good', 'good', 'rainbow'] },
+      { id: 'p1', nickname: 'P1', heroId: preset.heroId, deck: [...preset.deck], lands: ['blue', 'blue', 'blue', 'blue'] },
+      { id: 'p2', nickname: 'P2', heroId: deckPresets[1]!.heroId, deck: [...deckPresets[1]!.deck], lands: ['good', 'good', 'good', 'good'] },
     ],
     seed: 42,
   });
@@ -39,7 +39,10 @@ function newMatch(): MatchState {
   s = applyCommand(s.state, { type: 'keep_hand', player: 'p2' }, deps);
   expect(s.ok).toBe(true);
   if (!s.ok) throw new Error(s.rejected.message);
-  return s.state;
+  return edit(s.state, (d) => {
+    d.players.p1!.lands[3]!.type = 'rainbow';
+    d.players.p2!.lands[3]!.type = 'rainbow';
+  });
 }
 
 function edit(state: MatchState, fn: (draft: MatchState) => void): MatchState {
@@ -120,7 +123,7 @@ describe('golden: hero abilities (H7)', () => {
   });
 
   it('Рикардио: платит 1 жизнь, вскрывает верхнюю карту приватно и решает после вскрытия', () => {
-    const s = edit(newMatch(), (d) => { d.players.p1!.heroId = 'hero_ricardio'; });
+    const s = edit(newMatch(), (d) => { d.round = 2; d.players.p1!.heroId = 'hero_ricardio'; });
     const deckBefore = s.players.p1!.deck.length;
     const res = applyCommand(s, { type: 'hero_ability', player: 'p1' }, deps);
     expect(res.ok).toBe(true);
@@ -147,7 +150,7 @@ describe('golden: hero abilities (H7)', () => {
   });
 
   it('Рикардио: ответ keep оставляет карту в колоде и закрывает окно', () => {
-    const s = edit(newMatch(), (d) => { d.players.p1!.heroId = 'hero_ricardio'; });
+    const s = edit(newMatch(), (d) => { d.round = 2; d.players.p1!.heroId = 'hero_ricardio'; });
     const deckBefore = s.players.p1!.deck.length;
     const res = applyCommand(s, { type: 'hero_ability', player: 'p1' }, deps);
     expect(res.ok).toBe(true);
@@ -398,7 +401,7 @@ describe('golden: H9 option branching (батч I)', () => {
     }, deps);
     if (!res.ok) throw new Error(res.rejected.message);
     expect(res.state.players.p1!.zones[0]!.creature).toBeNull();
-    expect(res.state.players.p1!.hand.length).toBe(handBefore);
+    expect(res.state.players.p1!.hand.length).toBe(handBefore + 1);
     expect(res.state.pending).toBeNull();
   });
 

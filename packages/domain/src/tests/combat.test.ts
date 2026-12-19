@@ -66,6 +66,9 @@ describe('бой', () => {
   it('существо уничтожается при уроне ≥ защиты и уходит в сброс', () => {
     let s = startedMatch();
     // p1: vanilla-sand 4/4 в зоне 3; p2: big-swamp 5/10 в зоне 0 — зеркальная пара
+    s = produce(s, (d) => {
+      d.players[P1]!.lands[3]!.type = 'sand';
+    });
     s = deploy(s, P1, 'vanilla-sand', 3);
     s = ok(s, { type: 'go_battle', player: P1 }).state;
     s = produce(s, (d) => {
@@ -85,6 +88,9 @@ describe('бой', () => {
 
   it('флипнутое существо не нападает, но защищается', () => {
     let s = startedMatch();
+    s = produce(s, (d) => {
+      d.players[P1]!.lands[0]!.type = 'blue';
+    });
     s = deploy(s, P1, 'vanilla-blue', 0); // 2/8
     // ход p1 круг 1 — флюпить нельзя (первый игрок), пропускаем до круга 2
     s = ok(s, { type: 'go_battle', player: P1 }).state;

@@ -731,6 +731,8 @@ describe('механики v2: каркас', () => {
       const { state } = createMatch(deps, makeSetup({ p1Hero: 'hero-bimo', seed: 5 }));
       let s = mustOk(applyCommand(state, { type: 'keep_hand', player: P1 }, deps));
       s = mustOk(applyCommand(s, { type: 'keep_hand', player: P2 }, deps));
+      s = mustOk(applyCommand(s, { type: 'go_battle', player: P1 }, deps));
+      s = mustOk(applyCommand(s, { type: 'go_battle', player: P2 }, deps));
       return s;
     }
 

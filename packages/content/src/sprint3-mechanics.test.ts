@@ -68,6 +68,8 @@ describe('sprint 3 mechanics completeness', () => {
     }).state;
     s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p1' }, deps)).state;
     s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p2' }, deps)).state;
+    s = mustOk(applyCommand(s, { type: 'go_battle', player: 'p1' }, deps)).state;
+    s = mustOk(applyCommand(s, { type: 'go_battle', player: 'p2' }, deps)).state;
 
     const cid = s.players.p1!.hand[0]!;
     s = mustOk(applyCommand(s, { type: 'play_card', player: 'p1', instanceId: cid, zone: 0 }, deps)).state;
@@ -130,6 +132,8 @@ describe('sprint 3 mechanics completeness', () => {
     }).state;
     s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p1' }, deps)).state;
     s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p2' }, deps)).state;
+    s = mustOk(applyCommand(s, { type: 'go_battle', player: 'p1' }, deps)).state;
+    s = mustOk(applyCommand(s, { type: 'go_battle', player: 'p2' }, deps)).state;
 
     // Ставим наверх колоды НЕ-радужную карту
     const topId = s.players.p1!.deck[0]!;
@@ -159,6 +163,8 @@ describe('sprint 3 mechanics completeness', () => {
     }).state;
     s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p1' }, deps)).state;
     s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p2' }, deps)).state;
+    s = mustOk(applyCommand(s, { type: 'go_battle', player: 'p1' }, deps)).state;
+    s = mustOk(applyCommand(s, { type: 'go_battle', player: 'p2' }, deps)).state;
 
     // 1) Радужное заклинание — сразу кастуется, pending не просит землю
     const sSpell = structuredClone(s);

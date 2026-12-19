@@ -966,7 +966,7 @@ export function makeSetup(options?: {
         nickname: 'Игрок 1',
         heroId: options?.p1Hero ?? 'hero-billy',
         deck: options?.p1Deck ?? buildDeck(P1_POOL),
-        lands: options?.p1Lands ?? ['swamp', 'swamp', 'swamp', 'rainbow'],
+        lands: options?.p1Lands ?? ['swamp', 'swamp', 'swamp', 'good'],
       },
       {
         id: P2,

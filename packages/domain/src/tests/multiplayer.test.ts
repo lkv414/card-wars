@@ -29,9 +29,9 @@ const P4 = 'p4';
 
 const ALL = [P1, P2, P3, P4];
 const LANDS = [
-  ['swamp', 'swamp', 'swamp', 'rainbow'],
+  ['swamp', 'swamp', 'swamp', 'good'],
   ['corn', 'corn', 'good', 'swamp'],
-  ['swamp', 'swamp', 'swamp', 'rainbow'],
+  ['swamp', 'swamp', 'swamp', 'good'],
   ['corn', 'corn', 'good', 'swamp'],
 ] as const;
 

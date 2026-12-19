@@ -8,7 +8,7 @@ import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrific
 import { noteDiscard } from '../mechanics/effects';
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
-import { lastAliveInOrder } from './turn';
+import { isFirstRoundRestricted } from './turn';
 import { runAbilityDirect } from '../mechanics/dispatch';
 import { conditionsHold } from '../mechanics/modifiers';
 import { validateChoices } from '../mechanics/resolve';
@@ -34,13 +34,8 @@ export function handleHeroAbility(
   }
   if (draft.phase !== 'main') throw new DomainError('wrong_phase', `phase is ${draft.phase}`);
 
-  // FFA 3–4 round 1: non-last alive players cannot use hero ability; last alive player CAN (TZ §2.1).
-  if (
-    draft.round === 1 &&
-    draft.mode === 'ffa' &&
-    draft.order.length >= 3 &&
-    playerId !== lastAliveInOrder(draft)
-  ) {
+  // Round 1 restriction is unified across hero abilities, floop, and combat (docs/RULES.md).
+  if (isFirstRoundRestricted(draft, playerId)) {
     throw new DomainError('floop_forbidden_first_turn', 'hero ability is forbidden in the first round');
   }
 

@@ -418,4 +418,45 @@ describe('Room Durable Object', () => {
       vi.useRealTimers();
     }
   });
+
+  it('does not broadcast events to unauthenticated sockets and closes them on room expiry', async () => {
+    const { ctx, store } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'Host', '9999', true);
+    const ws2 = await joinPlayer(room, ctx, 'Guest', '9999');
+    const lurker = new MockWebSocket();
+    ctx.acceptWebSocket(lurker);
+
+    for (const ws of [ws1, ws2]) {
+      await room.webSocketMessage(
+        ws as unknown as WebSocket,
+        JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }),
+      );
+    }
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }));
+    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p2' } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'emote', emote: 'gg' }));
+
+    expect(ws2.lastOf('events')).toBeDefined();
+    expect(lurker.lastOf('events')).toBeUndefined();
+    expect(lurker.lastOf('timer')).toBeUndefined();
+    expect(lurker.lastOf('emote')).toBeUndefined();
+
+    vi.useFakeTimers();
+    try {
+      ws1.close();
+      ws2.close();
+      await room.webSocketClose(ws1 as unknown as WebSocket);
+      await room.webSocketClose(ws2 as unknown as WebSocket);
+      vi.advanceTimersByTime(61_000);
+      await room.alarm(); // reconnect deadline expires -> match finished, schedules finishedCleanupAt (+10m)
+      vi.advanceTimersByTime(11 * 60_000);
+      await room.alarm(); // finished room TTL expires -> deleteAll + close all sockets
+      expect(store.size).toBe(0);
+      expect(lurker.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

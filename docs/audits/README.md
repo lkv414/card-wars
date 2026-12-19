@@ -12,6 +12,17 @@
 | 5 | 3D-сцена | [05-3d-scene.md](./05-3d-scene.md) | Дисциплина `frameloop="demand"` соблюдена |
 | 6 | Архитектура (улучшения) | [06-architecture-improvements.md](./06-architecture-improvements.md) | Подробный план рефакторинга и оптимизации слоёв |
 
+## Мобильный аудит (2026-12-11)
+
+Живой сайт `3.1.161`, Samsung Galaxy A55: портрет 360×800 и ландшафт 800×360, DPR 3, touch.
+ТЗ: [TZ-MOBILE-FIXES.md](./2026-12-11-mobile-a55/TZ-MOBILE-FIXES.md) · скриншоты: [`screens/`](./2026-12-11-mobile-a55/screens).
+Найдены P0: горизонтальный выход лобби за экран (оба положения) и муллиган за верхним краем в ландшафте.
+
+## Аудит дизайна (Stitch) и архитектуры (EGM) (2026-12-19)
+
+Сводный отчёт: [2026-12-19-stitch-egm-audit/README.md](./2026-12-19-stitch-egm-audit/README.md) · холст Stitch: https://stitch.google.com/projects/17031380064209557896.
+Объединяет приоритизированный UX/UI-аудит (P0/P1/P2, 8 пинов на холсте) и верифицированный архитектурный аудит EGM + 4 TRIZ-прорыва + дорожную карту (Волны 0/1/2). Волна 0 закрывает горячие P0 (WS-безопасность, бан `'rainbow'`, `isFirstRoundRestricted`, софт-лок муллигана, 2v2 `patient_saint_pimm_ice_win`, `startTurnCursor`, `armedFreePlays`, `textures.ts`, `useFrame`/`Hand.tsx`, `Hud.tsx`/`HudSidebar.tsx`, бандл `quality.ts` и `dist/content`, `prebuild`, мобильные P0 в `overrides.css`).
+
 ## Что исправлено в ходе аудита
 
 | Что | Где |

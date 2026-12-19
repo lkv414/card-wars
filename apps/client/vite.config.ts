@@ -28,6 +28,10 @@ const MIME: Record<string, string> = {
 function syncPath(source: string, target: string): void {
   const srcStat = statSync(source);
   if (!srcStat.isDirectory()) {
+    if (extname(source).toLowerCase() === '.json') {
+      if (existsSync(target)) rmSync(target, { force: true });
+      return;
+    }
     const srcMtime = Math.trunc(srcStat.mtimeMs);
     const tgtStat = existsSync(target) ? statSync(target) : null;
     if (tgtStat && !tgtStat.isDirectory() && tgtStat.size === srcStat.size && Math.trunc(tgtStat.mtimeMs) === srcMtime) {
@@ -40,13 +44,18 @@ function syncPath(source: string, target: string): void {
 
   mkdirSync(target, { recursive: true });
   const srcEntries = readdirSync(source, { withFileTypes: true });
-  const expected = new Set(srcEntries.map((e) => e.name));
+  const expected = new Set(
+    srcEntries
+      .filter((e) => e.isDirectory() || extname(e.name).toLowerCase() !== '.json')
+      .map((e) => e.name),
+  );
   for (const existing of readdirSync(target, { withFileTypes: true })) {
     if (!expected.has(existing.name)) {
       rmSync(join(target, existing.name), { recursive: true, force: true });
     }
   }
   for (const entry of srcEntries) {
+    if (entry.isFile() && extname(entry.name).toLowerCase() === '.json') continue;
     const srcChild = join(source, entry.name);
     const tgtChild = join(target, entry.name);
     if (entry.isDirectory()) {
@@ -90,11 +99,16 @@ function contentAssets(): Plugin {
     },
     closeBundle() {
       // Card scans, hero portraits, and land tiles are served as static assets (docs/UI-3D.md, docs/UI.md).
-      const targets = ['cards', 'heroes', 'lands', 'other', 'index.json', 'index.min.json'];
-      mkdirSync(join(distDir, 'content'), { recursive: true });
+      const targets = ['cards', 'heroes', 'lands', 'other'];
+      const distContent = join(distDir, 'content');
+      mkdirSync(distContent, { recursive: true });
+      for (const staleJson of ['index.json', 'index.min.json']) {
+        const stalePath = join(distContent, staleJson);
+        if (existsSync(stalePath)) rmSync(stalePath, { force: true });
+      }
       for (const t of targets) {
         const source = join(contentDir, t);
-        const target = join(distDir, 'content', t);
+        const target = join(distContent, t);
         if (existsSync(source)) syncPath(source, target);
       }
     },

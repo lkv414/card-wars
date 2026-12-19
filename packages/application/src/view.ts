@@ -184,25 +184,11 @@ export function viewFor(
     }));
   }
 
-  const activeArmed = state.armedFreePlays.filter((fp) => fp.player === me && fp.expiresTurn >= state.turn);
   const playableFreeIds: string[] = [];
   const myHand: HandCardView[] = myPlayer.hand.map((id): HandCardView => {
     const inst = state.instances[id]!;
-    const card = deps.catalog.getCard(inst.cardId);
     const hints = handCardHints(state, deps, me, id);
-    const isArmedFree = Boolean(
-      card &&
-        activeArmed.some(
-          (fp) =>
-            (!fp.cardType || fp.cardType === card.type) &&
-            (!fp.landType || card.landType === fp.landType) &&
-            (fp.maxCost === undefined || card.cost <= fp.maxCost) &&
-            (fp.minCost === undefined || card.cost >= fp.minCost) &&
-            (fp.exactCost === undefined || card.cost === fp.exactCost) &&
-            (!fp.name || card.name === fp.name),
-        ),
-    );
-    if (hints.effectiveCost === 0 || isArmedFree) {
+    if (hints.effectiveCost === 0) {
       playableFreeIds.push(id);
     }
     return {

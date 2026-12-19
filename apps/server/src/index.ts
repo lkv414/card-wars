@@ -22,6 +22,9 @@ export default {
         if (request.headers.get('Upgrade') !== 'websocket') {
           return new Response('Expected WebSocket', { status: 426 });
         }
+        if (!isAllowedWsOrigin(request, url)) {
+          return new Response('Forbidden origin', { status: 403 });
+        }
         const code = sanitizeCode(url.searchParams.get('code'));
         if (!code) {
           return new Response('Bad code', { status: 400 });
@@ -86,4 +89,20 @@ function sanitizeCode(raw: string | null): string | null {
   if (!raw) return null;
   const pattern = new RegExp(`^\\d{${config.lobbyCodeDigits}}$`);
   return pattern.test(raw) ? raw : null;
+}
+
+function isLocalHostname(hostname: string): boolean {
+  return hostname === '127.0.0.1' || hostname === 'localhost';
+}
+
+function isAllowedWsOrigin(request: Request, url: URL): boolean {
+  const origin = request.headers.get('Origin');
+  if (!origin) return true; // Non-browser clients (e.g. Node smoke scripts) omit Origin.
+  try {
+    const originUrl = new URL(origin);
+    if (originUrl.origin === url.origin) return true;
+    return isLocalHostname(url.hostname) && isLocalHostname(originUrl.hostname);
+  } catch {
+    return false;
+  }
 }

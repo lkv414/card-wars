@@ -219,6 +219,8 @@ export interface MatchState {
   combatAttackOrder?: Record<PlayerId, number[]>;
   /** Saved combat progress when combat pauses on draft.pending. */
   combatCursor?: CombatCursor | null;
+  /** Saved startTurn progress when start_of_turn triggers pause on draft.pending. */
+  startTurnCursor?: { remaining: PlayerId[]; stage: 'full' | 'draw_and_main' } | null;
   /** True when endTurn paused on an end_of_turn pending choice. */
   endingTurn?: boolean;
   teams: Record<string, TeamState> | null;

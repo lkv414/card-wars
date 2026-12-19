@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG, type LobbyMode, type LobbySlot } from '@card-wars/protocol';
 import {
+  OFFICIAL_SAVED_DECKS,
   generateRandomDeck,
   getHero,
   getSelectedDeckId,
   heroName,
+  isOfficialDeckId,
   loadDecks,
   newDeck,
   saveDecks,
@@ -14,7 +16,7 @@ import {
   type SavedDeck,
 } from '../../decks';
 import { LAND_META, PLAYABLE_LAND_TYPES } from '../../decks/landImages';
-import { heroes } from '@card-wars/content';
+import { heroes, officialDecks } from '@card-wars/content';
 import { DeckEditor, clearEditorDraft, countUnplayableCards, loadEditorDraft } from '../../decks/DeckEditor';
 import { DeckPreview } from '../../decks/DeckPreview';
 import { sendLobbyCommand, useGame } from '../../store';
@@ -63,7 +65,16 @@ export function Lobby({ code }: { code: string }) {
   }, [error]);
 
   const validDecks = useMemo(() => decks.filter((deck) => validateSavedDeck(deck).length === 0), [decks]);
-  const selected = validDecks.find((deck) => deck.id === selectedId) ?? validDecks[0] ?? null;
+  const allSelectableDecks = useMemo(
+    () => [...validDecks, ...OFFICIAL_SAVED_DECKS],
+    [validDecks],
+  );
+  const officialSetNameById = useMemo(
+    () => new Map(officialDecks.map((d) => [d.id, d.setName])),
+    [],
+  );
+  const selected =
+    allSelectableDecks.find((deck) => deck.id === selectedId) ?? validDecks[0] ?? null;
   const quickBotAdded = useRef(false);
 
   useEffect(() => {
@@ -388,63 +399,87 @@ export function Lobby({ code }: { code: string }) {
                         className="lobby-my-deck-bar"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {validDecks.length > 0 ? (
-                          <div className="lobby-my-deck-bar__row">
-                            <select
-                              aria-label="Выбор колоды"
-                              value={selected?.id ?? ''}
-                              onChange={(e) => chooseDeck(e.target.value)}
-                            >
-                              {validDecks.map((deck) => (
+                        <div className="lobby-my-deck-bar__row">
+                          <select
+                            aria-label="Выбор колоды"
+                            value={selected?.id ?? ''}
+                            onChange={(e) => {
+                              if (e.target.value) chooseDeck(e.target.value);
+                            }}
+                          >
+                            {!selected && (
+                              <option value="">Временная колода комнаты…</option>
+                            )}
+                            {validDecks.length > 0 && (
+                              <optgroup label="Мои колоды">
+                                {validDecks.map((deck) => (
+                                  <option key={deck.id} value={deck.id}>
+                                    {deck.name} · {heroName(deck.heroId)}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            <optgroup label={`Официальные наборы (${OFFICIAL_SAVED_DECKS.length})`}>
+                              {OFFICIAL_SAVED_DECKS.map((deck) => (
                                 <option key={deck.id} value={deck.id}>
-                                  {deck.name} · {heroName(deck.heroId)}
+                                  {deck.name} · {officialSetNameById.get(deck.id) ?? heroName(deck.heroId)}
                                 </option>
                               ))}
-                            </select>
+                            </optgroup>
+                          </select>
+                          {selected ? (
                             <button
                               type="button"
                               className="cw-btn-3d btn-blue btn-sm"
                               onClick={() => {
-                                const deck = validDecks.find((d) => d.id === selectedId) ?? validDecks[0];
-                                if (deck) setEditing(deck);
+                                if (isOfficialDeckId(selected.id)) {
+                                  setEditing({
+                                    ...selected,
+                                    id: newDeck().id,
+                                    name: `${selected.name} (изм.)`,
+                                    lands: [...selected.lands],
+                                    cards: [...selected.cards],
+                                  });
+                                } else {
+                                  setEditing(selected);
+                                }
                               }}
                             >
                               Изменить
                             </button>
-                          </div>
-                        ) : (
-                          <div className="lobby-my-deck-bar__row">
-                            <span className="hint">Временная колода комнаты</span>
-                            <button
-                              type="button"
-                              className="cw-btn-3d btn-purple btn-sm"
-                              onClick={() => {
-                                soundEngine.playCardDraw();
-                                const rndHero = heroes[Math.floor(Math.random() * heroes.length)]?.id ?? '';
-                                const rndLand = PLAYABLE_LAND_TYPES[Math.floor(Math.random() * PLAYABLE_LAND_TYPES.length)]!;
-                                const lands = [rndLand, rndLand, rndLand, rndLand];
-                                sendLobbyCommand({
-                                  type: 'set_deck',
-                                  deck: {
-                                    heroId: rndHero,
-                                    lands,
-                                    cards: generateRandomDeck(rndHero, lands),
-                                  },
-                                });
-                              }}
-                              title="Собрать случайную временную колоду для этого матча"
-                            >
-                              Случайная
-                            </button>
-                            <button
-                              type="button"
-                              className="cw-btn-3d btn-green btn-sm"
-                              onClick={() => setEditing(newDeck())}
-                            >
-                              Собрать
-                            </button>
-                          </div>
-                        )}
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="cw-btn-3d btn-purple btn-sm"
+                                onClick={() => {
+                                  soundEngine.playCardDraw();
+                                  const rndHero = heroes[Math.floor(Math.random() * heroes.length)]?.id ?? '';
+                                  const rndLand = PLAYABLE_LAND_TYPES[Math.floor(Math.random() * PLAYABLE_LAND_TYPES.length)]!;
+                                  const lands = [rndLand, rndLand, rndLand, rndLand];
+                                  sendLobbyCommand({
+                                    type: 'set_deck',
+                                    deck: {
+                                      heroId: rndHero,
+                                      lands,
+                                      cards: generateRandomDeck(rndHero, lands),
+                                    },
+                                  });
+                                }}
+                                title="Собрать случайную временную колоду для этого матча"
+                              >
+                                Случайная
+                              </button>
+                              <button
+                                type="button"
+                                className="cw-btn-3d btn-green btn-sm"
+                                onClick={() => setEditing(newDeck())}
+                              >
+                                Собрать
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -461,7 +496,7 @@ export function Lobby({ code }: { code: string }) {
                                   const val = e.target.value;
                                   if (!val) return;
                                   soundEngine.playCardSelect();
-                                  const custom = validDecks.find((d) => d.id === val);
+                                  const custom = allSelectableDecks.find((d) => d.id === val);
                                   if (custom) {
                                     sendLobbyCommand({ type: 'set_bot_deck', player: slot.id, deck: toLobbyDeck(custom) });
                                     return;
@@ -484,9 +519,20 @@ export function Lobby({ code }: { code: string }) {
                                 {PLAYABLE_LAND_TYPES.map((lt) => (
                                   <option key={lt} value={lt}>{LAND_META[lt].shortLabel}</option>
                                 ))}
-                                {validDecks.map((d) => (
-                                  <option key={d.id} value={d.id}>{d.name}</option>
-                                ))}
+                                {validDecks.length > 0 && (
+                                  <optgroup label="Мои колоды">
+                                    {validDecks.map((d) => (
+                                      <option key={d.id} value={d.id}>{d.name}</option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                                <optgroup label="Официальные наборы">
+                                  {OFFICIAL_SAVED_DECKS.map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                      {d.name} · {officialSetNameById.get(d.id) ?? heroName(d.heroId)}
+                                    </option>
+                                  ))}
+                                </optgroup>
                               </select>
                               <button
                                 type="button"

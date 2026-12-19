@@ -1,5 +1,15 @@
 import { CONFIG, type LobbyDeck } from '@card-wars/protocol';
-import { LAND_TYPES, PLAYABLE_LAND_TYPES, cards, catalog, getLand, heroes, type LandType } from '@card-wars/content';
+import {
+  LAND_TYPES,
+  PLAYABLE_LAND_TYPES,
+  cards,
+  catalog,
+  getLand,
+  heroes,
+  officialDecks,
+  type LandType,
+  type OfficialDeckPreset,
+} from '@card-wars/content';
 
 // Player decks live in localStorage (docs/TECH.md «Клиент»); a deck code is
 // `{v, h, l, c, li?}` → base64url + crc32 for moving a deck between devices.
@@ -139,6 +149,78 @@ export function validateSavedDeck(deck: SavedDeck): string[] {
     copies.set(cardId, n);
   }
   return [...new Set(errors)];
+}
+
+export function officialPresetToSavedDeck(preset: OfficialDeckPreset): SavedDeck {
+  return {
+    id: preset.id,
+    name: preset.name,
+    heroId: preset.heroId,
+    lands: [...preset.lands],
+    cards: [...preset.deck],
+  };
+}
+
+export const OFFICIAL_SAVED_DECKS: SavedDeck[] = officialDecks.map(officialPresetToSavedDeck);
+
+const officialDeckIds = new Set(officialDecks.map((d) => d.id));
+
+export function isOfficialDeckId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && officialDeckIds.has(id);
+}
+
+export function getEffectiveCopyLimit(
+  cardId: string,
+  poolLimits?: ReadonlyMap<string, number> | null,
+): number {
+  if (!poolLimits) return CONFIG.copyLimit;
+  return Math.min(CONFIG.copyLimit, poolLimits.get(cardId) ?? 0);
+}
+
+export function validateDeckAgainstPool(
+  cardsList: readonly string[],
+  poolLimits: ReadonlyMap<string, number>,
+): { disallowed: number; overLimit: number; errors: string[] } {
+  let disallowed = 0;
+  let overLimit = 0;
+  const counts = new Map<string, number>();
+
+  for (const cardId of cardsList) {
+    const maxAllowed = getEffectiveCopyLimit(cardId, poolLimits);
+    if (maxAllowed <= 0) {
+      disallowed += 1;
+      continue;
+    }
+    const next = (counts.get(cardId) ?? 0) + 1;
+    counts.set(cardId, next);
+    if (next > maxAllowed) {
+      overLimit += 1;
+    }
+  }
+
+  const errors: string[] = [];
+  if (disallowed > 0) errors.push(`Вне выбранных наборов: ${disallowed}`);
+  if (overLimit > 0) errors.push(`Сверх лимита копий: ${overLimit}`);
+  return { disallowed, overLimit, errors };
+}
+
+export function trimCardsToPool(
+  cardsList: readonly string[],
+  poolLimits: ReadonlyMap<string, number>,
+): string[] {
+  const counts = new Map<string, number>();
+  const kept: string[] = [];
+
+  for (const cardId of cardsList) {
+    const maxAllowed = getEffectiveCopyLimit(cardId, poolLimits);
+    if (maxAllowed <= 0) continue;
+    const seen = counts.get(cardId) ?? 0;
+    if (seen >= maxAllowed) continue;
+    counts.set(cardId, seen + 1);
+    kept.push(cardId);
+  }
+
+  return kept;
 }
 
 export function toLobbyDeck(deck: SavedDeck): LobbyDeck {
@@ -349,7 +431,8 @@ export function decodeDeckCode(code: string): DeckCodeResult {
 export function generateRandomDeck(
   heroId: string,
   lands: LandType[],
-  existingCards: string[] = []
+  existingCards: string[] = [],
+  poolLimits?: ReadonlyMap<string, number>,
 ): string[] {
   const needed = Math.max(0, CONFIG.deckSize - existingCards.length);
   if (needed === 0) return [...existingCards];
@@ -366,16 +449,25 @@ export function generateRandomDeck(
     return null;
   })();
 
+  const inPool = (c: { id: string }): boolean =>
+    !poolLimits || getEffectiveCopyLimit(c.id, poolLimits) > 0;
+
   // Eligible cards: matching any of the deck's lands or rainbow, excluding companions
   const eligible = cards.filter((c) => {
     if (c.type === 'companion') return false;
     if (c.type !== 'creature' && c.type !== 'spell' && c.type !== 'building') return false;
+    if (!inPool(c)) return false;
     return lands.includes(c.landType) || c.landType === 'rainbow';
   });
 
   const basePool = eligible.length > 0
     ? eligible
-    : cards.filter((c) => c.type !== 'companion' && (c.type === 'creature' || c.type === 'spell' || c.type === 'building'));
+    : cards.filter(
+        (c) =>
+          c.type !== 'companion' &&
+          (c.type === 'creature' || c.type === 'spell' || c.type === 'building') &&
+          inPool(c),
+      );
   // Weight hero-synergistic land cards gently by duplicating them in selection pool
   const pool = heroLandHint
     ? [...basePool, ...basePool.filter((c) => c.landType === heroLandHint)]
@@ -454,10 +546,10 @@ export function generateRandomDeck(
 
   for (const desiredType of desiredTypes) {
     let candidates = pool.filter(
-      (c) => c.type === desiredType && (counts.get(c.id) ?? 0) < CONFIG.copyLimit
+      (c) => c.type === desiredType && (counts.get(c.id) ?? 0) < getEffectiveCopyLimit(c.id, poolLimits)
     );
     if (candidates.length === 0) {
-      candidates = pool.filter((c) => (counts.get(c.id) ?? 0) < CONFIG.copyLimit);
+      candidates = pool.filter((c) => (counts.get(c.id) ?? 0) < getEffectiveCopyLimit(c.id, poolLimits));
     }
     if (candidates.length === 0) break;
 

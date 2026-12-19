@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '@card-wars/protocol';
-import { cards, lands as catalogLands, type LandType } from '@card-wars/content';
+import { FIVE_SETS_CARD_POOL, cards, lands as catalogLands, type LandType } from '@card-wars/content';
 import {
+  OFFICIAL_SAVED_DECKS,
   decodeDeckCode,
   encodeDeckCode,
   generateRandomDeck,
+  getEffectiveCopyLimit,
+  isOfficialDeckId,
   newDeck,
+  trimCardsToPool,
+  validateDeckAgainstPool,
   validateSavedDeck,
   type SavedDeck,
 } from './decks';
@@ -390,5 +395,70 @@ describe('generateRandomDeck', () => {
       cards: deck,
     };
     expect(validateSavedDeck(savedDeck)).toEqual([]);
+  });
+});
+
+describe('official decks and 5-sets pool limits', () => {
+  it('validates all 16 official decks cleanly', () => {
+    expect(OFFICIAL_SAVED_DECKS).toHaveLength(16);
+    for (const deck of OFFICIAL_SAVED_DECKS) {
+      expect(isOfficialDeckId(deck.id)).toBe(true);
+      expect(validateSavedDeck(deck), `official deck ${deck.id}`).toEqual([]);
+    }
+    expect(isOfficialDeckId('custom-deck-1')).toBe(false);
+    expect(isOfficialDeckId(null)).toBe(false);
+  });
+
+  it('computes effective copy limits capped by both pool count and CONFIG.copyLimit', () => {
+    expect(getEffectiveCopyLimit('all-corn-eye-4c6f574', FIVE_SETS_CARD_POOL)).toBe(1);
+    expect(getEffectiveCopyLimit('pyosik-eae1c71', FIVE_SETS_CARD_POOL)).toBe(2);
+    expect(getEffectiveCopyLimit('bloody-keep-d1c29e1', FIVE_SETS_CARD_POOL)).toBe(CONFIG.copyLimit);
+    expect(getEffectiveCopyLimit('molten-ritualist-332f3c6', FIVE_SETS_CARD_POOL)).toBe(0);
+    expect(getEffectiveCopyLimit('molten-ritualist-332f3c6', null)).toBe(CONFIG.copyLimit);
+  });
+
+  it('validates and trims cards against the 5-sets pool', () => {
+    const sample = [
+      'all-corn-eye-4c6f574',
+      'all-corn-eye-4c6f574',
+      'pyosik-eae1c71',
+      'pyosik-eae1c71',
+      'molten-ritualist-332f3c6',
+      'bloody-keep-d1c29e1',
+      'bloody-keep-d1c29e1',
+      'bloody-keep-d1c29e1',
+    ];
+    const check = validateDeckAgainstPool(sample, FIVE_SETS_CARD_POOL);
+    expect(check.disallowed).toBe(1);
+    expect(check.overLimit).toBe(1);
+    expect(check.errors.length).toBe(2);
+
+    const trimmed = trimCardsToPool(sample, FIVE_SETS_CARD_POOL);
+    expect(trimmed).toEqual([
+      'all-corn-eye-4c6f574',
+      'pyosik-eae1c71',
+      'pyosik-eae1c71',
+      'bloody-keep-d1c29e1',
+      'bloody-keep-d1c29e1',
+      'bloody-keep-d1c29e1',
+    ]);
+    const cleanCheck = validateDeckAgainstPool(trimmed, FIVE_SETS_CARD_POOL);
+    expect(cleanCheck.disallowed).toBe(0);
+    expect(cleanCheck.overLimit).toBe(0);
+  });
+
+  it('generates random decks strictly inside the 5-sets pool and copy caps', () => {
+    const lands: LandType[] = ['corn', 'corn', 'sand', 'sand'];
+    const deck = generateRandomDeck('lemongrab-e345000', lands, [], FIVE_SETS_CARD_POOL);
+    expect(deck.length).toBe(CONFIG.deckSize);
+    const counts = new Map<string, number>();
+    for (const cardId of deck) {
+      const maxAllowed = getEffectiveCopyLimit(cardId, FIVE_SETS_CARD_POOL);
+      expect(maxAllowed, `card ${cardId} must be in 5-sets pool`).toBeGreaterThan(0);
+      const next = (counts.get(cardId) ?? 0) + 1;
+      expect(next, `card ${cardId} exceeded cap ${maxAllowed}`).toBeLessThanOrEqual(maxAllowed);
+      counts.set(cardId, next);
+    }
+    expect(validateDeckAgainstPool(deck, FIVE_SETS_CARD_POOL).errors).toEqual([]);
   });
 });

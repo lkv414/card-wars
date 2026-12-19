@@ -71,4 +71,14 @@ export const deckPresets: DeckPreset[] = [
 ];
 
 export { buildPreset };
+export {
+  FIVE_SETS_CARD_POOL,
+  FIVE_SETS_IDS,
+  OFFICIAL_SETS,
+  buildSetCardPool,
+  officialDecks,
+  type OfficialCardEntry,
+  type OfficialDeckPreset,
+  type OfficialSet,
+} from './officialDecks.ts';
 export type { CardData, HeroData, LandType };

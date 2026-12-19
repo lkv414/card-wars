@@ -11,12 +11,26 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { CONFIG } from '@card-wars/protocol';
-import { LAND_TYPES, PLAYABLE_LAND_TYPES, cards, catalog, heroes, type CardData, type LandType } from '@card-wars/content';
+import {
+  FIVE_SETS_CARD_POOL,
+  LAND_TYPES,
+  OFFICIAL_SETS,
+  PLAYABLE_LAND_TYPES,
+  buildSetCardPool,
+  cards,
+  catalog,
+  heroes,
+  type CardData,
+  type LandType,
+} from '@card-wars/content';
 import {
   generateRandomDeck,
+  getEffectiveCopyLimit,
   isPlayableLandType,
   loadFavorites,
   saveFavorites,
+  trimCardsToPool,
+  validateDeckAgainstPool,
   validateSavedDeck,
   type SavedDeck,
 } from '../decks';
@@ -276,6 +290,8 @@ export function DeckEditor({
   const [showCompanions, setShowCompanions] = useState(() =>
     deck.cards.some((id) => catalog.getCard(id)?.type === 'companion'),
   );
+  const [fiveSetsOnly, setFiveSetsOnly] = useState(false);
+  const [fiveSetsBoxId, setFiveSetsBoxId] = useState<string>('all');
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
 
   // Infinite scroll pagination
@@ -347,6 +363,20 @@ export function DeckEditor({
     return map;
   }, [draft.cards]);
 
+  const fiveSetsList = useMemo(() => OFFICIAL_SETS.filter((s) => s.inFiveSets), []);
+  const activePoolLimits = useMemo<ReadonlyMap<string, number> | null>(() => {
+    if (!fiveSetsOnly) return null;
+    return fiveSetsBoxId === 'all' ? FIVE_SETS_CARD_POOL : buildSetCardPool([fiveSetsBoxId]);
+  }, [fiveSetsOnly, fiveSetsBoxId]);
+  const getCardMaxCopies = useCallback(
+    (cardId: string) => getEffectiveCopyLimit(cardId, activePoolLimits),
+    [activePoolLimits],
+  );
+  const poolCheck = useMemo(
+    () => (activePoolLimits ? validateDeckAgainstPool(draft.cards, activePoolLimits) : null),
+    [activePoolLimits, draft.cards],
+  );
+
   const activeFilterCount =
     selectedTypes.length +
     (costFilter !== 'all' ? 1 : 0) +
@@ -356,7 +386,8 @@ export function DeckEditor({
     (defFilter !== 'all' ? 1 : 0) +
     (favoritesOnly ? 1 : 0) +
     (floopOnly ? 1 : 0) +
-    (showCompanions ? 1 : 0);
+    (showCompanions ? 1 : 0) +
+    (fiveSetsOnly ? 1 : 0);
 
   const hasActiveFilters = search.trim().length > 0 || activeFilterCount > 0;
 
@@ -371,6 +402,8 @@ export function DeckEditor({
     setFavoritesOnly(false);
     setFloopOnly(false);
     setShowCompanions(false);
+    setFiveSetsOnly(false);
+    setFiveSetsBoxId('all');
   }, []);
 
   const toggleType = useCallback((t: BaseCardType) => {
@@ -388,6 +421,7 @@ export function DeckEditor({
     const myLandsSet = onlyMyLands ? new Set<LandType>([...draft.lands, 'rainbow']) : null;
 
     const list = cards.filter((card) => {
+      if (activePoolLimits && !activePoolLimits.has(card.id)) return false;
       if (card.type === 'companion' && !showCompanions) return false;
       if (selectedTypes.length > 0 && card.type !== 'companion' && !selectedTypes.includes(card.type)) {
         return false;
@@ -468,6 +502,7 @@ export function DeckEditor({
     favoritesOnly,
     floopOnly,
     showCompanions,
+    activePoolLimits,
     favorites,
   ]);
 
@@ -485,6 +520,7 @@ export function DeckEditor({
     favoritesOnly,
     floopOnly,
     showCompanions,
+    activePoolLimits,
   ]);
 
   const visibleCards = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
@@ -526,18 +562,28 @@ export function DeckEditor({
 
   const addCard = useCallback(
     (card: CardData) => {
+      const maxCopies = getCardMaxCopies(card.id);
       setDraft((d) => {
-        const currentCount = d.cards.filter((id) => id === card.id).length;
-        if (currentCount >= CONFIG.copyLimit) {
+        if (maxCopies <= 0) {
           soundEngine.playError();
-          showToast(`Максимум ${CONFIG.copyLimit} копии карты «${card.name}»`);
+          showToast(`Карта «${card.name}» не входит в выбранные наборы`);
+          return d;
+        }
+        const currentCount = d.cards.filter((id) => id === card.id).length;
+        if (currentCount >= maxCopies) {
+          soundEngine.playError();
+          showToast(
+            activePoolLimits && maxCopies < CONFIG.copyLimit
+              ? `В выбранных наборах только ${maxCopies} шт. карты «${card.name}»`
+              : `Максимум ${maxCopies} копии карты «${card.name}»`,
+          );
           return d;
         }
         soundEngine.playCardSelect();
         return { ...d, cards: [...d.cards, card.id] };
       });
     },
-    [showToast],
+    [activePoolLimits, getCardMaxCopies, showToast],
   );
 
   const removeCardAtIndex = useCallback((index: number) => {
@@ -605,18 +651,18 @@ export function DeckEditor({
       return;
     }
     const prevCount = draft.cards.length;
-    const newCards = generateRandomDeck(draft.heroId, draft.lands, draft.cards);
+    const newCards = generateRandomDeck(draft.heroId, draft.lands, draft.cards, activePoolLimits ?? undefined);
     setDraft((d) => ({ ...d, cards: newCards }));
     const added = newCards.length - prevCount;
     showToast(added > 0 ? `Добавлено ${added} карт(ы)` : 'Колода уже полная');
-  }, [draft.cards, draft.heroId, draft.lands, showToast]);
+  }, [activePoolLimits, draft.cards, draft.heroId, draft.lands, showToast]);
 
   const handleRerollConfirmed = useCallback(() => {
-    const newCards = generateRandomDeck(draft.heroId, draft.lands, []);
+    const newCards = generateRandomDeck(draft.heroId, draft.lands, [], activePoolLimits ?? undefined);
     setDraft((d) => ({ ...d, cards: newCards }));
     setConfirmReroll(false);
     showToast(`Колода пересобрана (${newCards.length} карт)`);
-  }, [draft.heroId, draft.lands, showToast]);
+  }, [activePoolLimits, draft.heroId, draft.lands, showToast]);
 
   const unplayableCount = useMemo(
     () => countUnplayableCards(draft.cards, draft.lands),
@@ -636,6 +682,11 @@ export function DeckEditor({
       );
       return;
     }
+    if (activePoolLimits && poolCheck && (poolCheck.disallowed > 0 || poolCheck.overLimit > 0)) {
+      soundEngine.playError();
+      showToast('В колоде есть карты вне лимита 5 наборов — нажмите «Убрать лишние» или отключите фильтр', 2400);
+      return;
+    }
     soundEngine.playDeckSave();
     onSave({
       ...draft,
@@ -644,7 +695,7 @@ export function DeckEditor({
       lands: [...draft.lands],
       landIds: Array.from({ length: draft.lands.length }, (_, i) => draft.landIds?.[i] ?? null),
     });
-  }, [draft, errors, onSave, showToast, unplayableCount]);
+  }, [activePoolLimits, draft, errors, onSave, poolCheck, showToast, unplayableCount]);
 
   const landVariants = useMemo(() => {
     const seen = new Map<LandType, number>();
@@ -980,6 +1031,40 @@ export function DeckEditor({
         </button>
       </div>
 
+      <div className="cw-five-sets-box" role="group" aria-label="Фильтр 5 классических наборов">
+        <button
+          type="button"
+          className={`cw-filter-chip cw-five-sets-toggle ${fiveSetsOnly ? 'is-active is-on' : ''}`}
+          aria-pressed={fiveSetsOnly}
+          onClick={() => setFiveSetsOnly((v) => !v)}
+          title="Показать только карты из 5 классических наборов с ограничением копий по составу коробок"
+        >
+          {fiveSetsOnly && <IconCheck size={12} />}
+          <span>5 наборов (лимит копий)</span>
+        </button>
+
+        {fiveSetsOnly && (
+          <>
+            <select
+              className="cw-control cw-five-sets-select"
+              aria-label="Выбор набора"
+              value={fiveSetsBoxId}
+              onChange={(e) => setFiveSetsBoxId(e.target.value)}
+            >
+              <option value="all">Все 5 наборов ({FIVE_SETS_CARD_POOL.size} карт · 400 шт.)</option>
+              {fiveSetsList.map((set) => (
+                <option key={set.id} value={set.id}>
+                  {set.name} (80 шт.)
+                </option>
+              ))}
+            </select>
+            <p className="cw-five-sets-hint">
+              Копии ограничены наличием в выбранных наборах (макс. {CONFIG.copyLimit} по правилам)
+            </p>
+          </>
+        )}
+      </div>
+
       <div className="cw-filter-footer">
         <span className="cw-filter-count">Найдено: {filtered.length}</span>
         {hasActiveFilters && (
@@ -992,6 +1077,9 @@ export function DeckEditor({
   );
 
   const inspectedCount = inspectedCard ? counts.get(inspectedCard.id) ?? 0 : 0;
+  const inspectedMaxCopies = inspectedCard ? getCardMaxCopies(inspectedCard.id) : CONFIG.copyLimit;
+  const inspectedPoolTotal =
+    inspectedCard && activePoolLimits ? (activePoolLimits.get(inspectedCard.id) ?? 0) : null;
   const inspectedFav = inspectedCard ? favorites.has(inspectedCard.id) : false;
 
   const renderHeroCard = (compactMobile: boolean) => (
@@ -1203,6 +1291,8 @@ export function DeckEditor({
                   index={index}
                   inDeck={(counts.get(card.id) ?? 0) > 0}
                   count={counts.get(card.id) ?? 0}
+                  maxCopies={getCardMaxCopies(card.id)}
+                  poolTotal={activePoolLimits ? (activePoolLimits.get(card.id) ?? 0) : null}
                   favorite={favorites.has(card.id)}
                   isCoarsePointer={isCoarsePointer}
                   onAdd={addCard}
@@ -1322,6 +1412,27 @@ export function DeckEditor({
           </div>
         </div>
 
+        {activePoolLimits && poolCheck && (poolCheck.disallowed > 0 || poolCheck.overLimit > 0) && (
+          <div className="cw-pool-warning" role="status" aria-live="polite">
+            <span className="cw-pool-warning__text">
+              {poolCheck.disallowed > 0 ? `Вне наборов: ${poolCheck.disallowed}` : ''}
+              {poolCheck.disallowed > 0 && poolCheck.overLimit > 0 ? ' · ' : ''}
+              {poolCheck.overLimit > 0 ? `Сверх лимита: ${poolCheck.overLimit}` : ''}
+            </span>
+            <button
+              type="button"
+              className="cw-btn-3d btn-orange btn-sm"
+              onClick={() => {
+                soundEngine.playCardDiscard();
+                setDraft((d) => ({ ...d, cards: trimCardsToPool(d.cards, activePoolLimits) }));
+                showToast('Лишние карты убраны по лимиту наборов');
+              }}
+            >
+              Убрать лишние
+            </button>
+          </div>
+        )}
+
         <div className="cw-deck-scroll" data-zoom-bounds>
           {deckViewMode === 'grid' ? (
             <div className="cw-deck-slots-grid" aria-label="Карты в колоде">
@@ -1356,47 +1467,55 @@ export function DeckEditor({
                   </button>
                 </div>
               ) : (
-                groupedDeck.map((group) => (
-                  <div key={group.card.id} className="cw-grouped-item">
-                    <button
-                      type="button"
-                      className="cw-grouped-inspect-btn"
-                      onClick={() => setInspectedCard(group.card)}
-                      title={`Осмотреть «${group.card.name}»`}
-                    >
-                      <span className="cw-grouped-cost" title={`Стоимость: ${group.card.cost} действий`}>
-                        {group.card.cost}
-                      </span>
-                      <span className="cw-grouped-name">{group.card.name}</span>
-                    </button>
-                    <div className="cw-grouped-controls">
+                groupedDeck.map((group) => {
+                  const maxCopies = getCardMaxCopies(group.card.id);
+                  const isOverPool = Boolean(activePoolLimits) && group.count > maxCopies;
+                  return (
+                    <div key={group.card.id} className={`cw-grouped-item ${isOverPool ? 'is-over-pool' : ''}`}>
                       <button
                         type="button"
-                        className="cw-grouped-btn cw-grouped-minus cw-btn-3d btn-red btn-sm"
-                        onClick={() => removeCardAtIndex(group.indices[group.indices.length - 1]!)}
-                        aria-label={`Убрать копию ${group.card.name}`}
-                        title="Убрать копию"
+                        className="cw-grouped-inspect-btn"
+                        onClick={() => setInspectedCard(group.card)}
+                        title={`Осмотреть «${group.card.name}»`}
                       >
-                        −
+                        <span className="cw-grouped-cost" title={`Стоимость: ${group.card.cost} действий`}>
+                          {group.card.cost}
+                        </span>
+                        <span className="cw-grouped-name">{group.card.name}</span>
                       </button>
-                      <span className="cw-grouped-count">×{group.count}</span>
-                      <button
-                        type="button"
-                        className="cw-grouped-btn cw-grouped-plus cw-btn-3d btn-green btn-sm"
-                        disabled={group.count >= CONFIG.copyLimit}
-                        onClick={() => addCard(group.card)}
-                        aria-label={`Добавить копию ${group.card.name}`}
-                        title={
-                          group.count >= CONFIG.copyLimit
-                            ? `Максимум ${CONFIG.copyLimit} копии`
-                            : 'Добавить копию'
-                        }
-                      >
-                        +
-                      </button>
+                      <div className="cw-grouped-controls">
+                        <button
+                          type="button"
+                          className="cw-grouped-btn cw-grouped-minus cw-btn-3d btn-red btn-sm"
+                          onClick={() => removeCardAtIndex(group.indices[group.indices.length - 1]!)}
+                          aria-label={`Убрать копию ${group.card.name}`}
+                          title="Убрать копию"
+                        >
+                          −
+                        </button>
+                        <span className="cw-grouped-count">
+                          {activePoolLimits ? `×${group.count}/${maxCopies}` : `×${group.count}`}
+                        </span>
+                        <button
+                          type="button"
+                          className="cw-grouped-btn cw-grouped-plus cw-btn-3d btn-green btn-sm"
+                          disabled={group.count >= maxCopies}
+                          onClick={() => addCard(group.card)}
+                          aria-label={`Добавить копию ${group.card.name}`}
+                          title={
+                            group.count >= maxCopies
+                              ? activePoolLimits && maxCopies < CONFIG.copyLimit
+                                ? `В выбранных наборах только ${maxCopies} шт.`
+                                : `Максимум ${maxCopies} копии`
+                              : 'Добавить копию'
+                          }
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -1564,7 +1683,10 @@ export function DeckEditor({
                   )}
 
                   <div className="card-zoom-status">
-                    В колоде: <strong>{inspectedCount}</strong> / {CONFIG.copyLimit}
+                    В колоде: <strong>{inspectedCount}</strong> / {inspectedMaxCopies}
+                    {inspectedPoolTotal !== null && (
+                      <span> (в выбранных наборах: {inspectedPoolTotal} шт.)</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1589,7 +1711,7 @@ export function DeckEditor({
               <button
                 type="button"
                 className="cw-btn-3d btn-green btn-sm"
-                disabled={inspectedCount >= CONFIG.copyLimit}
+                disabled={inspectedCount >= inspectedMaxCopies}
                 onClick={() => addCard(inspectedCard)}
               >
                 + Добавить
@@ -1995,6 +2117,8 @@ interface CatalogCardTileProps {
   index?: number;
   inDeck: boolean;
   count?: number;
+  maxCopies: number;
+  poolTotal: number | null;
   favorite: boolean;
   isCoarsePointer: boolean;
   onAdd: (card: CardData) => void;
@@ -2008,6 +2132,8 @@ const CatalogCardTile = memo(
     index = 0,
     inDeck,
     count = 0,
+    maxCopies,
+    poolTotal,
     favorite,
     isCoarsePointer,
     onAdd,
@@ -2034,10 +2160,12 @@ const CatalogCardTile = memo(
       '--cw-zoom-origin': origin,
     } as CSSProperties;
 
+    const isMaxed = poolTotal !== null && count >= maxCopies;
+
     return (
       <div
         ref={elRef}
-        className={`cw-card-tile ${inDeck ? 'is-in-deck' : ''} ${holdZoomed ? 'is-hold-zoomed' : ''}`}
+        className={`cw-card-tile ${inDeck ? 'is-in-deck' : ''} ${isMaxed ? 'is-maxed' : ''} ${holdZoomed ? 'is-hold-zoomed' : ''}`}
         onMouseEnter={onMouseEnter}
       >
         <div className="cw-card-visual" style={visualStyle}>
@@ -2058,10 +2186,19 @@ const CatalogCardTile = memo(
           )}
         </div>
 
-        {count > 0 && (
-          <span className="cw-card-count-badge" aria-label={`В колоде: ${count}`}>
-            {count}
+        {poolTotal !== null ? (
+          <span
+            className={`cw-card-count-badge cw-card-count-badge--pool ${count === 0 ? 'is-zero' : ''}`}
+            aria-label={`В колоде: ${count} из ${maxCopies}`}
+          >
+            {count}/{maxCopies}
           </span>
+        ) : (
+          count > 0 && (
+            <span className="cw-card-count-badge" aria-label={`В колоде: ${count}`}>
+              {count}
+            </span>
+          )
         )}
 
         <button
@@ -2113,6 +2250,8 @@ const CatalogCardTile = memo(
     prev.card.id === next.card.id &&
     prev.inDeck === next.inDeck &&
     prev.count === next.count &&
+    prev.maxCopies === next.maxCopies &&
+    prev.poolTotal === next.poolTotal &&
     prev.favorite === next.favorite &&
     prev.isCoarsePointer === next.isCoarsePointer &&
     prev.onAdd === next.onAdd &&

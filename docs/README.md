@@ -13,6 +13,7 @@ Card Wars v3 — рабочая онлайн-реализация настоль
 | [GAME_OVERVIEW.md](./GAME_OVERVIEW.md) | Общее описание игры для новичка |
 | [RULES.md](./RULES.md) | Точные правила матча |
 | [CARDS.md](./CARDS.md) | Формат каталога: карты, герои, земли |
+| [OFFICIAL_DECKS.md](./OFFICIAL_DECKS.md) | Официальные деклисты 8 наборов (16 колод), пул 5 классических наборов и журнал визуальной сверки |
 | [MECHANICS.md](./MECHANICS.md) | Справочник механик оригинала |
 | [MECHANICS-V2.md](./MECHANICS-V2.md) | Архитектура способностей (`AbilitySpec`, триггеры, `pendingChoice`) и журнал решений |
 | [GLOSSARY.md](./GLOSSARY.md) | Термины оригинала → термины v3 |

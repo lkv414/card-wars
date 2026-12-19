@@ -1,12 +1,15 @@
+import { execSync } from 'node:child_process';
 import {
   copyFileSync,
   createReadStream,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   statSync,
   utimesSync,
+  writeFileSync,
 } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +17,64 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const repoRoot = resolve(here, '../..');
 const contentDir = resolve(here, '../../content');
 const distDir = resolve(here, 'dist');
+
+interface BuildMeta {
+  appVersion: string;
+  buildTime: string;
+  gitCommit: string;
+}
+
+function resolveBuildMeta(): BuildMeta {
+  let major = 3;
+  let minor = 1;
+  let patch = 0;
+  try {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version?: string };
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(pkg.version ?? '3.1.0');
+    if (m) {
+      major = Number(m[1]);
+      minor = Number(m[2]);
+      patch = Number(m[3]);
+    }
+  } catch {
+    // keep defaults
+  }
+
+  let commitCount: number | null = null;
+  let gitCommit = 'unknown';
+  try {
+    try {
+      const isShallow =
+        execSync('git rev-parse --is-shallow-repository', { cwd: repoRoot, encoding: 'utf8' }).trim() === 'true';
+      if (isShallow) {
+        try {
+          execSync('git fetch --unshallow', { cwd: repoRoot, stdio: 'ignore' });
+        } catch {
+          // ignore offline or restricted fetch in shallow CI clones
+        }
+      }
+    } catch {
+      // ignore
+    }
+    const rawCount = Number(execSync('git rev-list --count HEAD', { cwd: repoRoot, encoding: 'utf8' }).trim());
+    if (Number.isFinite(rawCount) && rawCount > 0) commitCount = rawCount;
+    gitCommit = execSync('git rev-parse --short HEAD', { cwd: repoRoot, encoding: 'utf8' }).trim() || 'unknown';
+  } catch {
+    // ignore when git is unavailable
+  }
+
+  const resolvedPatch = commitCount !== null && commitCount > 0 ? Math.max(patch, commitCount) : patch;
+  return {
+    appVersion: `v${major}.${minor}.${resolvedPatch}`,
+    buildTime: new Date().toISOString(),
+    gitCommit,
+  };
+}
+
+const buildMeta = resolveBuildMeta();
 
 const MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -111,12 +170,29 @@ function contentAssets(): Plugin {
         const target = join(distContent, t);
         if (existsSync(source)) syncPath(source, target);
       }
+
+      const distSwPath = join(distDir, 'sw.js');
+      if (existsSync(distSwPath)) {
+        const swContent = readFileSync(distSwPath, 'utf8');
+        const nextSw = swContent.replace(
+          /const CACHE_VERSION = ['"][^'"]+['"];/,
+          `const CACHE_VERSION = '${buildMeta.appVersion}';`,
+        );
+        if (nextSw !== swContent) {
+          writeFileSync(distSwPath, nextSw, 'utf8');
+        }
+      }
     },
   };
 }
 
 export default defineConfig({
   plugins: [react(), contentAssets()],
+  define: {
+    __CW_APP_VERSION__: JSON.stringify(buildMeta.appVersion),
+    __CW_BUILD_TIME__: JSON.stringify(buildMeta.buildTime),
+    __CW_GIT_COMMIT__: JSON.stringify(buildMeta.gitCommit),
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

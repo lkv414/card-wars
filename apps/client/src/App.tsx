@@ -11,22 +11,33 @@ import './styles/fonts.css';
 import './styles.css';
 
 import { APP_VERSION } from './version';
+import { isLocalDevHost } from './sandbox/devGate';
 
 const GameShell = lazy(() => import('./game/GameShell').then((m) => ({ default: m.GameShell })));
 const DecksScreen = lazy(() => import('./decks/DecksScreen').then((m) => ({ default: m.DecksScreen })));
 const MockScene = lazy(() => import('./game/debug/MockScene').then((m) => ({ default: m.MockScene })));
+const MechanicsSandbox = lazy(() => import('./sandbox/MechanicsSandbox').then((m) => ({ default: m.MechanicsSandbox })));
+const DesignLab = lazy(() => import('./design-lab/DesignLab').then((m) => ({ default: m.DesignLab })));
 
 export const preloadDecksScreen = () => {
   import('./decks/DecksScreen').catch(() => {});
 };
 
-type Screen = 'menu' | 'decks';
+type Screen = 'menu' | 'decks' | 'sandbox' | 'design-lab';
 
 function routeFromLocation(): { screen: Screen; code: string | null } {
   const match = /^\/play\/(\d+)$/.exec(location.pathname);
   if (match?.[1]) return { screen: 'menu', code: match[1] };
   if (location.pathname === '/decks' || new URLSearchParams(location.search).has('deck')) {
     return { screen: 'decks', code: null };
+  }
+  if (location.pathname === '/sandbox' || location.pathname === '/design-lab') {
+    if (isLocalDevHost()) {
+      return { screen: location.pathname === '/sandbox' ? 'sandbox' : 'design-lab', code: null };
+    }
+    // Strictly local-only routes redirect cleanly back to Main Menu in production.
+    history.replaceState(null, '', '/');
+    return { screen: 'menu', code: null };
   }
   return { screen: 'menu', code: null };
 }
@@ -77,6 +88,40 @@ export function App() {
     );
   }
 
+  if (screen === 'sandbox') {
+    return (
+      <Suspense fallback={null}>
+        <MechanicsSandbox
+          onBack={() => {
+            history.pushState(null, '', '/');
+            setScreen('menu');
+          }}
+          onOpenDesignLab={() => {
+            history.pushState(null, '', '/design-lab');
+            setScreen('design-lab');
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  if (screen === 'design-lab') {
+    return (
+      <Suspense fallback={null}>
+        <DesignLab
+          onBack={() => {
+            history.pushState(null, '', '/');
+            setScreen('menu');
+          }}
+          onOpenSandbox={() => {
+            history.pushState(null, '', '/sandbox');
+            setScreen('sandbox');
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   if (screen === 'decks') {
     return (
       <Suspense
@@ -120,6 +165,14 @@ export function App() {
         onDecks={() => {
           history.pushState(null, '', '/decks');
           setScreen('decks');
+        }}
+        onOpenSandbox={() => {
+          history.pushState(null, '', '/sandbox');
+          setScreen('sandbox');
+        }}
+        onOpenDesignLab={() => {
+          history.pushState(null, '', '/design-lab');
+          setScreen('design-lab');
         }}
       />
       <PwaInstallPrompt />
@@ -176,6 +229,8 @@ function MainMenu({
   onCodeInput,
   onEnter,
   onDecks,
+  onOpenSandbox,
+  onOpenDesignLab,
 }: {
   nickname: string;
   onNickname: (value: string) => void;
@@ -183,6 +238,8 @@ function MainMenu({
   onCodeInput: (value: string) => void;
   onEnter: (code: string, create?: boolean, quickbot?: boolean) => void;
   onDecks: () => void;
+  onOpenSandbox: () => void;
+  onOpenDesignLab: () => void;
 }) {
   const quality = useQuality((s) => s.quality);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -451,6 +508,39 @@ function MainMenu({
               {shake ? 'Вкл' : 'Выкл'}
             </button>
           </div>
+
+          {isLocalDevHost() && (
+            <div className="cw-setting-row">
+              <div className="cw-setting-info">
+                <strong>Локальные dev-инструменты</strong>
+                <span>Доступны только на localhost / 127.0.0.1</span>
+              </div>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-blue btn-sm"
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    setSettingsOpen(false);
+                    onOpenSandbox();
+                  }}
+                >
+                  Стенд механик
+                </button>
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-purple btn-sm"
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    setSettingsOpen(false);
+                    onOpenDesignLab();
+                  }}
+                >
+                  Дизайн-лаб
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="cw-settings-foot">

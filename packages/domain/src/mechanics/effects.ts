@@ -1141,6 +1141,44 @@ export function runEffect(
       }
       return;
     }
+    case 'resolve_peek_discard_draw': {
+      const peeked = draft.peeks[source.player] ?? [];
+      const resolved = resolveTarget(draft, ctx, effect.card, source, choices, payload);
+      const picked = resolved.find((t): t is Extract<ResolvedTarget, { kind: 'card' }> => t.kind === 'card');
+      const fallback = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+      const pickedId = picked?.instanceId ?? fallback?.instanceId;
+      if (!pickedId || !peeked.includes(pickedId)) {
+        throw new DomainError('invalid_choice', 'resolve_peek_discard_draw needs a card from peek window');
+      }
+      delete draft.peeks[source.player];
+      const p = player(draft, source.player);
+      const peekSet = new Set(peeked);
+      p.deck = p.deck.filter((id) => !peekSet.has(id));
+
+      const discardedInst = instance(draft, pickedId);
+      discardedInst.location = 'discard';
+      discardedInst.zone = null;
+      discardedInst.slot = null;
+      p.discard.push(pickedId);
+      emit(ctx, { type: 'card_discarded', player: source.player, instanceId: pickedId, cardId: discardedInst.cardId, from: 'deck' });
+      noteDiscard(draft, ctx, source.player, { instanceId: pickedId, cardId: discardedInst.cardId, from: 'deck' });
+
+      const drawnIds = peeked.filter((id) => id !== pickedId);
+      for (const id of drawnIds) {
+        const inst = instance(draft, id);
+        inst.location = 'hand';
+        inst.zone = null;
+        inst.slot = null;
+        p.hand.push(id);
+        bumpCounter(draft, 'cards_drawn', source.player);
+      }
+      if (drawnIds.length > 0) {
+        // Hidden info rule: card_drawn never contains drawn card IDs.
+        emit(ctx, { type: 'card_drawn', player: source.player, count: drawnIds.length });
+        enqueueTrigger(draft, ctx, 'on_draw', { player: source.player, count: drawnIds.length });
+      }
+      return;
+    }
     case 'lane_strike_all': {
       laneStrikeAllCore(draft, ctx, source.player, source, effect.filter);
       return;

@@ -73,6 +73,7 @@ function pendingAbility(deps: DomainDeps, state: MatchState) {
   const pending = state.pending;
   if (!pending) return undefined;
   const current = pending.current;
+  if (current.syntheticAbility) return current.syntheticAbility;
   if (current.inheritedCardId !== undefined && current.inheritedAbilityIndex !== undefined) {
     return deps.catalog.getCard(current.inheritedCardId)?.abilities?.[current.inheritedAbilityIndex];
   }
@@ -122,6 +123,8 @@ function pendingView(deps: DomainDeps, state: MatchState, me: PlayerId): Pending
     ...(ask?.max !== undefined ? { askMax: ask.max } : {}),
     ...(damageDistribution ? { damageDistribution } : {}),
     ...(tokenRemoval ? { tokenRemoval } : {}),
+    ...(current.syntheticTitle ? { syntheticTitle: current.syntheticTitle } : {}),
+    ...(current.syntheticAbility?.text ? { syntheticText: current.syntheticAbility.text } : {}),
     ...(validTargets !== undefined ? { validTargets } : {}),
   };
 }

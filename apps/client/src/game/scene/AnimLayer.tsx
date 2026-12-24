@@ -42,7 +42,40 @@ interface Anim {
   duration: number;
   color?: string;
   text?: string;
+  faceCamera?: boolean;
 }
+
+const _camFwd = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _fanPos = new THREE.Vector3();
+
+/** Screen-facing 3D fan position in front of the active camera for deck peek choreography. */
+function peekFanWorldPos(
+  camera: THREE.Camera | null,
+  idx: number,
+  total: number,
+): [number, number, number] {
+  if (!camera) {
+    const spread = (idx - (total - 1) / 2) * 76;
+    return [spread, 175, 110];
+  }
+  camera.getWorldDirection(_camFwd);
+  _camRight.crossVectors(_camFwd, camera.up).normalize();
+  if (_camRight.lengthSq() < 1e-6) _camRight.set(1, 0, 0);
+  _camUp.crossVectors(_camRight, _camFwd).normalize();
+  const offsetX = (idx - (total - 1) / 2) * 58;
+  const offsetY = -6 + (idx === (total - 1) / 2 ? 6 : 0);
+  _fanPos
+    .copy(camera.position)
+    .addScaledVector(_camFwd, 165)
+    .addScaledVector(_camRight, offsetX)
+    .addScaledVector(_camUp, offsetY);
+  return [_fanPos.x, _fanPos.y, _fanPos.z];
+}
+
+const lastPeekFanPositions = new Map<string, [number, number, number]>();
+let lastPeekCards: Array<{ instanceId: string; cardId: string }> = [];
 
 let animId = 0;
 const anims: Anim[] = [];
@@ -192,6 +225,8 @@ interface AnimEvent {
   targetPlayer?: string | null;
   amount?: number;
   delta?: number;
+  count?: number;
+  from?: 'hand' | 'field' | 'companion' | 'deck';
   zone?: number;
   slot?: 'creature' | 'building';
   change?: string;
@@ -204,9 +239,19 @@ export function eventsToAnims(
   view: PlayerView | null,
   events: GameEvent[],
   prevView?: PlayerView | null,
+  camera?: THREE.Camera | null,
 ): void {
   if (!view) return;
   const handPos = handWorldPos(view, useGame.getState().ui.cameraMode);
+  const peekJustCleared = lastPeekCards.length > 0 && view.myPeek.length === 0;
+  const keptFromPeek = peekJustCleared
+    ? lastPeekCards.filter((pc) => view.myHand.some((hc) => hc.instanceId === pc.instanceId))
+    : [];
+  const peekPosSnapshot = new Map(lastPeekFanPositions);
+  if (peekJustCleared) {
+    lastPeekCards = [];
+    lastPeekFanPositions.clear();
+  }
   const isCombat =
     events.some((e) => (e.type === 'phase_changed' && (e as unknown as AnimEvent).phase === 'combat')) ||
     view.phase === 'combat';
@@ -394,6 +439,28 @@ export function eventsToAnims(
         break;
       }
       case 'card_discarded': {
+        const pid = event.player ?? view.me;
+        const fromPeekPos = event.instanceId ? peekPosSnapshot.get(event.instanceId) : undefined;
+        const from =
+          fromPeekPos ??
+          (event.from === 'hand'
+            ? (pid === view.me ? handPos : heroAt(view, pid, prevView))
+            : (positionOfInstance(prevView ?? view, event.instanceId ?? null) ?? deckAt(view, pid, prevView)));
+        const to = discardAt(view, pid, prevView);
+        if (event.cardId) {
+          pushAnim({
+            kind: 'fly',
+            cardId: event.cardId,
+            from,
+            to,
+            resolveTo: () => {
+              const cur = useGame.getState().view;
+              return cur ? (getLiveDiscardWorld(cur, pid) ?? worldOfDiscard(cur, pid)) : null;
+            },
+            duration: fromPeekPos ? 460 : 380,
+            faceCamera: Boolean(fromPeekPos),
+          });
+        }
         soundEngine.playCardDiscard();
         break;
       }
@@ -415,19 +482,44 @@ export function eventsToAnims(
       }
       case 'card_drawn': {
         const pid = event.player;
+        if (pid === view.me && keptFromPeek.length > 0) {
+          keptFromPeek.forEach((kept, idx) => {
+            const from = peekPosSnapshot.get(kept.instanceId) ?? peekFanWorldPos(camera ?? null, idx, keptFromPeek.length);
+            const spread = (idx - (keptFromPeek.length - 1) / 2) * 44;
+            pushAnim(
+              {
+                kind: 'fly',
+                cardId: kept.cardId,
+                from,
+                to: [handPos[0] + spread, handPos[1], handPos[2]],
+                duration: 460,
+                faceCamera: true,
+              },
+              idx * 95,
+            );
+          });
+          soundEngine.playCardDraw();
+          break;
+        }
         const to = pid === view?.me ? handPos : heroAt(view, pid, prevView);
-        pushAnim({
-          kind: 'fly',
-          from: deckAt(view, pid, prevView),
-          to,
-          resolveFrom: pid
-            ? () => {
-                const cur = useGame.getState().view;
-                return cur ? (getLiveDeckWorld(cur, pid) ?? worldOfDeck(cur, pid)) : null;
-              }
-            : undefined,
-          duration: 340,
-        });
+        const count = Math.min(5, Math.max(1, event.count ?? 1));
+        for (let i = 0; i < count; i += 1) {
+          pushAnim(
+            {
+              kind: 'fly',
+              from: deckAt(view, pid, prevView),
+              to,
+              resolveFrom: pid
+                ? () => {
+                    const cur = useGame.getState().view;
+                    return cur ? (getLiveDeckWorld(cur, pid) ?? worldOfDeck(cur, pid)) : null;
+                  }
+                : undefined,
+              duration: 340,
+            },
+            i * 75,
+          );
+        }
         soundEngine.playCardDraw();
         break;
       }
@@ -511,23 +603,50 @@ export function AnimDriver() {
   const processed = useRef(0);
   const prevViewRef = useRef<PlayerView | null>(null);
   const invalidate = useThree((s) => s.invalidate);
+  const camera = useThree((s) => s.camera);
 
   useEffect(() => {
     return registerAnimInvalidator(() => invalidate());
   }, [invalidate]);
 
   useEffect(() => {
+    if (view && view.myPeek.length > 0) {
+      const prevIds = lastPeekCards.map((c) => c.instanceId).join(',');
+      const nextIds = view.myPeek.map((c) => c.instanceId).join(',');
+      if (prevIds !== nextIds) {
+        lastPeekCards = view.myPeek.map((c) => ({ instanceId: c.instanceId, cardId: c.cardId }));
+        lastPeekFanPositions.clear();
+        const origin = deckAt(view, view.me, prevViewRef.current);
+        view.myPeek.forEach((c, idx) => {
+          const fanPos = peekFanWorldPos(camera, idx, view.myPeek.length);
+          lastPeekFanPositions.set(c.instanceId, fanPos);
+          pushAnim(
+            {
+              kind: 'fly',
+              cardId: c.cardId,
+              from: origin,
+              to: fanPos,
+              duration: 380,
+              faceCamera: true,
+            },
+            idx * 80,
+          );
+        });
+        soundEngine.playCardDraw();
+      }
+    }
+
     const state = useGame.getState();
     const total = state.eventsLog.length;
     if (total > processed.current) {
       const fresh = state.eventsLog.slice(processed.current);
       processed.current = total;
-      eventsToAnims(view, fresh as GameEvent[], prevViewRef.current);
+      eventsToAnims(view, fresh as GameEvent[], prevViewRef.current, camera);
     } else if (total < processed.current) {
       processed.current = total; // log trimmed
     }
     prevViewRef.current = view;
-  }, [seq, view]);
+  }, [seq, view, camera]);
   return null;
 }
 
@@ -659,21 +778,28 @@ function FlyGhost({ anim }: { anim: Anim }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.MeshBasicMaterial>(null);
   const texture = useMemo(() => (anim.cardId ? cardTexture(anim.cardId) : null), [anim.cardId]);
+  const invalidate = useThree((s) => s.invalidate);
 
-  useFrame(() => {
+  useFrame((state) => {
     if (!meshRef.current || !matRef.current) return;
     const now = performance.now();
     const t = Math.min(1, Math.max(0, (now - anim.start) / anim.duration));
     const e = ease(t);
     const from = anim.resolveFrom?.() ?? anim.from;
     const to = anim.resolveTo?.() ?? anim.to;
+    const arcHeight = anim.faceCamera ? 28 : 90;
     meshRef.current.position.set(
       from[0] + (to[0] - from[0]) * e,
-      from[1] + (to[1] - from[1]) * e + Math.sin(Math.PI * t) * 90,
+      from[1] + (to[1] - from[1]) * e + Math.sin(Math.PI * t) * arcHeight,
       from[2] + (to[2] - from[2]) * e,
     );
-    meshRef.current.rotation.set(-Math.PI / 2 + Math.sin(t * Math.PI) * 0.7, 0, 0);
+    if (anim.faceCamera) {
+      meshRef.current.quaternion.copy(state.camera.quaternion);
+    } else {
+      meshRef.current.rotation.set(-Math.PI / 2 + Math.sin(t * Math.PI) * 0.7, 0, 0);
+    }
     matRef.current.opacity = 1 - Math.max(0, t - 0.8) * 5;
+    if (t < 1) invalidate();
   });
 
   if (!texture) return null;
@@ -690,6 +816,7 @@ function NumberGhost({ anim }: { anim: Anim }) {
   const spriteRef = useRef<THREE.Sprite>(null);
   const matRef = useRef<THREE.SpriteMaterial>(null);
   const texture = useMemo(() => textSprite(anim.text ?? '', anim.color ?? '#ffffff'), [anim.text, anim.color]);
+  const invalidate = useThree((s) => s.invalidate);
 
   useFrame(() => {
     if (!spriteRef.current || !matRef.current) return;
@@ -702,6 +829,7 @@ function NumberGhost({ anim }: { anim: Anim }) {
       anim.from[2] + (anim.to[2] - anim.from[2]) * e,
     );
     matRef.current.opacity = Math.max(0, 1 - t * t);
+    if (t < 1) invalidate();
   });
 
   return (
@@ -719,12 +847,14 @@ function NumberGhost({ anim }: { anim: Anim }) {
 function FlashGhost({ anim }: { anim: Anim }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.MeshBasicMaterial>(null);
+  const invalidate = useThree((s) => s.invalidate);
 
   useFrame(() => {
     if (!meshRef.current || !matRef.current) return;
     const now = performance.now();
     const t = Math.min(1, Math.max(0, (now - anim.start) / anim.duration));
     matRef.current.opacity = 0.5 * (1 - t);
+    if (t < 1) invalidate();
   });
 
   return (
@@ -738,6 +868,7 @@ function FlashGhost({ anim }: { anim: Anim }) {
 function BurstGhost({ anim }: { anim: Anim }) {
   const spriteRef = useRef<THREE.Sprite>(null);
   const matRef = useRef<THREE.SpriteMaterial>(null);
+  const invalidate = useThree((s) => s.invalidate);
   const texture = useMemo(
     () => comicBurstSprite(anim.text ?? 'POW!', anim.color ?? '#ffe033', '#e62429'),
     [anim.text, anim.color],
@@ -752,6 +883,7 @@ function BurstGhost({ anim }: { anim: Anim }) {
     const baseSize = 220 * SPRITE_SCALE * 2.2;
     spriteRef.current.scale.set(baseSize * s, baseSize * s, 1);
     matRef.current.opacity = Math.max(0, 1 - Math.pow(t, 2.2));
+    if (t < 1) invalidate();
   });
 
   return (

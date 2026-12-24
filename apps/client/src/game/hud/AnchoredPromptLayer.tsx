@@ -87,6 +87,12 @@ export const SHOWCASE_ASK_KINDS = new Set([
 
 export function pendingSourceInfoOf(view: PlayerView): { name: string; text: string } | null {
   if (!view.pending) return null;
+  if (view.pending.syntheticTitle || view.pending.syntheticText) {
+    return {
+      name: view.pending.syntheticTitle ?? 'Механика',
+      text: view.pending.syntheticText ?? '',
+    };
+  }
   if (view.pending.cardId) {
     const card = catalog.getCard(view.pending.cardId);
     const ability = card?.abilities?.[view.pending.abilityIndex ?? 0];

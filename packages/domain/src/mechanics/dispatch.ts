@@ -201,6 +201,7 @@ function abilityOf(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   qa: QueuedAbility,
 ): AbilitySpec | null {
+  if (qa.syntheticAbility) return qa.syntheticAbility;
   if (qa.inheritedCardId !== undefined && qa.inheritedAbilityIndex !== undefined) {
     if (qa.instanceId) {
       const inst = draft.instances[qa.instanceId];
@@ -361,6 +362,10 @@ function checkStepPrecondition(
   }
 
   if (step.op === 'discard_from_hand' && (draft.players[source.player]?.hand.length ?? 0) === 0) {
+    return 'skip';
+  }
+
+  if (step.op === 'resolve_peek_discard_draw' && (draft.peeks[source.player]?.length ?? 0) === 0) {
     return 'skip';
   }
 

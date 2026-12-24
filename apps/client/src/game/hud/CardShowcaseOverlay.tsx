@@ -39,11 +39,15 @@ const LAND_CLASS_SAFE = new Set(['corn', 'blue', 'good', 'ice', 'sand', 'swamp',
 function CardArtworkTile({
   card,
   isReadOnly,
+  cardIndex,
+  isPeekEntrance,
   onPick,
   onZoom,
 }: {
   card: ShowcaseCardItem;
   isReadOnly: boolean;
+  cardIndex?: number;
+  isPeekEntrance?: boolean;
   onPick: () => void;
   onZoom: () => void;
 }) {
@@ -91,7 +95,10 @@ function CardArtworkTile({
   };
 
   return (
-    <div className={`cw-showcase-card-slot ${card.dimmed ? 'is-dimmed' : ''}`}>
+    <div
+      className={`cw-showcase-card-slot ${card.dimmed ? 'is-dimmed' : ''} ${isPeekEntrance ? 'cw-showcase-card-slot--peek' : ''}`}
+      style={cardIndex !== undefined ? ({ '--card-idx': cardIndex } as React.CSSProperties) : undefined}
+    >
       <button
         type="button"
         className={`cw-showcase-card ${card.dimmed ? 'is-dimmed' : ''} ${isReadOnly ? 'is-readonly' : ''} ${handVisual?.primaryKind ? `cw-showcase-card--${handVisual.primaryKind}` : ''}`}
@@ -702,10 +709,12 @@ export function CardShowcaseOverlay({
                   <h3 className="cw-showcase-group-title">{group.label}</h3>
                 )}
                 <div className="cw-showcase-cards">
-                  {group.cards.map((card) => (
+                  {group.cards.map((card, idx) => (
                     <CardArtworkTile
                       key={card.instanceId}
                       card={card}
+                      cardIndex={idx}
+                      isPeekEntrance={descriptor.mode === 'peek' || descriptor.mode === 'revealed_card'}
                       isReadOnly={descriptor.isReadOnly}
                       onPick={() => handlePick(card)}
                       onZoom={() => openZoom(card)}

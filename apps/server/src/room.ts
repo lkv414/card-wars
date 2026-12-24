@@ -10,11 +10,19 @@ import { journalLines, viewFor } from '@card-wars/application';
 import {
   ClientMessageSchema,
   PROTOCOL_VERSION,
+  SandboxClientMessageSchema,
   type LobbyCommand,
   type LobbyMode,
   type LobbyView,
+  type SandboxLayout,
   type TimerInfo,
 } from '@card-wars/protocol';
+import {
+  SANDBOX_MECHANICS_META,
+  buildSandboxMatch,
+  passTurnBackToP1,
+  triggerSandboxMechanic,
+} from './sandbox';
 import { catalog, deckPresets } from '@card-wars/content';
 import { config } from './config';
 import {
@@ -103,6 +111,7 @@ interface RoomMeta {
 interface WsAttachment {
   playerId: string;
   token: string;
+  sandbox?: boolean;
 }
 
 const domainDeps = { config, catalog };
@@ -167,6 +176,38 @@ export class Room extends DurableObject {
   }
   private loaded = false;
   private loadPromise: Promise<RoomState> | null = null;
+  private sandboxLoaded = false;
+  private sandboxLayout: SandboxLayout = '1v1';
+  private sandboxMatch: MatchState | null = null;
+  private sandboxJournal: string[] = [];
+
+  private async ensureSandboxLoaded(): Promise<MatchState> {
+    if (!this.sandboxLoaded) {
+      const [layout, match, journal] = await Promise.all([
+        this.ctx.storage.get<SandboxLayout>('sandbox_layout'),
+        this.ctx.storage.get<MatchState>('sandbox_match'),
+        this.ctx.storage.get<string[]>('sandbox_journal'),
+      ]);
+      if (layout) this.sandboxLayout = layout;
+      if (match) this.sandboxMatch = match;
+      if (journal) this.sandboxJournal = journal;
+      this.sandboxLoaded = true;
+    }
+    if (!this.sandboxMatch) {
+      this.sandboxMatch = buildSandboxMatch(this.sandboxLayout, domainDeps);
+      this.sandboxJournal = [`Стенд механик инициализирован (${this.sandboxLayout})`];
+      await this.persistSandbox();
+    }
+    return this.sandboxMatch;
+  }
+
+  private async persistSandbox(): Promise<void> {
+    await this.ctx.storage.put({
+      sandbox_layout: this.sandboxLayout,
+      sandbox_match: this.sandboxMatch,
+      sandbox_journal: this.sandboxJournal,
+    });
+  }
 
   private async load(): Promise<RoomState> {
     if (this.loaded && this.state) return this.state;
@@ -271,6 +312,32 @@ export class Room extends DurableObject {
   }
 
   async fetch(request: Request): Promise<Response> {
+    const reqUrl = new URL(request.url);
+    if (reqUrl.pathname === '/ws-sandbox') {
+      if (reqUrl.hostname !== '127.0.0.1' && reqUrl.hostname !== 'localhost') {
+        return new Response('Not found', { status: 404 });
+      }
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1]);
+      pair[1].serializeAttachment({ playerId: 'p1', token: 'sandbox', sandbox: true } satisfies WsAttachment);
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+      const match = await this.ensureSandboxLoaded();
+      this.sendTo(pair[1], {
+        t: 'sandbox_ready',
+        layout: this.sandboxLayout,
+        mechanics: SANDBOX_MECHANICS_META,
+      });
+      this.sendTo(pair[1], {
+        t: 'snapshot',
+        view: viewFor(domainDeps, match, 'p1', { journal: this.sandboxJournal }),
+        timer: null,
+      });
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+
     const upgrade = request.headers.get('Upgrade');
     if (upgrade !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
@@ -303,6 +370,11 @@ export class Room extends DurableObject {
     const rate = this.allowWsMessage(ws, now);
     if (!rate.allowed) {
       this.sendTo(ws, { t: 'error', code: 'rate_limited', message: 'Слишком много запросов' });
+      return;
+    }
+
+    if (this.attachmentOf(ws)?.sandbox) {
+      await this.handleSandboxMessage(ws, message);
       return;
     }
 
@@ -365,6 +437,7 @@ export class Room extends DurableObject {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
+    if (this.attachmentOf(ws)?.sandbox) return;
     const state = await this.load();
     const attachment = this.attachmentOf(ws);
     if (!attachment) return;
@@ -586,6 +659,136 @@ export class Room extends DurableObject {
   }
 
   // --- join & lobby ---
+
+  private async handleSandboxMessage(ws: WebSocket, rawText: string): Promise<void> {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(rawText);
+    } catch {
+      this.sendTo(ws, { t: 'error', message: 'Некорректное сообщение стенда' });
+      return;
+    }
+    const parsed = SandboxClientMessageSchema.safeParse(raw);
+    if (!parsed.success) {
+      this.sendTo(ws, { t: 'error', message: 'Некорректная команда стенда' });
+      return;
+    }
+    const curMatch = await this.ensureSandboxLoaded();
+    const msg = parsed.data;
+    switch (msg.t) {
+      case 'sandbox_reset': {
+        this.sandboxLayout = msg.layout ?? this.sandboxLayout;
+        this.sandboxMatch = buildSandboxMatch(this.sandboxLayout, domainDeps);
+        this.sandboxJournal = [`Стол сброшен (${this.sandboxLayout})`];
+        await this.persistSandbox();
+        this.sendTo(ws, {
+          t: 'sandbox_ready',
+          layout: this.sandboxLayout,
+          mechanics: SANDBOX_MECHANICS_META,
+        });
+        this.sendTo(ws, {
+          t: 'snapshot',
+          view: viewFor(domainDeps, this.sandboxMatch, 'p1', { journal: this.sandboxJournal }),
+          timer: null,
+        });
+        return;
+      }
+      case 'sandbox_trigger': {
+        const res = triggerSandboxMechanic(curMatch, msg.mechanicId, domainDeps);
+        if (!res.ok) {
+          this.sendTo(ws, { t: 'error', code: res.rejected.code, message: res.rejected.message });
+          return;
+        }
+        this.sandboxMatch = res.state;
+        const lines = journalLines(domainDeps, this.sandboxMatch, res.events);
+        this.sandboxJournal = [...this.sandboxJournal, `[mech:${msg.mechanicId}]`, ...lines].slice(-200);
+        await this.persistSandbox();
+        if (res.events.length > 0) this.sendTo(ws, { t: 'events', events: res.events });
+        this.sendTo(ws, {
+          t: 'snapshot',
+          view: viewFor(domainDeps, this.sandboxMatch, 'p1', { journal: this.sandboxJournal }),
+          timer: null,
+        });
+        return;
+      }
+      case 'sandbox_actions': {
+        const p1 = curMatch.players.p1;
+        if (p1) {
+          this.sandboxMatch = {
+            ...curMatch,
+            players: { ...curMatch.players, p1: { ...p1, actions: msg.actions } },
+          };
+          await this.persistSandbox();
+        }
+        this.sendTo(ws, {
+          t: 'snapshot',
+          view: viewFor(domainDeps, this.sandboxMatch!, 'p1', { journal: this.sandboxJournal }),
+          timer: null,
+        });
+        return;
+      }
+      case 'sandbox_clear_pending': {
+        const nextPeeks = { ...curMatch.peeks };
+        const nextRevealed = { ...curMatch.revealed };
+        delete nextPeeks.p1;
+        delete nextRevealed.p1;
+        this.sandboxMatch = {
+          ...curMatch,
+          pending: null,
+          peeks: nextPeeks,
+          revealed: nextRevealed,
+        };
+        await this.persistSandbox();
+        this.sendTo(ws, {
+          t: 'snapshot',
+          view: viewFor(domainDeps, this.sandboxMatch, 'p1', { journal: this.sandboxJournal }),
+          timer: null,
+        });
+        return;
+      }
+      case 'sandbox_pass_to_me': {
+        this.sandboxMatch = passTurnBackToP1(curMatch, domainDeps);
+        await this.persistSandbox();
+        this.sendTo(ws, {
+          t: 'snapshot',
+          view: viewFor(domainDeps, this.sandboxMatch, 'p1', { journal: this.sandboxJournal }),
+          timer: null,
+        });
+        return;
+      }
+      case 'command': {
+        const res = applyCommand(curMatch, msg.command as DomainCommand, domainDeps);
+        if (!res.ok) {
+          this.sendTo(ws, { t: 'error', code: res.rejected.code, message: res.rejected.message });
+          return;
+        }
+        this.sandboxMatch = res.state;
+        const lines = journalLines(domainDeps, this.sandboxMatch, res.events);
+        this.sandboxJournal = [...this.sandboxJournal, ...lines].slice(-200);
+        await this.persistSandbox();
+        if (res.events.length > 0) this.sendTo(ws, { t: 'events', events: res.events });
+        this.sendTo(ws, {
+          t: 'snapshot',
+          view: viewFor(domainDeps, this.sandboxMatch, 'p1', { journal: this.sandboxJournal }),
+          timer: null,
+        });
+        return;
+      }
+      case 'tomato': {
+        this.sendTo(ws, { t: 'tomato', from: 'p1', target: msg.target });
+        return;
+      }
+      case 'emote': {
+        if (msg.kind === 'dice') {
+          const roll = (crypto.getRandomValues(new Uint32Array(1))[0]! % 6) + 1;
+          this.sendTo(ws, { t: 'emote', from: 'p1', kind: 'dice', value: roll });
+        } else if (msg.text) {
+          this.sendTo(ws, { t: 'emote', from: 'p1', kind: 'phrase', text: msg.text });
+        }
+        return;
+      }
+    }
+  }
 
   private async handleJoin(
     ws: WebSocket,

@@ -18,6 +18,23 @@ export default {
         return Response.json({ status: 'ok', service: 'card-wars', version: rootPkg.version });
       }
 
+      if (url.pathname === '/ws-sandbox') {
+        // Strictly local-only endpoint (never exposed on production Workers).
+        if (!isLocalHostname(url.hostname)) {
+          return new Response('Not found', { status: 404 });
+        }
+        if (request.headers.get('Upgrade') !== 'websocket') {
+          return new Response('Expected WebSocket', { status: 426 });
+        }
+        if (!isAllowedWsOrigin(request, url)) {
+          return new Response('Forbidden origin', { status: 403 });
+        }
+        const rawSession = url.searchParams.get('session') ?? 'default';
+        const session = rawSession.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+        const room = env.ROOM.getByName(`sandbox-${session}`);
+        return await room.fetch(request);
+      }
+
       if (url.pathname === '/ws') {
         if (request.headers.get('Upgrade') !== 'websocket') {
           return new Response('Expected WebSocket', { status: 426 });

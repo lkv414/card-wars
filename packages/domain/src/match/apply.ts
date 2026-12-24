@@ -13,13 +13,14 @@ import { handleHeroAbility } from './hero';
 import { handleKeepHand, handleMulligan, maybeStartMatch } from './mulligan';
 import { handlePlayCard } from './play';
 import { endTurn, startTurn } from './turn';
-import { enqueueLeavePlay, resolvePending, skipPending } from '../mechanics/dispatch';
+import { drainTriggers, enqueueLeavePlay, resolvePending, skipPending } from '../mechanics/dispatch';
 import { isMuted } from '../mechanics/modifiers';
 import { resetInstanceState } from '../damage';
 import { unfreezeLand } from '../mechanics/primitives';
 import { emit, instance, moveId, player } from '../util';
 import type { Draft } from 'immer';
 import type { Ctx } from '../util';
+import type { AbilitySpec, QueuedAbility } from '../mechanics/types';
 import type { MatchState, PlayerId } from '../types';
 
 /**
@@ -57,6 +58,51 @@ export function applyCommand(
           endTurn(draft, ctx);
         }
       }
+    });
+    return { ok: true, state: next, events };
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return { ok: false, rejected: { code: error.code, message: error.message } };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Execute an engine-level synthetic ability directly against a running match
+ * (used strictly by the local mechanics sandbox — never references a card).
+ */
+export function runSandboxAbility(
+  state: MatchState,
+  playerId: PlayerId,
+  ability: AbilitySpec,
+  deps: DomainDeps,
+  options?: { title?: string; sourceInstanceId?: string | null },
+): ApplyResult {
+  const events: Ctx['events'] = [];
+  const ctx: Ctx = { config: deps.config, catalog: deps.catalog, events, frame: { queue: [], steps: 0 } };
+  try {
+    const next = produce(state, (draft) => {
+      requireRunning(draft);
+      if (!draft.players[playerId]) {
+        throw new DomainError('unknown_player', `unknown player ${playerId}`);
+      }
+      // Reset prior transient prompts so switching sandbox scenarios never deadlocks.
+      draft.pending = null;
+      delete draft.peeks[playerId];
+      delete draft.revealed[playerId];
+      const qa: QueuedAbility = {
+        player: playerId,
+        beneficiary: playerId,
+        instanceId: options?.sourceInstanceId ?? null,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticAbility: ability,
+        ...(options?.title ? { syntheticTitle: options.title } : {}),
+      };
+      ctx.frame.queue.push(qa);
+      drainTriggers(draft, ctx);
+      if (!draft.pending) afterEffects(draft, ctx);
     });
     return { ok: true, state: next, events };
   } catch (error) {

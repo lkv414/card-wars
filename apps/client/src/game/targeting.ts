@@ -570,6 +570,9 @@ function pendingAbilityOf(
   view: PlayerView,
   pending: NonNullable<PlayerView['pending']>,
 ) {
+  if (pending.syntheticTitle !== undefined || pending.syntheticText !== undefined) {
+    return { card: null, hero: null, ability: undefined };
+  }
   const card = pending.cardId !== undefined ? catalog.getCard(pending.cardId) : null;
   const hero = !card && view.players[pending.player]?.heroId
     ? catalog.getHero(view.players[pending.player]!.heroId)
@@ -591,6 +594,7 @@ function pendingAskFallback(pending: NonNullable<PlayerView['pending']>): Target
     ...(pending.askOptions ? { options: pending.askOptions } : {}),
     ...(pending.askMin !== undefined ? { min: pending.askMin } : {}),
     ...(pending.askMax !== undefined ? { max: pending.askMax } : {}),
+    ...(pending.damageDistribution?.mode ? { mode: pending.damageDistribution.mode } : {}),
     ...(pending.tokenRemoval
       ? {
           tokenRemoval: {
@@ -682,14 +686,20 @@ export function startForPending(
   const fallback = declared.length === 0 ? pendingAskFallback(pending) : null;
   const asks = declared.length > 0 ? declared : (fallback ? [fallback] : []);
   if (asks.length === 0) return null;
-  const text = ability?.text ?? pending.askLabel ?? '';
+  const text = ability?.text ?? pending.syntheticText ?? pending.askLabel ?? '';
   return {
     mode: 'pending',
     sourceInstanceId: pending.instanceId ?? null,
     asks,
     askIndex: declared.length > 0 ? (pending.askIndex ?? 0) : 0,
     collected: [],
-    label: card?.name ? `«${card.name}»: ${text}` : (hero?.name ? `«${hero.name}»: ${text}` : text),
+    label: pending.syntheticTitle
+      ? `«${pending.syntheticTitle}»: ${text}`
+      : card?.name
+        ? `«${card.name}»: ${text}`
+        : hero?.name
+          ? `«${hero.name}»: ${text}`
+          : text,
   };
 }
 

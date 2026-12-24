@@ -742,6 +742,8 @@ type EffectOp =
   | { op: 'peek_deck_top'; count: number }
   /** Close the peek window; a `discard` option answer sends the peeked cards to the discard pile. */
   | { op: 'resolve_peek' }
+  /** Close the private peek window: discard the chosen peek card, draw all remaining peeked cards into hand. */
+  | { op: 'resolve_peek_discard_draw'; card: TargetRef }
   /** Ready a creature (alias of `unflip`, kept for readable data). */
   | { op: 'ready_creature'; target: TargetRef }
   /** Set a per-instance status flag (docs §H3). */
@@ -860,6 +862,10 @@ export interface QueuedAbility {
   /** Pre-collected command choices, carried into the trigger queue when available. */
   choices?: TargetChoice[];
   payload?: TriggerPayload;
+  /** Engine-level synthetic ability for local sandbox testing (never references a card). */
+  syntheticAbility?: AbilitySpec;
+  /** Optional display title for synthetic ability prompts. */
+  syntheticTitle?: string;
 }
 
 /**

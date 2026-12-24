@@ -12,7 +12,7 @@ export * from './rng';
 export * from './zones';
 
 export { createMatch, type MatchSetup, type PlayerSetup } from './match/create';
-export { applyCommand } from './match/apply';
+export { applyCommand, runSandboxAbility } from './match/apply';
 export {
   PHYSICAL_LAND_TYPES,
   validateDeckRules,

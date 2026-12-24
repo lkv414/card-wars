@@ -517,6 +517,34 @@
     flex-direction: column;
   }
 
+  @keyframes cw-peek-card-enter {
+    0% {
+      opacity: 0;
+      transform: translateY(34px) scale(0.84) rotate(-2deg);
+    }
+    70% {
+      opacity: 1;
+      transform: translateY(-4px) scale(1.03) rotate(0.5deg);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1) rotate(0deg);
+    }
+  }
+
+  .cw-showcase-card-slot--peek {
+    opacity: 0;
+    animation: cw-peek-card-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation-delay: calc(var(--card-idx, 0) * 75ms + 130ms);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cw-showcase-card-slot--peek {
+      opacity: 1;
+      animation: none;
+    }
+  }
+
   @container showcase-content (inline-size < 360px) {
     .cw-showcase-cards {
       grid-template-columns: repeat(2, minmax(0, 1fr));

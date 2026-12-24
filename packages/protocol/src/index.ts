@@ -210,6 +210,9 @@ export const PendingChoiceViewSchema = z.object({
   askMax: z.number().optional(),
   damageDistribution: DamageDistributionViewSchema.optional(),
   tokenRemoval: TokenRemovalViewSchema.optional(),
+  /** Engine-level synthetic ability metadata (local mechanics sandbox only). */
+  syntheticTitle: z.string().optional(),
+  syntheticText: z.string().optional(),
   /** PRIVATE to pending.player only: server-computed legal choices for the current ask. */
   validTargets: z.array(TargetChoiceSchema).optional(),
 });
@@ -611,3 +614,43 @@ export const ServerMessageSchema = z.discriminatedUnion('t', [
 ]);
 
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
+
+// --- Local-only Mechanics Sandbox wire schemas (/ws-sandbox) ---
+
+export const SandboxLayoutSchema = z.enum(['1v1', 'ffa4', '2v2_wall', '2v2_neighbors']);
+export type SandboxLayout = z.infer<typeof SandboxLayoutSchema>;
+
+export const SandboxMechanicMetaSchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  title: z.string(),
+  description: z.string(),
+  featured: z.boolean().optional(),
+});
+export type SandboxMechanicMeta = z.infer<typeof SandboxMechanicMetaSchema>;
+
+export const SandboxClientMessageSchema = z.discriminatedUnion('t', [
+  z.object({ t: z.literal('sandbox_reset'), layout: SandboxLayoutSchema.optional() }),
+  z.object({ t: z.literal('sandbox_trigger'), mechanicId: z.string().min(1).max(80) }),
+  z.object({ t: z.literal('sandbox_actions'), actions: z.number().int().min(0).max(20) }),
+  z.object({ t: z.literal('sandbox_clear_pending') }),
+  z.object({ t: z.literal('sandbox_pass_to_me') }),
+  z.object({ t: z.literal('command'), command: ClientCommandSchema }),
+  z.object({ t: z.literal('tomato'), target: z.string() }),
+  z.object({
+    t: z.literal('emote'),
+    kind: z.enum(['phrase', 'dice']),
+    text: z.string().min(1).max(80).optional(),
+  }),
+]);
+export type SandboxClientMessage = z.infer<typeof SandboxClientMessageSchema>;
+
+export const SandboxServerMessageSchema = z.union([
+  ServerMessageSchema,
+  z.object({
+    t: z.literal('sandbox_ready'),
+    layout: SandboxLayoutSchema,
+    mechanics: z.array(SandboxMechanicMetaSchema),
+  }),
+]);
+export type SandboxServerMessage = z.infer<typeof SandboxServerMessageSchema>;

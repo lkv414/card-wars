@@ -1,0 +1,440 @@
+@layer layout {
+  .sandbox-shell {
+    position: fixed;
+    inset: 0;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+    display: flex;
+    background: var(--cw-bg-canvas);
+    color: var(--cw-cream);
+  }
+
+  .sandbox-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .sandbox-loading {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    padding: 20px;
+    color: var(--cw-cream);
+    font-weight: 700;
+  }
+
+  .sandbox-offline-card {
+    max-width: 360px;
+    padding: 18px;
+    color: var(--cw-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    text-align: center;
+  }
+
+  .sandbox-offline-card h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+
+  .sandbox-offline-card p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--cw-ink-muted);
+  }
+
+  .sandbox-offline-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+  }
+
+  .sandbox-topbar {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    z-index: 42;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    pointer-events: none;
+  }
+
+  .sandbox-topbar-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    pointer-events: auto;
+    background: rgba(36, 51, 38, 0.82);
+    border: 2px solid var(--cw-ink);
+    border-radius: 10px;
+    padding: 4px;
+    box-shadow: var(--ui-shadow-sm);
+  }
+
+  .sandbox-topbar .cw-btn-3d.btn-sm {
+    min-height: 28px;
+    padding: 3px 9px;
+    font-size: 12px;
+  }
+
+  .sandbox-status-dot {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 7px;
+    border-radius: 999px;
+    border: 2px solid var(--cw-ink);
+    letter-spacing: 0.04em;
+  }
+
+  .sandbox-status-dot.is-connected {
+    background: #256e32;
+    color: #fff5dc;
+  }
+
+  .sandbox-status-dot.is-connecting {
+    background: #a84b00;
+    color: #fff5dc;
+  }
+
+  .sandbox-status-dot.is-closed {
+    background: #b92b22;
+    color: #fff5dc;
+  }
+
+  .sandbox-drawer {
+    width: 324px;
+    flex: 0 0 324px;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 0;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    z-index: 60;
+    box-sizing: border-box;
+  }
+
+  .sandbox-drawer.is-closed {
+    display: none;
+  }
+
+  .sandbox-drawer-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .sandbox-drawer-close {
+    display: none;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+
+  .sandbox-title {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.15;
+    color: var(--cw-cream);
+  }
+
+  .sandbox-counters {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--cw-sage-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sandbox-search-wrap {
+    flex: 0 0 auto;
+  }
+
+  .sandbox-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sandbox-search {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 2px solid var(--cw-ink);
+    background: var(--cw-paper-bright);
+    color: var(--cw-ink);
+    font-size: 13px;
+    font-family: inherit;
+  }
+
+  .sandbox-search::placeholder {
+    color: var(--cw-ink-muted);
+    opacity: 0.9;
+  }
+
+  .sandbox-featured {
+    flex: 0 0 auto;
+    padding: 9px 10px;
+    color: var(--cw-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .sandbox-featured-tag {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #944400;
+  }
+
+  .sandbox-featured strong {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+
+  .sandbox-featured p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--cw-ink-muted);
+  }
+
+  .sandbox-list-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 4px;
+  }
+
+  .sandbox-empty {
+    margin: 12px 0;
+    font-size: 13px;
+    color: var(--cw-sage-muted);
+    text-align: center;
+  }
+
+  .sandbox-category {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .sandbox-category-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--cw-gold);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding-bottom: 2px;
+    border-bottom: 1px dashed rgba(255, 245, 220, 0.25);
+  }
+
+  .sandbox-category-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sandbox-mech-item {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 2px solid var(--cw-ink);
+    background: var(--cw-paper);
+    color: var(--cw-ink);
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.12s ease, background-color 0.12s ease;
+  }
+
+  .sandbox-mech-item:hover {
+    background: var(--cw-paper-bright);
+    transform: translateY(-1px);
+  }
+
+  .sandbox-mech-item:focus-visible {
+    outline: 3px solid var(--cw-gold);
+    outline-offset: 1px;
+  }
+
+  .sandbox-mech-item.is-active {
+    background: #d8f2db;
+    border-color: #1c5728;
+    box-shadow: inset 3px 0 0 #256e32;
+  }
+
+  .sandbox-mech-title {
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+
+  .sandbox-mech-desc {
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--cw-ink-muted);
+  }
+
+  .sandbox-log {
+    flex: 0 0 auto;
+    border-top: 2px dashed rgba(255, 245, 220, 0.28);
+    padding-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 148px;
+  }
+
+  .sandbox-log-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(36, 51, 38, 0.72);
+    color: var(--cw-cream);
+    border: 1px solid rgba(255, 245, 220, 0.28);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .sandbox-log-list {
+    margin: 0;
+    padding: 0 2px 0 0;
+    list-style: none;
+    overflow-y: auto;
+    max-height: 108px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-family: var(--cw-font-mono);
+    font-size: 11px;
+  }
+
+  .sandbox-log-empty {
+    color: var(--cw-sage-muted);
+    padding: 4px 2px;
+  }
+
+  .sandbox-log-row {
+    display: flex;
+    gap: 5px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: rgba(20, 30, 22, 0.45);
+    color: var(--cw-sage-muted);
+    word-break: break-word;
+  }
+
+  .sandbox-log-row.is-out .sandbox-log-dir {
+    color: #ffd65c;
+  }
+
+  .sandbox-log-row.is-in .sandbox-log-dir {
+    color: #7fe0a0;
+  }
+
+  /* Keep the sandbox stage crisp with the existing 3D match HUD (push match HUD slightly down from dev toolbar). */
+  .sandbox-stage .hud-top-left,
+  .sandbox-stage .hud-top-center {
+    top: 52px;
+  }
+
+  @media (max-width: 819px) {
+    .sandbox-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: min(320px, 92vw);
+      box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .sandbox-drawer-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sandbox-topbar .cw-btn-3d.btn-sm {
+      min-height: 36px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+
+    .sandbox-search {
+      font-size: 16px;
+    }
+
+    .sandbox-layouts {
+      display: none;
+    }
+  }
+
+  @media (max-height: 460px) {
+    .sandbox-topbar {
+      top: 4px;
+      left: 4px;
+      right: 4px;
+      gap: 4px;
+    }
+
+    .sandbox-topbar-group {
+      padding: 2px;
+      gap: 3px;
+    }
+
+    .sandbox-topbar .cw-btn-3d.btn-sm {
+      min-height: 28px;
+      padding: 2px 7px;
+      font-size: 11px;
+    }
+
+    .sandbox-drawer {
+      padding: 6px;
+      gap: 5px;
+    }
+
+    .sandbox-log {
+      max-height: 82px;
+    }
+  }
+}

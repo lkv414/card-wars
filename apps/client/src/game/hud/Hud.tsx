@@ -87,6 +87,9 @@ export function Hud({ code }: { code: string }) {
   const pendingInstanceId = view.pending?.instanceId ?? null;
   const pendingCardId = view.pending?.cardId ?? null;
   const pendingAbilityIndex = view.pending?.abilityIndex ?? null;
+  const pendingSyntheticTitle = view.pending?.syntheticTitle ?? null;
+  const pendingAskKind = view.pending?.askKind ?? null;
+  const pendingAskLabel = view.pending?.askLabel ?? null;
 
   useEffect(() => {
     const ui = useGame.getState().ui;
@@ -118,6 +121,9 @@ export function Hud({ code }: { code: string }) {
     pendingInstanceId,
     pendingCardId,
     pendingAbilityIndex,
+    pendingSyntheticTitle,
+    pendingAskKind,
+    pendingAskLabel,
   ]);
 
   const activeAsk = useMemo(() => selectActiveAsk(view, targeting), [view, targeting]);

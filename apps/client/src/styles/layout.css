@@ -298,18 +298,34 @@
     color: var(--cw-cream);
   }
 
-  /* --- Decks Screen --- */
+  /* --- Decks Screen (100dvh app-shell) --- */
   .ui-v2.decks-page {
-    padding: 28px 20px 56px;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 20px 12px;
+  }
+
+  .ui-v2 .decks-top-chrome {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 10px;
   }
 
   .ui-v2 .decks-header {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    flex-wrap: wrap;
-    max-width: 1200px;
-    margin: 0 auto var(--space-2);
+    flex-wrap: nowrap;
+    width: 100%;
+    margin: 0;
   }
 
   .ui-v2 .decks-title {
@@ -321,14 +337,15 @@
   }
 
   .ui-v2 .decks-title h1 {
-    font-size: 32px;
+    font-size: clamp(22px, 3vw, 30px);
     font-weight: 900;
     color: var(--cw-cream);
+    margin: 0;
   }
 
   .ui-v2 .decks-subtitle {
     max-width: 1200px;
-    margin: 0 auto 18px;
+    margin: 0 auto 14px;
     color: var(--cw-sage-muted);
     font-size: 14px;
     font-weight: 700;
@@ -337,17 +354,68 @@
   .ui-v2 .decks-header-actions {
     display: flex;
     align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .ui-v2 .decks-toolbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
+    width: 100%;
   }
 
   .ui-v2 .decks-mode-tabs {
-    max-width: 1200px;
-    margin: 0 auto 18px;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .ui-v2 .decks-mode-tab {
+    width: auto;
+    flex: 0 0 auto;
+    padding: 6px 14px;
+  }
+
+  .ui-v2 .decks-action-short,
+  .ui-v2 .decks-tab-short {
+    display: none;
+  }
+
+  .ui-v2 .decks-import-inline {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    gap: 8px;
+    padding: 5px 8px;
+    flex: 1 1 280px;
+    max-width: 460px;
+    min-width: 0;
+  }
+
+  .ui-v2 .decks-import-inline input {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 34px;
+    padding: 4px 10px;
+    border-radius: 8px;
+  }
+
+  .ui-v2 .decks-scroll-area {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding-right: 4px;
+    padding-bottom: 12px;
   }
 
   .ui-v2 .official-decks-panel {
@@ -1238,7 +1306,7 @@
 
   .ui-v2 .cw-filter-selects-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
     gap: 6px;
   }
 
@@ -1263,11 +1331,12 @@
 
   .ui-v2 select.cw-control {
     appearance: none;
-    padding-right: var(--space-5);
+    padding: 6px 24px 6px 8px;
+    font-size: 12.5px;
     cursor: pointer;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%233b2921'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2.5' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 10px center;
+    background-position: right 6px center;
     background-size: 14px 14px;
   }
 
@@ -2357,8 +2426,7 @@
   }
 
   .ui-v2 .lobby-code-display,
-  .ui-v2 .lobby-players,
-  .ui-v2 .lobby-settings {
+  .ui-v2 .lobby-players {
     position: relative;
     padding: var(--space-3) 18px;
     display: flex;
@@ -4987,7 +5055,7 @@
   /* Short-height landscape (e.g. rotated phones 800x360, 956x440): 3-column workstation */
   @media (min-width: 680.02px) and (orientation: landscape) and (max-height: 540px) {
     .ui-v2.cw-editor {
-      grid-template-columns: clamp(182px, 24vw, 215px) minmax(0, 1fr) clamp(228px, 29vw, 260px);
+      grid-template-columns: clamp(168px, 21vw, 198px) minmax(0, 1fr) clamp(248px, 32.5vw, 282px);
       gap: 6px;
       padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
         max(4px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
@@ -5008,9 +5076,17 @@
       padding: 6px;
     }
 
+    .ui-v2 .cw-hero-split-head {
+      gap: 4px;
+      align-items: center;
+    }
+
     .ui-v2 .cw-hero-split-name {
       font-size: 11.5px;
       line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .ui-v2 .cw-hero-swap-cue {
@@ -5108,12 +5184,53 @@
       display: none;
     }
 
+    .ui-v2 .cw-right-utility-row {
+      flex-wrap: nowrap;
+      gap: 4px;
+    }
+
     .ui-v2 .cw-right-utility-row .cw-random-btn,
     .ui-v2 .cw-right-utility-row .cw-clear-btn {
       position: relative;
       min-width: 30px;
       min-height: 30px;
       padding: 4px 6px;
+    }
+
+    .ui-v2 .cw-grouped-item {
+      padding: 4px 6px;
+      gap: 5px;
+      min-height: 38px;
+    }
+
+    .ui-v2 .cw-grouped-cost {
+      width: 20px;
+      height: 20px;
+      font-size: 10px;
+    }
+
+    .ui-v2 .cw-grouped-controls {
+      gap: 4px;
+    }
+
+    .ui-v2 .cw-grouped-count {
+      min-width: 18px;
+      font-size: 11px;
+    }
+
+    .ui-v2 .cw-grouped-btn {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      min-height: 28px;
+      font-size: 14px;
+    }
+
+    .ui-v2 .cw-grouped-btn::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
     }
   }
 
@@ -5287,12 +5404,15 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: var(--space-2);
+      gap: 8px;
       position: fixed;
-      bottom: 52px;
-      left: 12px;
-      right: 68px;
-      padding: 8px 12px;
+      top: 8px;
+      left: 10px;
+      right: auto;
+      bottom: auto;
+      width: fit-content;
+      max-width: calc(100vw - 74px);
+      padding: 5px 10px;
       z-index: 42;
       pointer-events: auto;
     }
@@ -5349,11 +5469,16 @@
       .cw-deck-slot--filled,
       .cw-hero-split,
       .cw-grouped-inspect-btn,
+      .cw-grouped-btn,
+      .cw-random-btn,
+      .cw-clear-btn,
       .cw-left-back-btn,
       .cw-left-filter-btn,
       .cw-my-lands-chip,
       .cw-view-mode-btn,
-      .cw-land-warn-btn
+      .cw-land-warn-btn,
+      .lobby-ctrl-btn,
+      .lobby-topbar-pill
     ),
     .cw-btn-3d,
     .hud-sidebar-action-btn,
@@ -5361,9 +5486,11 @@
       min-height: 44px;
     }
 
-    .ui-v2 .cw-grouped-btn {
-      width: 44px;
-      height: 44px;
+    @media (max-width: 680px) {
+      .ui-v2 .cw-grouped-btn {
+        width: 44px;
+        height: 44px;
+      }
     }
 
     .ui-v2 .cw-right-utility-row .cw-random-btn,
@@ -5402,18 +5529,19 @@
     }
 
     .ui-v2.decks-page {
-      padding: 20px 14px 40px;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+      padding: 8px 10px 6px;
     }
 
     .ui-v2 .decks-header {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: var(--space-2);
+      gap: 6px;
       align-items: center;
     }
 
     .ui-v2 .decks-header-actions {
-      grid-column: 1 / -1;
+      gap: 6px;
     }
 
     .ui-v2 .decks-grid {
@@ -5434,7 +5562,7 @@
     }
 
     .ui-v2.lobby-room {
-      padding: 20px 14px 40px;
+      padding: 8px;
     }
 
     .ui-v2 .lobby-players__list {
@@ -5472,7 +5600,7 @@
       flex: 1;
     }
 
-    .ui-v2 .join-row {
+    .ui-v2 .decks-import-bar .join-row {
       flex-direction: column;
     }
   }

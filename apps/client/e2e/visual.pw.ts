@@ -31,6 +31,11 @@ for (const screen of SCREENS) {
     );
     expect.soft(overflow, 'horizontal overflow (px)').toBeLessThanOrEqual(1);
 
+    const overflowY = await page.evaluate(
+      () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+    );
+    expect.soft(overflowY, 'vertical overflow (px)').toBeLessThanOrEqual(1);
+
     if (screen.axe) {
       const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
       const blocking = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');

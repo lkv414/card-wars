@@ -83,10 +83,12 @@ export function DeckEditorFilterFields({
   filters,
   lands,
   includeSearch,
+  idPrefix = 'desktop',
 }: {
   filters: DeckEditorFiltersState;
   lands: readonly LandType[];
   includeSearch: boolean;
+  idPrefix?: string;
 }) {
   return (
     <div className="cw-filters-box">
@@ -94,6 +96,8 @@ export function DeckEditorFilterFields({
         <div className="cw-search-wrap">
           <IconSearch size={15} className="cw-search-icon" />
           <input
+            id={`${idPrefix}-card-search`}
+            name="cardSearch"
             type="search"
             className="cw-control cw-search-input"
             placeholder="Поиск карты…"
@@ -109,6 +113,8 @@ export function DeckEditorFilterFields({
         <label className="cw-filter-field">
           <span>Сортировка</span>
           <select
+            id={`${idPrefix}-sort-by`}
+            name="sortBy"
             className="cw-control"
             style={{ borderRadius: '10px' }}
             value={filters.sortBy}
@@ -126,6 +132,8 @@ export function DeckEditorFilterFields({
         <label className="cw-filter-field">
           <span>Стоимость</span>
           <select
+            id={`${idPrefix}-cost-filter`}
+            name="costFilter"
             className="cw-control"
             style={{ borderRadius: '10px' }}
             value={filters.costFilter}
@@ -270,6 +278,8 @@ export function DeckEditorFilterFields({
         {filters.fiveSetsOnly && (
           <>
             <select
+              id={`${idPrefix}-five-sets`}
+              name="fiveSetsBox"
               className="cw-control cw-five-sets-select"
               aria-label="Выбор набора"
               value={filters.fiveSetsBoxId}
@@ -340,6 +350,8 @@ export function DeckEditorFilterSidebar({
           <div className="cw-search-wrap">
             <IconSearch size={14} className="cw-search-icon" />
             <input
+              id="editor-compact-search"
+              name="compactCardSearch"
               type="search"
               className="cw-control cw-search-input"
               placeholder="Поиск…"

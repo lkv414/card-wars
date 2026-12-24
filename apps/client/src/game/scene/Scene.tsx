@@ -56,7 +56,7 @@ export function Scene() {
 
   return (
     <Canvas
-      shadows={quality === 'high'}
+      shadows={quality === 'high' ? 'percentage' : false}
       dpr={quality === 'high' ? [1, 1.5] : 1}
       frameloop="demand"
       camera={{ position: [0, 540, 620], fov: 43, near: 20, far: 4500 }}

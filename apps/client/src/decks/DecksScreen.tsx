@@ -36,6 +36,24 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deletingDeck, setDeletingDeck] = useState<SavedDeck | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [isCompactDecks, setIsCompactDecks] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 899px), (max-height: 540px)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 899px), (max-height: 540px)');
+    const sync = () => {
+      setIsCompactDecks(mq.matches);
+      if (!mq.matches) setImportDialogOpen(false);
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -272,6 +290,7 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
     setSelectedId(result.deck.id);
     setSelectedDeckId(result.deck.id);
     setImportCode('');
+    setImportDialogOpen(false);
     soundEngine.playDeckSave();
     showSuccess(`Импортирована колода «${result.deck.name}»`);
   };
@@ -294,50 +313,115 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <main className="decks-page ui-v2">
-      <header className="decks-header">
-        <button type="button" className="cw-btn-3d btn-dark btn-sm" onClick={onBack}>
-          <IconArrowLeft size={15} /> В меню
-        </button>
-        <div className="decks-title">
-          <h1 className="cw-ink-title">Колоды</h1>
-        </div>
-        <div className="decks-header-actions">
-          <button type="button" className="cw-btn-3d btn-purple btn-sm" onClick={createRandomDeck}>
-            + Случайная колода
+      <div className="decks-top-chrome">
+        <header className="decks-header">
+          <button type="button" className="cw-btn-3d btn-dark btn-sm" onClick={onBack}>
+            <IconArrowLeft size={15} /> <span className="decks-back-label">В меню</span>
           </button>
-          <button type="button" className="cw-btn-3d btn-green btn-sm" onClick={createDeck}>
-            + Создать колоду
-          </button>
-        </div>
-      </header>
+          <div className="decks-title">
+            <h1 className="cw-ink-title">Колоды</h1>
+          </div>
+          <div className="decks-header-actions">
+            <button type="button" className="cw-btn-3d btn-purple btn-sm" onClick={createRandomDeck}>
+              + <span className="decks-action-full">Случайная колода</span>
+              <span className="decks-action-short">Случайная</span>
+            </button>
+            <button type="button" className="cw-btn-3d btn-green btn-sm" onClick={createDeck}>
+              + <span className="decks-action-full">Создать колоду</span>
+              <span className="decks-action-short">Создать</span>
+            </button>
+          </div>
+        </header>
 
-      <div className="decks-mode-tabs" role="tablist" aria-label="Разделы колод">
-        <button
-          id="decks-tab-my"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'my'}
-          className={`cw-pill decks-mode-tab ${activeTab === 'my' ? 'is-on' : ''}`}
-          onClick={() => {
-            soundEngine.playButtonClick();
-            setActiveTab('my');
-          }}
-        >
-          Мои колоды ({decks.length})
-        </button>
-        <button
-          id="decks-tab-official"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'official'}
-          className={`cw-pill decks-mode-tab ${activeTab === 'official' ? 'is-on' : ''}`}
-          onClick={() => {
-            soundEngine.playButtonClick();
-            setActiveTab('official');
-          }}
-        >
-          Официальные наборы ({OFFICIAL_SAVED_DECKS.length})
-        </button>
+        <div className="decks-toolbar-row">
+          <div className="decks-mode-tabs" role="tablist" aria-label="Разделы колод">
+            <button
+              id="decks-tab-my"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'my'}
+              className={`cw-pill decks-mode-tab ${activeTab === 'my' ? 'is-on' : ''}`}
+              onClick={() => {
+                soundEngine.playButtonClick();
+                setActiveTab('my');
+              }}
+            >
+              <span className="decks-tab-full">Мои колоды ({decks.length})</span>
+              <span className="decks-tab-short">Мои ({decks.length})</span>
+            </button>
+            <button
+              id="decks-tab-official"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'official'}
+              className={`cw-pill decks-mode-tab ${activeTab === 'official' ? 'is-on' : ''}`}
+              onClick={() => {
+                soundEngine.playButtonClick();
+                setActiveTab('official');
+              }}
+            >
+              <span className="decks-tab-full">Официальные наборы ({OFFICIAL_SAVED_DECKS.length})</span>
+              <span className="decks-tab-short">Наборы ({OFFICIAL_SAVED_DECKS.length})</span>
+            </button>
+          </div>
+
+          {activeTab === 'my' ? (
+            isCompactDecks ? (
+              <button
+                type="button"
+                className="cw-btn-3d btn-paper btn-sm decks-import-trigger"
+                onClick={() => {
+                  soundEngine.playButtonClick();
+                  setImportDialogOpen(true);
+                }}
+              >
+                Импорт
+              </button>
+            ) : (
+              <section className="decks-import-inline cw-paper-box" aria-label="Импорт колоды по коду">
+                <input
+                  id="decks-import-code"
+                  name="deckCode"
+                  aria-label="Код колоды"
+                  placeholder="Вставьте код колоды…"
+                  style={{ fontSize: '16px' }}
+                  value={importCode}
+                  onChange={(e) => setImportCode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && importCode.trim()) importDeck();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-green btn-sm"
+                  disabled={!importCode.trim()}
+                  onClick={importDeck}
+                >
+                  Импортировать
+                </button>
+              </section>
+            )
+          ) : (
+            <div className="official-scope-bar" role="group" aria-label="Фильтр официальных наборов">
+              <button
+                type="button"
+                className={`cw-pill official-scope-pill ${officialScope === 'all' ? 'is-on' : ''}`}
+                aria-pressed={officialScope === 'all'}
+                onClick={() => setOfficialScope('all')}
+              >
+                Все (8)
+              </button>
+              <button
+                type="button"
+                className={`cw-pill official-scope-pill ${officialScope === 'five' ? 'is-on' : ''}`}
+                aria-pressed={officialScope === 'five'}
+                onClick={() => setOfficialScope('five')}
+              >
+                5 классических
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {message && (
@@ -351,32 +435,9 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {activeTab === 'my' ? (
-        <>
-          <section className="decks-import-bar cw-paper-box" aria-label="Импорт колоды по коду">
-            <h2 className="cw-ink-title">Импорт по коду</h2>
-            <div className="join-row">
-              <input
-                placeholder="Вставьте код колоды…"
-                style={{ fontSize: '16px' }}
-                value={importCode}
-                onChange={(e) => setImportCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && importCode.trim()) importDeck();
-                }}
-              />
-              <button
-                type="button"
-                className="cw-btn-3d btn-green btn-sm"
-                disabled={!importCode.trim()}
-                onClick={importDeck}
-              >
-                Импортировать
-              </button>
-            </div>
-          </section>
-
-          {decks.length === 0 ? (
+      <div className="decks-scroll-area">
+        {activeTab === 'my' ? (
+          decks.length === 0 ? (
             <div className="decks-empty cw-felt-box">
               <p className="decks-empty-title cw-ink-title">У вас пока нет колод</p>
               <p className="decks-empty-hint">
@@ -439,80 +500,108 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
                 );
               })}
             </div>
-          )}
-        </>
-      ) : (
-        <section className="official-decks-panel" aria-label="Официальные наборы">
-          <div className="official-scope-bar" role="group" aria-label="Фильтр официальных наборов">
-            <button
-              type="button"
-              className={`cw-pill ${officialScope === 'all' ? 'is-on' : ''}`}
-              aria-pressed={officialScope === 'all'}
-              onClick={() => setOfficialScope('all')}
-            >
-              Все наборы (8)
-            </button>
-            <button
-              type="button"
-              className={`cw-pill ${officialScope === 'five' ? 'is-on' : ''}`}
-              aria-pressed={officialScope === 'five'}
-              onClick={() => setOfficialScope('five')}
-            >
-              5 классических наборов
-            </button>
-          </div>
+          )
+        ) : (
+          <section className="official-decks-panel" aria-label="Официальные наборы">
+            {visibleSets.map((set) => (
+              <section key={set.id} className="official-set-section">
+                <div className="official-set-heading">
+                  <h2 className="cw-ink-title">{set.name}</h2>
+                  {set.inFiveSets && <span className="official-set-badge">5 наборов</span>}
+                </div>
+                <div className="decks-grid">
+                  {set.deckIds.map((deckId) => {
+                    const preset = officialById.get(deckId);
+                    if (!preset) return null;
+                    const savedDeck = officialPresetToSavedDeck(preset);
+                    const active = selectedId === savedDeck.id;
+                    return (
+                      <article key={savedDeck.id} className={`deck-card cw-paper-box ${active ? 'active' : ''}`}>
+                        <div className="deck-card-top">
+                          <h3 className="deck-name cw-ink-title">{savedDeck.name}</h3>
+                          <span className="deck-hero-label">{heroName(savedDeck.heroId)}</span>
+                        </div>
+                        <DeckPreview deck={savedDeck} compact />
+                        <div className="deck-actions">
+                          <button
+                            type="button"
+                            className={`cw-btn-3d ${active ? 'btn-gold' : 'btn-green'} btn-sm`}
+                            onClick={() => makeActive(savedDeck)}
+                            disabled={active}
+                          >
+                            {active ? <><IconCheck size={14} /> Выбрана</> : 'Выбрать'}
+                          </button>
+                          <button
+                            type="button"
+                            className="cw-btn-3d btn-blue btn-sm"
+                            onClick={() => copyOfficialToMyDecks(savedDeck)}
+                          >
+                            В мои колоды
+                          </button>
+                          <button
+                            type="button"
+                            className="cw-btn-3d btn-purple btn-sm"
+                            onClick={() => void copyCode(savedDeck)}
+                          >
+                            Код
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </section>
+        )}
+      </div>
 
-          {visibleSets.map((set) => (
-            <section key={set.id} className="official-set-section">
-              <div className="official-set-heading">
-                <h2 className="cw-ink-title">{set.name}</h2>
-                {set.inFiveSets && <span className="official-set-badge">5 наборов</span>}
-              </div>
-              <div className="decks-grid">
-                {set.deckIds.map((deckId) => {
-                  const preset = officialById.get(deckId);
-                  if (!preset) return null;
-                  const savedDeck = officialPresetToSavedDeck(preset);
-                  const active = selectedId === savedDeck.id;
-                  return (
-                    <article key={savedDeck.id} className={`deck-card cw-paper-box ${active ? 'active' : ''}`}>
-                      <div className="deck-card-top">
-                        <h3 className="deck-name cw-ink-title">{savedDeck.name}</h3>
-                        <span className="deck-hero-label">{heroName(savedDeck.heroId)}</span>
-                      </div>
-                      <DeckPreview deck={savedDeck} compact />
-                      <div className="deck-actions">
-                        <button
-                          type="button"
-                          className={`cw-btn-3d ${active ? 'btn-gold' : 'btn-green'} btn-sm`}
-                          onClick={() => makeActive(savedDeck)}
-                          disabled={active}
-                        >
-                          {active ? <><IconCheck size={14} /> Выбрана</> : 'Выбрать'}
-                        </button>
-                        <button
-                          type="button"
-                          className="cw-btn-3d btn-blue btn-sm"
-                          onClick={() => copyOfficialToMyDecks(savedDeck)}
-                        >
-                          В мои колоды
-                        </button>
-                        <button
-                          type="button"
-                          className="cw-btn-3d btn-purple btn-sm"
-                          onClick={() => void copyCode(savedDeck)}
-                        >
-                          Код
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </section>
-      )}
+      <CwDialog
+        open={isCompactDecks && importDialogOpen}
+        onClose={() => {
+          soundEngine.playModalClose();
+          setImportDialogOpen(false);
+        }}
+        onOpen={() => soundEngine.playModalOpen()}
+        className="cw-settings-dialog cw-felt-box"
+        title="Импорт колоды по коду"
+        titleId="import-deck-dialog-title"
+      >
+        <div className="cw-settings-body cw-paper-box">
+          <label className="field">
+            <span className="field-label">Код колоды</span>
+            <input
+              id="decks-import-code"
+              name="deckCode"
+              autoFocus
+              placeholder="Вставьте код колоды…"
+              style={{ fontSize: '16px' }}
+              value={importCode}
+              onChange={(e) => setImportCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && importCode.trim()) importDeck();
+              }}
+            />
+          </label>
+        </div>
+        <div className="cw-dialog__actions">
+          <button
+            type="button"
+            className="cw-btn-3d btn-dark btn-sm"
+            onClick={() => setImportDialogOpen(false)}
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            className="cw-btn-3d btn-green btn-sm"
+            disabled={!importCode.trim()}
+            onClick={importDeck}
+          >
+            Импортировать
+          </button>
+        </div>
+      </CwDialog>
 
       <CwDialog
         open={Boolean(deletingDeck)}

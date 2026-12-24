@@ -81,7 +81,7 @@ export function App() {
     return (
       <Suspense
         fallback={
-          <main className="decks-page ui-v2" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+          <main className="decks-page ui-v2" style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
             <header className="decks-header">
               <div className="decks-title">
                 <span className="eyebrow">Колоды</span>
@@ -203,9 +203,11 @@ function MainMenu({
           </div>
 
           <div className="main-menu-form cw-paper-box">
-            <label className="field">
+            <label className="field menu-field-nick">
               <span className="field-label">Ваш ник</span>
               <input
+                id="menu-nickname"
+                name="nickname"
                 placeholder="Введите ник"
                 maxLength={20}
                 value={nickname}
@@ -232,7 +234,7 @@ function MainMenu({
 
             <button
               type="button"
-              className="cw-btn-3d btn-green btn-lg btn-block"
+              className="cw-btn-3d btn-green btn-lg btn-block menu-btn-create"
               disabled={!nickname.trim()}
               onClick={() => {
                 soundEngine.playGong();
@@ -244,7 +246,7 @@ function MainMenu({
 
             <button
               type="button"
-              className="cw-btn-3d btn-purple btn-lg btn-block"
+              className="cw-btn-3d btn-purple btn-lg btn-block menu-btn-bot"
               disabled={!nickname.trim()}
               onClick={() => {
                 soundEngine.playGong();
@@ -260,6 +262,8 @@ function MainMenu({
               <span className="field-label">Войти по коду комнаты</span>
               <div className="join-row">
                 <input
+                  id="menu-room-code"
+                  name="roomCode"
                   className="code-input"
                   placeholder={'•'.repeat(CONFIG.lobbyCodeDigits)}
                   inputMode="numeric"
@@ -293,8 +297,7 @@ function MainMenu({
 
             <button
               type="button"
-              className="cw-btn-3d btn-blue btn-lg btn-block"
-              style={{ whiteSpace: 'nowrap' }}
+              className="cw-btn-3d btn-blue btn-lg btn-block menu-btn-decks"
               onClick={() => {
                 soundEngine.playCardDraw();
                 onDecks();
@@ -303,7 +306,9 @@ function MainMenu({
               onFocus={preloadDecksScreen}
               onTouchStart={preloadDecksScreen}
             >
-              <IconBook size={18} /> Гримуар колод (Каталог)
+              <IconBook size={18} />
+              <span className="decks-btn-full">Гримуар колод (Каталог)</span>
+              <span className="decks-btn-short">Гримуар колод</span>
             </button>
           </div>
 
@@ -378,6 +383,8 @@ function MainMenu({
           <label className="cw-setting-slider-row">
             <span>Громкость эффектов: {volume}%</span>
             <input
+              id="settings-sfx-volume"
+              name="sfxVolume"
               type="range"
               min={0}
               max={100}
@@ -477,6 +484,8 @@ function NicknameScreen({ code, onDone }: { code: string; onDone: (nick: string)
             <label className="field">
               <span className="field-label">Ваш ник</span>
               <input
+                id="join-nickname"
+                name="nickname"
                 autoFocus
                 placeholder="Введите ник"
                 maxLength={20}

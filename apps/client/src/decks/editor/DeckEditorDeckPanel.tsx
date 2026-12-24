@@ -169,6 +169,8 @@ export function DeckEditorDeckPanel({
       <div className="cw-right-top">
         <div className="cw-right-primary-row">
           <input
+            id="editor-deck-name"
+            name="deckName"
             type="text"
             className="cw-control cw-deck-name-input"
             placeholder="Название колоды…"

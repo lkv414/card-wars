@@ -471,6 +471,8 @@ export function DeckEditor({
             <div className="cw-search-wrap cw-mobile-search">
               <IconSearch size={15} className="cw-search-icon" />
               <input
+                id="editor-mobile-search"
+                name="mobileCardSearch"
                 type="search"
                 className="cw-control cw-search-input"
                 placeholder="Поиск карты…"

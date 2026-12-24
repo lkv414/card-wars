@@ -100,7 +100,7 @@ export function DeckEditorDialogs({
         titleId="mobile-filters-dialog-title"
       >
         <div className="cw-dialog__body cw-dialog-filters-body">
-          <DeckEditorFilterFields filters={filters} lands={draft.lands} includeSearch={false} />
+          <DeckEditorFilterFields filters={filters} lands={draft.lands} includeSearch={false} idPrefix="modal" />
         </div>
         <div className="cw-dialog__actions">
           {filters.hasActiveFilters && (
@@ -218,6 +218,8 @@ export function DeckEditorDialogs({
       >
         <div className="cw-dialog__body">
           <input
+            id="hero-picker-search"
+            name="heroSearch"
             type="search"
             autoFocus={!isCoarsePointer}
             className="cw-hero-picker-search cw-control"

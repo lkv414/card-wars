@@ -15,11 +15,165 @@ import { opponentZoneFor, teammatesOf } from '../zones';
 import { rngInt } from '../rng';
 import type { Ctx } from '../util';
 import { emit, instance, player } from '../util';
+import type { DomainDeps } from '../commands';
+import { currentLives } from '../damage';
 import type { CombatCursor, MatchState, PlayerId } from '../types';
+import { isActive } from '../zones';
 import { isFirstRoundRestricted } from './turn';
 import { drainTriggers, enqueueTrigger } from '../mechanics/dispatch';
 
 export { mirrorZoneIndex } from '../zones';
+
+export interface CombatForecastEntry {
+  attackerInstanceId: string;
+  attackerZone: number;
+  defenderPlayer: PlayerId;
+  defenderZone: number;
+  defenderInstanceId: string | null;
+  damage: number;
+  targetDies: boolean;
+  attackerDies: boolean;
+  retaliationDamage: number;
+  isFace: boolean;
+}
+
+/** Pure combat forecast matching `resolveCombat` modifiers, protections, shields, and no-retaliation. */
+export function computeCombatForecast(
+  state: MatchState,
+  deps: Pick<DomainDeps, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): CombatForecastEntry[] {
+  if (state.status !== 'running' || state.phase !== 'main') return [];
+  if (!isActive(state, playerId) || isFirstRoundRestricted(state, playerId)) return [];
+  const attacker = state.players[playerId];
+  if (!attacker || attacker.eliminated || attacker.battleReady) return [];
+
+  const entries: CombatForecastEntry[] = [];
+  for (let z = 0; z < attacker.zones.length; z += 1) {
+    const attackerId = attacker.zones[z]!.creature;
+    if (!attackerId) continue;
+    const attackerInst = state.instances[attackerId];
+    if (!attackerInst || attackerInst.flipped) continue;
+    if (attacksSuppressed(state, deps, attackerId)) continue;
+
+    const target = opponentZoneFor(state, playerId, z);
+    if (!target) continue;
+    const defender = state.players[target.player];
+    if (!defender || defender.eliminated) continue;
+    const defenderId = defender.zones[target.zone]?.creature ?? null;
+
+    const attackerLandObj = attackerInst.zone !== null
+      ? state.players[attackerInst.controller]?.lands[attackerInst.zone]
+      : null;
+    const attackerLand = attackerLandObj && !attackerLandObj.flipped ? attackerLandObj.type : null;
+
+    const preMods = attackMods(state, deps, attackerId);
+    const preFace = preMods.some((m) => m.face);
+    if (defenderId && !preFace && incomingAttacksSuppressed(state, deps, defenderId)) continue;
+
+    const attackerEff = computeEff(state, deps, attackerId);
+    let attackPowerMod = attackerEff.attack;
+    let faceDamage = false;
+    for (const mod of preMods) {
+      if (mod.vs === 'ownZone' && mod.landType && attackerLand !== mod.landType) continue;
+      if (mod.vs === 'defenderZone' && mod.landType) {
+        if (!defenderId) continue;
+        const defLand = defender.lands[target.zone]!;
+        if (defLand.flipped || defLand.type !== mod.landType) continue;
+      }
+      if (mod.defenderType !== undefined) {
+        if (!defenderId) continue;
+        const defCard = deps.catalog.getCard(state.instances[defenderId]!.cardId);
+        if (defCard?.landType !== mod.defenderType) continue;
+      }
+      if (mod.defenderCost !== undefined) {
+        if (!defenderId) continue;
+        const defCard = deps.catalog.getCard(state.instances[defenderId]!.cardId);
+        if ((defCard?.cost ?? 0) !== mod.defenderCost) continue;
+      }
+      if (mod.atkBonusPerAdjacentEnemy !== undefined && defenderId) {
+        const defZone = state.instances[defenderId]!.zone;
+        if (defZone !== null) {
+          let adjacentEnemies = 0;
+          for (const dz of [defZone - 1, defZone + 1]) {
+            if (defender.zones[dz]?.creature) adjacentEnemies += 1;
+          }
+          attackPowerMod += mod.atkBonusPerAdjacentEnemy * adjacentEnemies;
+        }
+      }
+      if (mod.emptyLane && defenderId) continue;
+      if (mod.face) faceDamage = true;
+      if (mod.atkBonus) attackPowerMod += mod.atkBonus;
+      if (mod.multiplier) attackPowerMod *= mod.multiplier;
+    }
+    attackPowerMod = Math.max(0, attackPowerMod);
+
+    const defenderProtected =
+      defenderId !== null && state.protections.some((pr) => pr.instanceId === defenderId);
+
+    if (!defenderId || defenderProtected) {
+      const curLives = currentLives(state, target.player);
+      entries.push({
+        attackerInstanceId: attackerId,
+        attackerZone: z,
+        defenderPlayer: target.player,
+        defenderZone: target.zone,
+        defenderInstanceId: null,
+        damage: attackPowerMod,
+        targetDies: curLives - attackPowerMod <= 0,
+        attackerDies: false,
+        retaliationDamage: 0,
+        isFace: true,
+      });
+      continue;
+    }
+
+    const defInst = state.instances[defenderId]!;
+    const defEff = computeEff(state, deps, defenderId);
+    let retaliation = Math.max(0, defEff.attack);
+    for (const mod of defenseMods(state, deps, defenderId, attackerLand)) {
+      retaliation += mod.atkBonus;
+    }
+    if (hasNoRetaliation(state, deps, attackerId)) retaliation = 0;
+    retaliation = Math.max(0, retaliation);
+
+    const effRetDmg = Math.max(0, retaliation - attackerInst.shield);
+    const attackerDies = attackerInst.damage + effRetDmg >= attackerEff.defense;
+
+    if (faceDamage) {
+      const curLives = currentLives(state, target.player);
+      entries.push({
+        attackerInstanceId: attackerId,
+        attackerZone: z,
+        defenderPlayer: target.player,
+        defenderZone: target.zone,
+        defenderInstanceId: defenderId,
+        damage: attackPowerMod,
+        targetDies: curLives - attackPowerMod <= 0,
+        attackerDies,
+        retaliationDamage: retaliation,
+        isFace: true,
+      });
+    } else {
+      const effDmg = Math.max(0, attackPowerMod - defInst.shield);
+      const targetDies = defInst.damage + effDmg >= defEff.defense;
+      entries.push({
+        attackerInstanceId: attackerId,
+        attackerZone: z,
+        defenderPlayer: target.player,
+        defenderZone: target.zone,
+        defenderInstanceId: defenderId,
+        damage: attackPowerMod,
+        targetDies,
+        attackerDies,
+        retaliationDamage: retaliation,
+        isFace: false,
+      });
+    }
+  }
+
+  return entries;
+}
 
 function zoneOrderFor(draft: MatchState, attackerId: PlayerId, zoneCount: number): number[] {
   const defaultOrder = Array.from({ length: zoneCount }, (_, i) => i);

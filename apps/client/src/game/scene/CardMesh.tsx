@@ -136,13 +136,6 @@ export function CardMesh({
   const ability = activeAbilityOf(card.cardId);
   const hasAbility = ability !== null;
   const abilityCost = activeMeta?.cost ?? 0;
-  const lastAlive = useMemo(() => {
-    for (let i = view.order.length - 1; i >= 0; i--) {
-      const pid = view.order[i]!;
-      if (!view.players[pid]?.eliminated) return pid;
-    }
-    return view.order[view.order.length - 1];
-  }, [view.order, view.players]);
   const isTeammateCompanion =
     slot === 'companion' &&
     view.mode === 'teams' &&
@@ -155,15 +148,13 @@ export function CardMesh({
     );
   const canControl = isMe || isTeammateCompanion;
   const firstRoundForbidden =
-    view.round === 1 &&
-    (view.mode === 'teams'
-      ? view.teamVariant === 'neighbors'
-        ? view.order.indexOf(view.me) < 3
-        : true
-      : view.me !== lastAlive);
+    card.floopBlockReason === 'first_round' || Boolean(view.firstRoundRestricted);
 
   const canDrag = isMe && myMain && Boolean(view.simplifiedDiscard); // drag from field only in simplified discard mode
-  const canHold = canControl && myMain && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
+  const canHold =
+    card.canFloop !== undefined
+      ? card.canFloop
+      : canControl && myMain && hasAbility && !card.flipped && !firstRoundForbidden && me.actions >= abilityCost;
   const slotZ = slotLocalZ(slot);
   const invalidate = useThree((s) => s.invalidate);
 

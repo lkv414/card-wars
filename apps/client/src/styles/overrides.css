@@ -951,6 +951,83 @@
     }
   }
 
+  /* Active deck pill in Main Menu + concise mobile bot button */
+  .ui-v2 .menu-active-deck-badge {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    border: 2px dashed rgba(59, 41, 33, 0.45);
+    background: rgba(255, 250, 240, 0.85);
+    color: var(--cw-ink);
+    font-family: var(--cw-font-sans);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .ui-v2 .menu-active-deck-badge:hover {
+    background: #fffaf0;
+    border-color: var(--cw-ink);
+  }
+
+  .ui-v2 .menu-active-deck-label {
+    color: var(--cw-ink-muted);
+    font-weight: 600;
+  }
+
+  .ui-v2 .menu-active-deck-name {
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ui-v2 .menu-active-deck-count {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--cw-ink-muted);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .ui-v2 .bot-btn-short {
+    display: none;
+  }
+
+  @media (max-width: 390px) {
+    .ui-v2 .bot-btn-full {
+      display: none;
+    }
+
+    .ui-v2 .bot-btn-short {
+      display: inline;
+    }
+  }
+
+  @media (max-height: 540px) {
+    .ui-v2 .cw-right-utility-row {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+
+    .ui-v2 .cw-editor-right .cw-right-top {
+      padding: 6px;
+    }
+
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-quality-toggle,
+    .game-sidebar.hud-sidebar.is-compact.mobile-open .hud-sidebar-mobile-close {
+      min-width: 44px;
+      min-height: 44px;
+      width: 44px;
+      height: 44px;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

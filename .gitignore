@@ -42,3 +42,8 @@ design-backup/
 pdf/
 исходники/
 
+
+# Playwright visual/a11y output
+e2e-results/
+playwright-report/
+test-results/

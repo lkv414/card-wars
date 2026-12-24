@@ -71,7 +71,10 @@ export class GameConnection {
       }
     };
     setConnectionSink({
-      sendCommand: (command: Command) => this.send({ t: 'command', command }),
+      sendCommand: (command: Command) => {
+        if (command.type === 'time_expired') return;
+        this.send({ t: 'command', command });
+      },
       lobbyCommand: (command: LobbyCommand) => this.send({ t: 'lobby_command', command }),
       hurry: (target: string) => this.send({ t: 'hurry', player: this.safePlayerId(), target }),
       sendTomato: (target: string) => this.send({ t: 'tomato', target }),

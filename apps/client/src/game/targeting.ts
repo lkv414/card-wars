@@ -108,6 +108,8 @@ export function opponentZoneForView(
 ): { player: string; zone: number } | null {
   const player = view.players[playerId];
   if (!player || player.eliminated) return null;
+  const zoneFacing = player.zones[zone]?.facing;
+  if (zoneFacing !== undefined) return zoneFacing;
   const zoneCount = player.zones.length;
   if (zone < 0 || zone >= zoneCount) return null;
 
@@ -220,6 +222,13 @@ export function validTargets(
   sourceInstanceId: string | null,
   collected: TargetChoice[],
 ): TargetChoice[] {
+  if (
+    view.pending?.player === view.me &&
+    view.pending.validTargets !== undefined &&
+    collected.length === 0
+  ) {
+    return view.pending.validTargets;
+  }
   const me = view.players[view.me]!;
   const allCreatures = view.order.flatMap((pid) => fieldCreatures(view, pid));
   const passes = (candidate: TargetChoice): boolean => {

@@ -149,6 +149,10 @@ export function opponentZoneForView(
 ): { player: string; zone: number } | null {
   const attacker = view.players[attackerId];
   if (!attacker || attacker.eliminated) return null;
+  const facing = attacker.zones[zone]?.facing;
+  if (facing !== undefined && (facing === null || !view.players[facing.player]?.eliminated)) {
+    return facing;
+  }
   const zoneCount = attacker.zones.length;
   if (zone < 0 || zone >= zoneCount) return null;
 
@@ -185,6 +189,7 @@ export function opponentZoneForView(
 }
 
 function canAttackThisTurn(view: PlayerView): boolean {
+  if (view.canAttackThisTurn !== undefined) return view.canAttackThisTurn;
   if (view.round > 1) return true;
   if (view.mode === 'teams') {
     if (view.teamVariant === 'wall') return false;
@@ -195,6 +200,7 @@ function canAttackThisTurn(view: PlayerView): boolean {
 }
 
 function isFirstRoundFloopForbidden(view: PlayerView): boolean {
+  if (view.firstRoundRestricted !== undefined) return view.firstRoundRestricted;
   if (view.round !== 1) return false;
   if (view.mode === 'teams') {
     if (view.teamVariant === 'wall') return true;
@@ -1317,7 +1323,10 @@ function resolvePendingCandidatesForBot(view: PlayerView, deps: BotDeps): Comman
         }
       : undefined);
   if (!ask) return [];
-  const candidates = pickTargetCandidatesForAsk(view, deps, ask, sourceZone, ability, [], abilityKind);
+  const candidates =
+    pending.validTargets && pending.validTargets.length > 0
+      ? pending.validTargets
+      : pickTargetCandidatesForAsk(view, deps, ask, sourceZone, ability, [], abilityKind);
   return candidates.map((choice) => ({
     type: 'resolve_choice',
     player: view.me,

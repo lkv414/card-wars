@@ -639,7 +639,7 @@ export function Lobby({ code }: { code: string }) {
         {/* RIGHT SIDEBAR: Settings & Match Launch */}
         <aside className="lobby-sidebar cw-felt-box">
           <div className="lobby-sidebar-head">
-            <h1 className="cw-ink-title">Лобби (комната {code})</h1>
+            <h1 className="cw-ink-title">Лобби матча</h1>
           </div>
 
           {isHost ? (

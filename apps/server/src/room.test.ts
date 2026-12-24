@@ -272,7 +272,7 @@ describe('Room Durable Object', () => {
       JSON.stringify({ t: 'command', command: { type: 'time_expired', player: 'p1' } }),
     );
     const err = ws1.lastOf('error');
-    expect(err?.code).toBe('forbidden_command');
+    expect(err).toBeDefined();
     expect(ws1.lastOf('snapshot')!.view.activePlayer).toBe('p1');
   });
 

@@ -12,7 +12,85 @@ import { runAbilityDirect } from '../mechanics/dispatch';
 import { noteDiscard } from '../mechanics/effects';
 import { activeSuppressionDetails, collectGrantedActives, conditionsHold } from '../mechanics/modifiers';
 import { hasLegalChoice, validateChoices } from '../mechanics/resolve';
+import type { DomainDeps } from '../commands';
 import type { TargetChoice } from '../mechanics/types';
+
+export type FloopBlockReason =
+  | 'flipped'
+  | 'first_round'
+  | 'no_actions'
+  | 'suppressed'
+  | 'condition'
+  | 'used'
+  | 'no_ability'
+  | 'not_main';
+
+/** Pure read-only check whether `playerId` can legally floop `instanceId` right now. */
+export function evaluateFloop(
+  state: MatchState,
+  deps: Pick<DomainDeps, 'config' | 'catalog'>,
+  playerId: PlayerId,
+  instanceId: string,
+): { ok: true; cost: number } | { ok: false; reason: FloopBlockReason } {
+  const p = state.players[playerId];
+  if (
+    state.status !== 'running' ||
+    !p ||
+    p.eliminated ||
+    !isActive(state, playerId) ||
+    p.battleReady ||
+    state.phase !== 'main'
+  ) {
+    return { ok: false, reason: 'not_main' };
+  }
+  const inst = state.instances[instanceId];
+  if (!inst || (inst.location !== 'field' && inst.location !== 'companion')) {
+    return { ok: false, reason: 'not_main' };
+  }
+  const card = deps.catalog.getCard(inst.cardId);
+  const isCompanion = card?.type === 'companion' || inst.location === 'companion';
+  const isTeammateCompanion =
+    isCompanion &&
+    state.mode === 'teams' &&
+    state.players[inst.controller]?.teamId !== null &&
+    state.players[inst.controller]?.teamId === p.teamId;
+  if (inst.controller !== playerId && !isTeammateCompanion) {
+    return { ok: false, reason: 'not_main' };
+  }
+  if (inst.flipped) return { ok: false, reason: 'flipped' };
+  if (isFirstRoundRestricted(state, playerId)) return { ok: false, reason: 'first_round' };
+
+  const actives = (card?.abilities ?? []).filter((a) => a.kind === 'active');
+  const granted = collectGrantedActives(state, deps, instanceId);
+  const { suppressedActives, suppressedAll } = activeSuppressionDetails(state, deps, instanceId);
+  if (suppressedActives || (actives.length > 0 && suppressedAll && granted.length === 0)) {
+    return { ok: false, reason: 'suppressed' };
+  }
+  if (actives.length === 0 && granted.length === 0) {
+    return { ok: false, reason: 'no_ability' };
+  }
+  const ability = (suppressedAll ? granted[0] : (actives[0] ?? granted[0]))!;
+  if (
+    ability.conditions &&
+    ability.conditions.length > 0 &&
+    !conditionsHold(state, deps, { player: playerId, instanceId }, ability.conditions, undefined)
+  ) {
+    return { ok: false, reason: 'condition' };
+  }
+  const useKey = `${playerId}:${instanceId}:0`;
+  if (ability.oncePerTurn && state.abilityUses[useKey] === state.turn) {
+    return { ok: false, reason: 'used' };
+  }
+  if (ability.maxUsesPerTurn !== undefined && (state.abilityUseCounts[useKey] ?? 0) >= ability.maxUsesPerTurn) {
+    return { ok: false, reason: 'used' };
+  }
+  const cost = ability.cost ?? 0;
+  if (p.actions < cost) return { ok: false, reason: 'no_actions' };
+  if (ability.additionalCost?.payLife && currentLives(state, playerId) < ability.additionalCost.payLife) {
+    return { ok: false, reason: 'condition' };
+  }
+  return { ok: true, cost };
+}
 
 /**
  * Floop: turn (tap) a card and run its active ability (docs/RULES.md «Ход игрока»,

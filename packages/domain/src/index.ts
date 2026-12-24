@@ -13,10 +13,22 @@ export * from './zones';
 
 export { createMatch, type MatchSetup, type PlayerSetup } from './match/create';
 export { applyCommand } from './match/apply';
+export {
+  PHYSICAL_LAND_TYPES,
+  validateDeckRules,
+  type DeckIssue,
+  type DeckLike,
+  type DeckValidationDeps,
+  type PhysicalLandType,
+} from './deck';
 export { computeEff } from './stats';
 export { handCardHints, matchingLandCount, type HandCardEffectKind, type HandCardHints } from './match/play';
+export { evaluateFloop, type FloopBlockReason } from './match/floop';
+export { computeCombatForecast, type CombatForecastEntry } from './match/combat';
+export { isFirstRoundRestricted } from './match/turn';
 export { mirrorZoneIndex } from './zones';
 export { pendingDamageDistribution, pendingTokenRemoval, type PendingDamageDistribution, type PendingTokenRemoval } from './mechanics/dispatch';
+export { legalChoicesForAsk } from './mechanics/resolve';
 export { mutedInstanceIds } from './mechanics/modifiers';
 export { zoneBuildings, addBuildingToZone, clearZoneSlot } from './util';
 export type {

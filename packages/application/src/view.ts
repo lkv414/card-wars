@@ -1,7 +1,12 @@
 import {
+  computeCombatForecast,
   computeEff,
+  evaluateFloop,
   handCardHints,
+  isFirstRoundRestricted,
+  legalChoicesForAsk,
   mutedInstanceIds,
+  opponentZoneFor,
   pendingDamageDistribution,
   pendingTokenRemoval,
   zoneBuildings,
@@ -23,9 +28,21 @@ function cardView(
   state: MatchState,
   instanceId: string,
   mutedIds: Set<string>,
+  viewer: PlayerId,
 ): CardView {
   const inst = state.instances[instanceId]!;
   const eff = computeEff(state, deps, instanceId);
+  const viewerTeam = state.players[viewer]?.teamId ?? null;
+  const isTeammateCompanion =
+    inst.location === 'companion' &&
+    state.mode === 'teams' &&
+    viewerTeam !== null &&
+    state.players[inst.controller]?.teamId === viewerTeam;
+  const floopEval =
+    (inst.location === 'field' || inst.location === 'companion') &&
+    (inst.controller === viewer || isTeammateCompanion)
+      ? evaluateFloop(state, deps, viewer, instanceId)
+      : null;
   return {
     instanceId,
     cardId: inst.cardId,
@@ -42,6 +59,12 @@ function cardView(
       cardId: state.instances[aid]?.cardId ?? aid,
     })),
     muted: mutedIds.has(instanceId),
+    ...(floopEval
+      ? {
+          canFloop: floopEval.ok,
+          floopBlockReason: floopEval.ok ? null : floopEval.reason,
+        }
+      : {}),
   };
 }
 
@@ -63,7 +86,7 @@ function pendingAbility(deps: DomainDeps, state: MatchState) {
 }
 
 /** Which ask of which ability is awaited (total count read from the catalog). */
-function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
+function pendingView(deps: DomainDeps, state: MatchState, me: PlayerId): PendingChoiceView {
   const pending = state.pending!;
   const kind = pending.ask.kind;
   const ability = pendingAbility(deps, state);
@@ -72,6 +95,17 @@ function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
   const current = pending.current;
   const damageDistribution = pendingDamageDistribution(state, deps);
   const tokenRemoval = pendingTokenRemoval(state, deps);
+  // Private to the deciding player only: never leak private hand/peek targets to opponents.
+  const validTargets =
+    pending.player === me && (kind === 'target' || kind === 'effect_step') && ask
+      ? legalChoicesForAsk(
+          state,
+          deps,
+          { player: current.player, instanceId: current.instanceId },
+          ask,
+          pending.ask.collected,
+        )
+      : undefined;
   return {
     player: pending.player,
     kind,
@@ -88,6 +122,7 @@ function pendingView(deps: DomainDeps, state: MatchState): PendingChoiceView {
     ...(ask?.max !== undefined ? { askMax: ask.max } : {}),
     ...(damageDistribution ? { damageDistribution } : {}),
     ...(tokenRemoval ? { tokenRemoval } : {}),
+    ...(validTargets !== undefined ? { validTargets } : {}),
   };
 }
 
@@ -138,15 +173,16 @@ export function viewFor(
           ...(artId ? { artId } : {}),
         };
       }),
-      zones: p.zones.map((zone) => ({
-        creature: zone.creature ? cardView(deps, state, zone.creature, muted) : null,
-        building: zone.building ? cardView(deps, state, zone.building, muted) : null,
-        buildings: zoneBuildings(zone).map((bid) => cardView(deps, state, bid, muted)),
+      zones: p.zones.map((zone, zoneIdx) => ({
+        creature: zone.creature ? cardView(deps, state, zone.creature, muted, me) : null,
+        building: zone.building ? cardView(deps, state, zone.building, muted, me) : null,
+        buildings: zoneBuildings(zone).map((bid) => cardView(deps, state, bid, muted, me)),
+        facing: opponentZoneFor(state, pid, zoneIdx),
       })),
       deckCount: p.deck.length,
       handCount: p.hand.length,
       discard: p.discard.map((id) => ({ instanceId: id, cardId: state.instances[id]!.cardId })),
-      companion: p.companion ? cardView(deps, state, p.companion, muted) : null,
+      companion: p.companion ? cardView(deps, state, p.companion, muted, me) : null,
       surrendered: p.surrendered,
       eliminated: p.eliminated,
       teamId: p.teamId,
@@ -202,6 +238,7 @@ export function viewFor(
     };
   });
 
+  const firstRoundRestricted = isFirstRoundRestricted(state, me);
   return {
     status: state.status,
     phase: state.phase,
@@ -209,6 +246,9 @@ export function viewFor(
     teamVariant: state.teamVariant,
     anyLand: Boolean(state.anyLand),
     simplifiedDiscard: Boolean(state.simplifiedDiscard),
+    firstRoundRestricted,
+    canAttackThisTurn: !firstRoundRestricted,
+    combatForecast: computeCombatForecast(state, deps, me),
     teams,
     turn: state.turn,
     round: state.round,
@@ -232,7 +272,7 @@ export function viewFor(
       instanceId,
       cardId: state.instances[instanceId]!.cardId,
     })),
-    pending: state.pending ? pendingView(deps, state) : null,
+    pending: state.pending ? pendingView(deps, state, me) : null,
     winners: state.winners,
     finishReason: state.finishReason,
     journal: options.journal ?? [],

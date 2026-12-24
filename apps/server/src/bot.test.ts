@@ -233,6 +233,8 @@ describe('бот', () => {
     const view = {
       ...baseView,
       round: 2,
+      firstRoundRestricted: false,
+      canAttackThisTurn: true,
       myHand: [],
       players: {
         ...baseView.players,
@@ -302,6 +304,8 @@ describe('бот', () => {
     const emptyBoardView: PlayerView = {
       ...baseView,
       round: 2,
+      firstRoundRestricted: false,
+      canAttackThisTurn: true,
       myHand: [
         {
           instanceId: 'c_fodder',

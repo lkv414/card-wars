@@ -1,5 +1,6 @@
 import { createRngState, shuffle } from '../rng';
 import type { DomainDeps } from '../commands';
+import { validateDeckRules } from '../deck';
 import { DomainError } from '../errors';
 import type { GameEvent } from '../events';
 import type {
@@ -44,7 +45,7 @@ export function createMatch(
   deps: DomainDeps,
   setup: MatchSetup,
 ): { state: MatchState; events: GameEvent[] } {
-  const { config, catalog } = deps;
+  const { config } = deps;
   const invalid = (msg: string): never => {
     throw new DomainError('invalid_setup', msg);
   };
@@ -68,24 +69,31 @@ export function createMatch(
   for (const p of setup.players) {
     if (ids.has(p.id)) invalid(`duplicate player id ${p.id}`);
     ids.add(p.id);
-    if (!catalog.getHero(p.heroId)) invalid(`unknown hero ${p.heroId}`);
-    if (p.deck.length < config.deckSize) {
-      invalid(`deck of ${p.id} has ${p.deck.length} cards, expected at least ${config.deckSize}`);
-    }
-    const copies = new Map<string, number>();
-    for (const cardId of p.deck) {
-      if (!catalog.getCard(cardId)) invalid(`unknown card ${cardId}`);
-      const n = (copies.get(cardId) ?? 0) + 1;
-      if (n > config.copyLimit) invalid(`deck of ${p.id} exceeds copy limit for ${cardId}`);
-      copies.set(cardId, n);
-    }
-    if (p.lands.length !== config.landsPerPlayer) {
-      invalid(`lands of ${p.id}: ${p.lands.length}, expected ${config.landsPerPlayer}`);
-    }
-    const PHYSICAL_LANDS = new Set(['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava']);
-    for (const land of p.lands) {
-      if (!PHYSICAL_LANDS.has(land)) {
-        invalid(`invalid deck land type "${land}" for ${p.id}`);
+    const issues = validateDeckRules({ heroId: p.heroId, lands: p.lands, cards: p.deck }, deps);
+    if (issues.length > 0) {
+      const issue = issues[0]!;
+      switch (issue.code) {
+        case 'unknown_hero':
+          invalid(`unknown hero ${issue.heroId}`);
+          break;
+        case 'invalid_land_count':
+          invalid(`lands of ${p.id}: ${issue.actual}, expected ${issue.expected}`);
+          break;
+        case 'rainbow_land_forbidden':
+          invalid(`invalid deck land type "rainbow" for ${p.id}`);
+          break;
+        case 'unknown_land_type':
+          invalid(`invalid deck land type "${issue.land}" for ${p.id}`);
+          break;
+        case 'deck_too_small':
+          invalid(`deck of ${p.id} has ${issue.actual} cards, expected at least ${issue.minimum}`);
+          break;
+        case 'unknown_card':
+          invalid(`unknown card ${issue.cardId}`);
+          break;
+        case 'copy_limit_exceeded':
+          invalid(`deck of ${p.id} exceeds copy limit for ${issue.cardId}`);
+          break;
       }
     }
   }

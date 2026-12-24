@@ -157,13 +157,13 @@ export function DeckPreview({
         >
           {(['0', '1', '2', '3+'] as const).map((costKey) => {
             const count = manaCurve[costKey];
-            const pct = count > 0 ? Math.max(16, Math.round((count / maxCurve) * 100)) : 0;
+            const pct = count > 0 ? Math.max(14, Math.round((count / maxCurve) * 100)) : 0;
             return (
               <div key={costKey} className="cw-curve-col" title={`${costKey} AP: ${count} карт`}>
-                <div className="cw-curve-bar-wrap">
-                  {count > 0 && <span className="cw-curve-count">{count}</span>}
+                <span className="cw-curve-count">{count > 0 ? count : '\u00A0'}</span>
+                <div className="cw-curve-bar-track">
                   <div
-                    className="cw-curve-bar"
+                    className={`cw-curve-bar ${count === 0 ? 'is-zero' : ''}`}
                     style={{ height: `${pct}%` }}
                   />
                 </div>

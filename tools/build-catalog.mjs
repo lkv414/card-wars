@@ -170,10 +170,39 @@ if (heroIds.size !== heroes.length) fail(`duplicate hero ids: ${heroes.length - 
 const landIds = new Set(lands.map((l) => l.id));
 if (landIds.size !== lands.length) fail(`duplicate land ids: ${lands.length - landIds.size}`);
 
+const cardsJson = `${JSON.stringify(cards, null, 2)}\n`;
+const heroesJson = `${JSON.stringify(heroes, null, 2)}\n`;
+const landsJson = `${JSON.stringify(lands, null, 2)}\n`;
+
+if (process.argv.includes('--check')) {
+  const outputs = [
+    ['cards.json', cardsJson],
+    ['heroes.json', heroesJson],
+    ['lands.json', landsJson],
+  ];
+  let stale = false;
+  for (const [name, expected] of outputs) {
+    const filePath = join(outDir, name);
+    if (!existsSync(filePath)) {
+      console.error(`build-catalog --check: missing ${filePath}`);
+      stale = true;
+      continue;
+    }
+    const actual = readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
+    if (actual !== expected.replace(/\r\n/g, '\n')) {
+      console.error(`build-catalog --check: stale ${filePath} (run pnpm --filter @card-wars/content generate)`);
+      stale = true;
+    }
+  }
+  if (stale) process.exit(1);
+  console.log(`Catalog check passed: ${cards.length} cards, ${heroes.length} heroes, ${lands.length} lands.`);
+  process.exit(0);
+}
+
 mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, 'cards.json'), `${JSON.stringify(cards, null, 2)}\n`);
-writeFileSync(join(outDir, 'heroes.json'), `${JSON.stringify(heroes, null, 2)}\n`);
-writeFileSync(join(outDir, 'lands.json'), `${JSON.stringify(lands, null, 2)}\n`);
+writeFileSync(join(outDir, 'cards.json'), cardsJson);
+writeFileSync(join(outDir, 'heroes.json'), heroesJson);
+writeFileSync(join(outDir, 'lands.json'), landsJson);
 
 const stats = {};
 for (const card of cards) stats[card.type] = (stats[card.type] ?? 0) + 1;

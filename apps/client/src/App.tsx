@@ -127,6 +127,48 @@ export function App() {
   );
 }
 
+const OFFICIAL_DECK_LABELS: Record<string, string> = {
+  'official-finn': 'Финн (набор)',
+  'official-jake': 'Джейк (набор)',
+  'official-bmo': 'Бимо (набор)',
+  'official-rainicorn': 'Леди Ливнерог (набор)',
+  'official-bubblegum': 'Бубльгум (набор)',
+  'official-lsp': 'Принцесса Пупырка (набор)',
+  'official-ice-king': 'Снежный Король (набор)',
+  'official-marceline': 'Марселин (набор)',
+  'official-lemongrab': 'Лимонохват (набор)',
+  'official-gunter': 'Гантер (набор)',
+};
+
+/** Lightweight localStorage reader for Main Menu — avoids pulling @card-wars/content into entry chunk. */
+function readActiveDeckSummary(): { name: string; count: number | null } {
+  try {
+    const selectedId = localStorage.getItem('cw-selected-deck');
+    if (selectedId) {
+      const rawDecks = localStorage.getItem('cw-decks-v1');
+      if (rawDecks) {
+        const parsed = JSON.parse(rawDecks) as Array<{ id?: unknown; name?: unknown; cards?: unknown }>;
+        if (Array.isArray(parsed)) {
+          const found = parsed.find((d) => d?.id === selectedId);
+          if (found && typeof found.name === 'string') {
+            const count = Array.isArray(found.cards) ? found.cards.length : null;
+            return { name: found.name, count };
+          }
+        }
+      }
+      if (OFFICIAL_DECK_LABELS[selectedId]) {
+        return { name: OFFICIAL_DECK_LABELS[selectedId], count: 40 };
+      }
+      if (selectedId.startsWith('official-')) {
+        return { name: 'Официальная колода', count: 40 };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { name: 'Бимо (по умолчанию)', count: 40 };
+}
+
 function MainMenu({
   nickname,
   onNickname,
@@ -149,6 +191,7 @@ function MainMenu({
   const [volume, setVolume] = useState(() => Math.round(soundEngine.getSettings().volume * 100));
   const [music, setMusic] = useState(() => soundEngine.isMusicEnabled());
   const [shake, setShake] = useState(() => soundEngine.isShakeEnabled());
+  const [activeDeck] = useState(() => readActiveDeckSummary());
 
   return (
     <main className="main-menu ui-v2 treehouse-menu">
@@ -172,6 +215,23 @@ function MainMenu({
 
             <button
               type="button"
+              className="menu-active-deck-badge"
+              onClick={() => {
+                soundEngine.playButtonClick();
+                onDecks();
+              }}
+              title="Открыть колоды и сменить активную колоду"
+            >
+              <IconBook size={15} />
+              <span className="menu-active-deck-label">Колода:</span>
+              <strong className="menu-active-deck-name">{activeDeck.name}</strong>
+              {activeDeck.count !== null && (
+                <span className="menu-active-deck-count">{activeDeck.count} карт</span>
+              )}
+            </button>
+
+            <button
+              type="button"
               className="cw-btn-3d btn-green btn-lg btn-block"
               disabled={!nickname.trim()}
               onClick={() => {
@@ -191,7 +251,9 @@ function MainMenu({
                 onEnter(makeRoomCode(), true, true);
               }}
             >
-              <IconBot size={18} /> Быстрый спарринг с ботом
+              <IconBot size={18} />
+              <span className="bot-btn-full">Быстрый спарринг с ботом</span>
+              <span className="bot-btn-short">Спарринг с ботом</span>
             </button>
 
             <div className="join-block">

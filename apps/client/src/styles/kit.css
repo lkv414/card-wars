@@ -89,6 +89,11 @@
        0 5px 10px rgba(14, 24, 16, 0.45);
   }
 
+  .cw-paper-box .cw-ink-title {
+    color: var(--cw-ink);
+    text-shadow: none;
+  }
+
   /* Tactile 3D Craft Buttons */
   .cw-btn-3d {
     --btn-bg: var(--cw-green);
@@ -129,11 +134,15 @@
   }
 
   .cw-btn-3d:disabled {
-    opacity: 0.48;
+    opacity: 1;
     cursor: not-allowed;
-    filter: grayscale(0.45);
+    filter: none;
+    background: #cfc2a4;
+    color: #544236;
+    border-color: #6b5344;
+    text-shadow: none;
     transform: translateY(0);
-    box-shadow: 0 4px 0 var(--btn-shadow);
+    box-shadow: 0 3px 0 #9b8c6e;
   }
 
   .cw-btn-3d.btn-green  { --btn-bg: var(--cw-green); --btn-shadow: #174920; }

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "lint": "eslint .",
+    "catalog:check": "node tools/build-catalog.mjs --check",
     "typecheck": "pnpm -r --no-sort --workspace-concurrency=6 typecheck",
     "test": "pnpm -r --no-sort --workspace-concurrency=6 test",
     "build": "pnpm -r build",
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "eslint": "^9.30.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.35.0"
   },

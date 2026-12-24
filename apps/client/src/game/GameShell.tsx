@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo } from 'react';
 import { GameConnection } from '../connection';
 import { useGame } from '../store';
 import { Hud } from './hud/Hud';
+import { OrientationGate } from './hud/DiegeticHud';
 import { HudSidebar } from './hud/HudSidebar';
 import { Lobby } from './lobby/Lobby';
 
@@ -61,6 +62,7 @@ export function GameShell({ code, nickname }: { code: string; nickname: string }
         <Hud code={code} />
       </div>
       <HudSidebar code={code} />
+      <OrientationGate />
     </div>
   );
 }

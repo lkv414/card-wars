@@ -1,5 +1,5 @@
 import type { CardCatalog, GameConfig, LandType } from '@card-wars/domain';
-import { PLAYABLE_LAND_TYPES, getLand, type DeckPreset } from '@card-wars/content';
+import { getLand, validateDeckRules, type DeckPreset } from '@card-wars/content';
 import type { LobbyDeck } from '@card-wars/protocol';
 
 export interface DeckSetup {
@@ -16,34 +16,27 @@ export function validateDeck(
   deck: LobbyDeck,
   deps: { config: GameConfig; catalog: CardCatalog },
 ): DeckValidation {
-  const { config, catalog } = deps;
-  if (!catalog.getHero(deck.heroId)) return { ok: false, error: 'Неизвестный герой' };
-
-  if (deck.lands.length !== config.landsPerPlayer) {
-    return { ok: false, error: `Нужно ровно ${config.landsPerPlayer} земли` };
+  const issues = validateDeckRules(deck, deps);
+  if (issues.length > 0) {
+    const issue = issues[0]!;
+    switch (issue.code) {
+      case 'unknown_hero':
+        return { ok: false, error: 'Неизвестный герой' };
+      case 'invalid_land_count':
+        return { ok: false, error: `Нужно ровно ${issue.expected} земли` };
+      case 'rainbow_land_forbidden':
+        return { ok: false, error: 'Радужные земли нельзя добавлять в колоду' };
+      case 'unknown_land_type':
+        return { ok: false, error: `Неизвестный тип земли: ${issue.land}` };
+      case 'deck_too_small':
+        return { ok: false, error: `В колоде ${issue.actual} карт, нужно не менее ${issue.minimum}` };
+      case 'unknown_card':
+        return { ok: false, error: `Неизвестная карта: ${issue.cardId}` };
+      case 'copy_limit_exceeded':
+        return { ok: false, error: `Больше ${issue.limit} копий карты ${issue.cardId}` };
+    }
   }
   const lands = deck.lands as LandType[];
-  for (const land of lands) {
-    if (land === 'rainbow') {
-      return { ok: false, error: 'Радужные земли нельзя добавлять в колоду' };
-    }
-    if (!(PLAYABLE_LAND_TYPES as readonly string[]).includes(land)) {
-      return { ok: false, error: `Неизвестный тип земли: ${land}` };
-    }
-  }
-
-  if (deck.cards.length < config.deckSize) {
-    return { ok: false, error: `В колоде ${deck.cards.length} карт, нужно не менее ${config.deckSize}` };
-  }
-  const copies = new Map<string, number>();
-  for (const cardId of deck.cards) {
-    if (!catalog.getCard(cardId)) return { ok: false, error: `Неизвестная карта: ${cardId}` };
-    const n = (copies.get(cardId) ?? 0) + 1;
-    if (n > config.copyLimit) {
-      return { ok: false, error: `Больше ${config.copyLimit} копий карты ${cardId}` };
-    }
-    copies.set(cardId, n);
-  }
 
   let landIds: (string | null)[] | undefined;
   if (Array.isArray(deck.landIds)) {

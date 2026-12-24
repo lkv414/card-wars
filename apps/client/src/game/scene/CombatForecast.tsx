@@ -4,67 +4,6 @@ import type { PlayerView } from '@card-wars/protocol';
 import { useGame } from '../../store';
 import { NO_RAYCAST, worldOfSlot } from './layout';
 
-export interface OpponentZoneResult {
-  player: string;
-  zone: number;
-}
-
-/** Mirror pairing helper mirroring domain/zones.ts without domain imports. */
-export function mirrorZoneIndex(zone: number, zoneCount: number): number {
-  return zoneCount - 1 - zone;
-}
-
-export function neighborOfView(
-  view: PlayerView,
-  playerId: string,
-  direction: -1 | 1,
-): string | null {
-  const alive = view.order.filter((pid) => !view.players[pid]!.eliminated);
-  const start = alive.indexOf(playerId);
-  if (start < 0) return null;
-  const selfTeam = view.players[playerId]?.teamId;
-  for (let step = 1; step < alive.length; step++) {
-    const index = (start + direction * step + alive.length * 2) % alive.length;
-    const candidate = alive[index]!;
-    if (candidate === playerId) continue;
-    if (selfTeam && view.players[candidate]?.teamId === selfTeam) continue;
-    return candidate;
-  }
-  return null;
-}
-
-export function opponentZoneForView(
-  view: PlayerView,
-  attackerId: string,
-  zone: number,
-): OpponentZoneResult | null {
-  const attacker = view.players[attackerId];
-  if (!attacker || attacker.eliminated) return null;
-  const zoneCount = attacker.zones.length;
-  const teamId = attacker.teamId;
-  const team = teamId && view.teams ? view.teams[teamId] ?? null : null;
-
-  if (view.mode === 'teams' && view.teamVariant === 'wall') {
-    if (!team || !view.teams) return null;
-    const enemyTeam = Object.values(view.teams).find((t) => t.id !== team.id && !t.eliminated);
-    if (!enemyTeam) return null;
-    const half = team.playerIds.indexOf(attackerId);
-    if (half < 0) return null;
-    const rowLength = zoneCount * team.playerIds.length;
-    const global = half * zoneCount + zone;
-    const mirrored = rowLength - 1 - global;
-    const defenderId = enemyTeam.playerIds[Math.floor(mirrored / zoneCount)];
-    if (!defenderId || view.players[defenderId]?.eliminated) return null;
-    return { player: defenderId, zone: mirrored % zoneCount };
-  }
-
-  if (typeof zone !== 'number' || zone < 0 || zone >= zoneCount) return null;
-  const leftHalf = zone < Math.floor(zoneCount / 2);
-  const defenderId = neighborOfView(view, attackerId, leftHalf ? -1 : 1);
-  if (!defenderId) return null;
-  return { player: defenderId, zone: mirrorZoneIndex(zone, zoneCount) };
-}
-
 interface ForecastItem {
   key: string;
   startPos: [number, number, number];
@@ -217,77 +156,27 @@ export function CombatForecastLayer({ view }: { view: PlayerView }) {
   const items = useMemo<ForecastItem[]>(() => {
     if (!forecastHover && !hoveredCreature) return [];
     if (view.status !== 'running') return [];
-
-    const activePid = view.me;
-    const isMyTurn = view.activePlayers.includes(view.me) && view.phase === 'main';
-    if (!isMyTurn) return [];
-
-    const alive = view.order.filter((pid) => !view.players[pid]!.eliminated);
-    const lastAlive = alive[alive.length - 1];
-    const canAttack =
-      view.mode === 'teams'
-        ? view.teamVariant === 'neighbors'
-          ? view.round > 1 || view.order.indexOf(activePid) === 3
-          : view.round !== 1
-        : !(view.round === 1 && view.activePlayer !== lastAlive);
-    if (!canAttack) return [];
-
-    const me = view.players[activePid];
-    if (!me) return [];
+    if (!view.combatForecast || view.combatForecast.length === 0) return [];
 
     const list: ForecastItem[] = [];
-
-    for (let z = 0; z < me.zones.length; z++) {
-      const creature = me.zones[z]?.creature;
-      if (!creature || creature.flipped) continue;
-      if (hoveredCreature && creature.instanceId !== hoveredCreature) continue;
-
-      const target = opponentZoneForView(view, activePid, z);
-      if (!target) continue;
-
-      const defPlayer = view.players[target.player];
-      const defCreature = defPlayer?.zones[target.zone]?.creature ?? null;
-      const startPos = worldOfSlot(view, activePid, z, 'creature');
-      const endPos = worldOfSlot(view, target.player, target.zone, 'creature');
+    for (const entry of view.combatForecast) {
+      if (hoveredCreature && entry.attackerInstanceId !== hoveredCreature) continue;
+      const startPos = worldOfSlot(view, view.me, entry.attackerZone, 'creature');
+      const endPos = worldOfSlot(view, entry.defenderPlayer, entry.defenderZone, 'creature');
       if (!startPos || !endPos) continue;
-
-      const damage = creature.effAttack;
-
-      if (defCreature) {
-        const effDmg = Math.max(0, damage - defCreature.shield);
-        const targetDies = defCreature.damage + effDmg >= defCreature.effDefense;
-        const retDmg = defCreature.effAttack;
-        const effRetDmg = Math.max(0, retDmg - creature.shield);
-        const attackerDies = creature.damage + effRetDmg >= creature.effDefense;
-
-        list.push({
-          key: `${creature.instanceId}->${defCreature.instanceId}`,
-          startPos,
-          endPos,
-          damage,
-          targetDies,
-          attackerDies,
-          retaliationDamage: retDmg,
-          isFace: false,
-        });
-      } else {
-        const team = defPlayer?.teamId ? view.teams?.[defPlayer.teamId] : null;
-        const curLives = team ? team.lives : (defPlayer?.lives ?? 0);
-        const targetDies = curLives - damage <= 0;
-
-        list.push({
-          key: `${creature.instanceId}->face-${target.player}`,
-          startPos,
-          endPos,
-          damage,
-          targetDies,
-          attackerDies: false,
-          retaliationDamage: 0,
-          isFace: true,
-        });
-      }
+      list.push({
+        key: entry.defenderInstanceId
+          ? `${entry.attackerInstanceId}->${entry.defenderInstanceId}`
+          : `${entry.attackerInstanceId}->face-${entry.defenderPlayer}`,
+        startPos,
+        endPos,
+        damage: entry.damage,
+        targetDies: entry.targetDies,
+        attackerDies: entry.attackerDies,
+        retaliationDamage: entry.retaliationDamage,
+        isFace: entry.isFace,
+      });
     }
-
     return list;
   }, [forecastHover, hoveredCreature, view]);
 

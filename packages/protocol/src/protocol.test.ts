@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ClientCommandSchema,
   ClientMessageSchema,
   CommandSchema,
+  GameEventWireSchema,
   PlayerViewSchema,
   PROTOCOL_VERSION,
   ServerMessageSchema,
@@ -37,6 +39,31 @@ describe('protocol schemas', () => {
     // disconnect_loss — серверная команда, из сети приходить не может
     expect(
       CommandSchema.safeParse({ type: 'disconnect_loss', player: 'p1' }).success,
+    ).toBe(false);
+    // time_expired — серверный переход по таймеру, клиент не может отправлять его по WS
+    expect(
+      ClientCommandSchema.safeParse({ type: 'time_expired', player: 'p1' }).success,
+    ).toBe(false);
+    expect(
+      ClientMessageSchema.safeParse({
+        t: 'command',
+        command: { type: 'time_expired', player: 'p1' },
+      }).success,
+    ).toBe(false);
+    expect(
+      ClientMessageSchema.safeParse({
+        t: 'command',
+        command: { type: 'disconnect_loss', player: 'p1' },
+      }).success,
+    ).toBe(false);
+    // строгая схема событий отклоняет лишние/скрытые поля
+    expect(
+      GameEventWireSchema.safeParse({
+        type: 'card_drawn',
+        player: 'p1',
+        count: 1,
+        cardIds: ['secret-card'],
+      }).success,
     ).toBe(false);
   });
 

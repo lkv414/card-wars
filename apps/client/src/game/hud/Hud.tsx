@@ -11,7 +11,7 @@ import {
 } from '../../store';
 import { pick, resolveTokenRemovalSpec, selectActiveAsk, startForPending } from '../targeting';
 import { CardZoomModal } from './CardZoomModal';
-import { MatchFinishOverlay, OrientationGate } from './DiegeticHud';
+import { MatchFinishOverlay } from './DiegeticHud';
 import { soundEngine } from '../../sound/SoundEngine';
 import { IconChat } from '../../components/Icons';
 import {
@@ -58,23 +58,18 @@ export function Hud({ code }: { code: string }) {
     if (!interesting) return;
     let label = '';
     if (interesting.type === 'hero_ability_used') {
-      const playerId = String(interesting.player ?? '');
       const players = useGame.getState().view?.players;
-      const hid = String(interesting.heroId ?? players?.[playerId]?.heroId ?? '');
+      const hid = players?.[interesting.player]?.heroId ?? '';
       const hero = catalog.getHero(hid);
       label = `Герой: ${hero?.name ?? hid}`;
     } else if (interesting.type === 'spell_cast') {
-      const cid = String(interesting.cardId ?? '');
-      const card = catalog.getCard(cid);
-      label = `Заклинание: ${card?.name ?? cid}`;
+      const card = catalog.getCard(interesting.cardId);
+      label = `Заклинание: ${card?.name ?? interesting.cardId}`;
     } else if (interesting.type === 'floop_used') {
-      const cid = String(interesting.cardId ?? '');
-      const card = catalog.getCard(cid);
-      label = `Флюп: ${card?.name ?? cid}`;
+      const card = catalog.getCard(interesting.cardId);
+      label = `Флюп: ${card?.name ?? interesting.cardId}`;
     } else if (interesting.type === 'cards_revealed') {
-      const rawIds = interesting.cardIds;
-      const cardIds = Array.isArray(rawIds) ? rawIds.filter((x): x is string => typeof x === 'string') : [];
-      const names = cardIds.map((cid) => catalog.getCard(cid)?.name ?? cid).filter(Boolean);
+      const names = interesting.cardIds.map((cid) => catalog.getCard(cid)?.name ?? cid).filter(Boolean);
       if (names.length > 0) {
         label = `Раскрыто: ${names.join(', ')}`;
       }
@@ -471,7 +466,6 @@ export function Hud({ code }: { code: string }) {
         </div>
       )}
 
-      <OrientationGate />
       <CardZoomModal />
     </div>
   );

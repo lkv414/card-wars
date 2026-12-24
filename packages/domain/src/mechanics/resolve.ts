@@ -110,32 +110,42 @@ function canValidateCandidate(
   }
 }
 
+const MAX_ENUMERATED_AMOUNT = 50;
+
 /**
- * Pure check whether AT LEAST ONE legal choice exists for `asks[collected.length]`
- * before pausing the transition into `MatchState.pending`. Prevents impossible
- * pending soft-locks (e.g. empty discard/hand/lane/revealed pool).
+ * Enumerate legal choices for `ask` given `collected` picks so far.
+ * For `amount` with a span > 50, `damage_distribution`, and `token_removal`,
+ * returns `[]` (clients render numeric input / dedicated interactive drafts).
  */
-export function hasLegalChoice(
+export function legalChoicesForAsk(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   source: EffectSource,
-  asks: TargetAsk[],
+  ask: TargetAsk,
   collected: TargetChoice[],
-): boolean {
-  const askIndex = collected.length;
-  const ask = asks[askIndex];
-  if (!ask) return false;
+): TargetChoice[] {
   const candidates: TargetChoice[] = [];
 
   switch (ask.kind) {
     case 'heal_or_damage':
-      return true;
-    case 'amount':
-      return (ask.min ?? 0) <= (ask.max ?? 99);
+      return [
+        { kind: 'mode', mode: 'heal' },
+        { kind: 'mode', mode: 'damage' },
+      ];
+    case 'amount': {
+      const min = ask.min ?? 0;
+      const max = ask.max ?? 99;
+      if (max < min || max - min > MAX_ENUMERATED_AMOUNT) return [];
+      return Array.from({ length: max - min + 1 }, (_unused, i) => ({
+        kind: 'amount' as const,
+        value: min + i,
+      }));
+    }
     case 'choose_option':
-      return (ask.options?.length ?? 0) > 0;
+      return (ask.options ?? []).map((option) => ({ kind: 'option' as const, option }));
     case 'damage_distribution':
-      return true;
+    case 'token_removal':
+      return [];
     case 'opponent_player':
     case 'any_player':
       for (const pid of alivePlayerIds(draft)) {
@@ -160,16 +170,6 @@ export function hasLegalChoice(
         if (opp) candidates.push({ kind: 'landscape', player: opp.player, zone: opp.zone });
       }
       break;
-    }
-    case 'token_removal': {
-      if (!ask.tokenRemoval) return false;
-      const targets = resolveTokenRemovalTargets(draft, ctx, source, ask.tokenRemoval);
-      const totalAvailable = targets.reduce((sum, t) => sum + t.available, 0);
-      const minNeed =
-        ask.tokenRemoval.mode === 'exact_k'
-          ? (ask.tokenRemoval.min ?? 1)
-          : Math.max(1, ask.tokenRemoval.min ?? 0);
-      return totalAvailable >= minNeed;
     }
     case 'creature_or_player':
       for (const pid of alivePlayerIds(draft)) {
@@ -254,7 +254,36 @@ export function hasLegalChoice(
       break;
   }
 
-  return candidates.some((c) => canValidateCandidate(draft, ctx, source, ask, collected, c));
+  return candidates.filter((c) => canValidateCandidate(draft, ctx, source, ask, collected, c));
+}
+
+/**
+ * Pure check whether AT LEAST ONE legal choice exists for `asks[collected.length]`
+ * before pausing the transition into `MatchState.pending`. Prevents impossible
+ * pending soft-locks (e.g. empty discard/hand/lane/revealed pool).
+ */
+export function hasLegalChoice(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  source: EffectSource,
+  asks: TargetAsk[],
+  collected: TargetChoice[],
+): boolean {
+  const ask = asks[collected.length];
+  if (!ask) return false;
+  if (ask.kind === 'amount') return (ask.min ?? 0) <= (ask.max ?? 99);
+  if (ask.kind === 'damage_distribution') return true;
+  if (ask.kind === 'token_removal') {
+    if (!ask.tokenRemoval) return false;
+    const targets = resolveTokenRemovalTargets(draft, ctx, source, ask.tokenRemoval);
+    const totalAvailable = targets.reduce((sum, t) => sum + t.available, 0);
+    const minNeed =
+      ask.tokenRemoval.mode === 'exact_k'
+        ? (ask.tokenRemoval.min ?? 1)
+        : Math.max(1, ask.tokenRemoval.min ?? 0);
+    return totalAvailable >= minNeed;
+  }
+  return legalChoicesForAsk(draft, ctx, source, ask, collected).length > 0;
 }
 
 /** Ask-level filter (docs/MECHANICS-V2.md §5): ready / landType on the chosen card. */

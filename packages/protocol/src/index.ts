@@ -25,6 +25,18 @@ export const AbsorbedCardViewSchema = z.object({
   cardId: z.string(),
 });
 
+export const FloopBlockReasonSchema = z.enum([
+  'flipped',
+  'first_round',
+  'no_actions',
+  'suppressed',
+  'condition',
+  'used',
+  'no_ability',
+  'not_main',
+]);
+export type FloopBlockReasonView = z.infer<typeof FloopBlockReasonSchema>;
+
 export const CardViewSchema = z.object({
   instanceId: z.string(),
   cardId: z.string(),
@@ -38,12 +50,21 @@ export const CardViewSchema = z.object({
   effDefense: z.number(),
   absorbed: z.array(AbsorbedCardViewSchema).default([]),
   muted: z.boolean().default(false),
+  canFloop: z.boolean().optional(),
+  floopBlockReason: FloopBlockReasonSchema.nullable().optional(),
 });
+
+export const ZoneFacingViewSchema = z.object({
+  player: z.string(),
+  zone: z.number(),
+});
+export type ZoneFacingView = z.infer<typeof ZoneFacingViewSchema>;
 
 export const ZoneViewSchema = z.object({
   creature: CardViewSchema.nullable(),
   building: CardViewSchema.nullable(),
   buildings: z.array(CardViewSchema).default([]),
+  facing: ZoneFacingViewSchema.nullable().optional(),
 });
 
 export const DiscardCardViewSchema = z.object({
@@ -146,6 +167,32 @@ export const TokenRemovalViewSchema = z.object({
 
 export type TokenRemovalView = z.infer<typeof TokenRemovalViewSchema>;
 
+export const TokenRemovalPickSchema = z.object({
+  kind: z.enum(['creature', 'land', 'player']),
+  instanceId: z.string().optional(),
+  playerId: z.string().optional(),
+  zone: z.number().optional(),
+  token: TokenKindSchema,
+  count: z.number().int().min(1),
+});
+
+export const TargetChoiceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('creature'), instanceId: z.string() }),
+  z.object({ kind: z.literal('player'), playerId: z.string() }),
+  z.object({ kind: z.literal('landscape'), player: z.string(), zone: z.number() }),
+  z.object({ kind: z.literal('card'), instanceId: z.string() }),
+  /** «Восстанови или нанеси урон» — выбор лечения/урона. */
+  z.object({ kind: z.literal('mode'), mode: z.enum(['heal', 'damage']) }),
+  /** Numeric input (docs/MECHANICS-V2.md §H1). */
+  z.object({ kind: z.literal('amount'), value: z.number().int().min(0) }),
+  /** Named branch («ИЛИ», выбор типа земли). */
+  z.object({ kind: z.literal('option'), option: z.string() }),
+  /** Damage values for every creature of a redistribution ask. */
+  z.object({ kind: z.literal('amounts'), values: z.array(z.number().int().min(0)).max(16) }),
+  /** Interactive token/damage removal picks (up-to-N / exact-K). */
+  z.object({ kind: z.literal('token_removal'), removals: z.array(TokenRemovalPickSchema).max(16) }),
+]);
+
 /** Paused transition awaiting a decision (docs/MECHANICS-V2.md §6). */
 export const PendingChoiceViewSchema = z.object({
   player: z.string(),
@@ -163,7 +210,23 @@ export const PendingChoiceViewSchema = z.object({
   askMax: z.number().optional(),
   damageDistribution: DamageDistributionViewSchema.optional(),
   tokenRemoval: TokenRemovalViewSchema.optional(),
+  /** PRIVATE to pending.player only: server-computed legal choices for the current ask. */
+  validTargets: z.array(TargetChoiceSchema).optional(),
 });
+
+export const CombatForecastItemSchema = z.object({
+  attackerInstanceId: z.string(),
+  attackerZone: z.number(),
+  defenderPlayer: z.string(),
+  defenderZone: z.number(),
+  defenderInstanceId: z.string().nullable(),
+  damage: z.number(),
+  targetDies: z.boolean(),
+  attackerDies: z.boolean(),
+  retaliationDamage: z.number(),
+  isFace: z.boolean(),
+});
+export type CombatForecastItem = z.infer<typeof CombatForecastItemSchema>;
 
 export const PlayerViewSchema = z.object({
   status: z.enum(['mulligan', 'running', 'finished']),
@@ -172,6 +235,9 @@ export const PlayerViewSchema = z.object({
   teamVariant: z.enum(['neighbors', 'wall']).nullable(),
   anyLand: z.boolean().default(false),
   simplifiedDiscard: z.boolean().default(false),
+  firstRoundRestricted: z.boolean().default(false),
+  canAttackThisTurn: z.boolean().default(true),
+  combatForecast: z.array(CombatForecastItemSchema).default([]),
   teams: z.record(z.string(), TeamViewSchema).nullable(),
   turn: z.number(),
   round: z.number(),
@@ -213,38 +279,12 @@ export type PlayerView = z.infer<typeof PlayerViewSchema>;
 
 // --- Match commands (mirror of the domain Command union; adapter validates then forwards) ---
 
-export const TokenRemovalPickSchema = z.object({
-  kind: z.enum(['creature', 'land', 'player']),
-  instanceId: z.string().optional(),
-  playerId: z.string().optional(),
-  zone: z.number().optional(),
-  token: TokenKindSchema,
-  count: z.number().int().min(1),
-});
-
-export const TargetChoiceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('creature'), instanceId: z.string() }),
-  z.object({ kind: z.literal('player'), playerId: z.string() }),
-  z.object({ kind: z.literal('landscape'), player: z.string(), zone: z.number() }),
-  z.object({ kind: z.literal('card'), instanceId: z.string() }),
-  /** «Восстанови или нанеси урон» — выбор лечения/урона. */
-  z.object({ kind: z.literal('mode'), mode: z.enum(['heal', 'damage']) }),
-  /** Numeric input (docs/MECHANICS-V2.md §H1). */
-  z.object({ kind: z.literal('amount'), value: z.number().int().min(0) }),
-  /** Named branch («ИЛИ», выбор типа земли). */
-  z.object({ kind: z.literal('option'), option: z.string() }),
-  /** Damage values for every creature of a redistribution ask. */
-  z.object({ kind: z.literal('amounts'), values: z.array(z.number().int().min(0)).max(16) }),
-  /** Interactive token/damage removal picks (up-to-N / exact-K). */
-  z.object({ kind: z.literal('token_removal'), removals: z.array(TokenRemovalPickSchema).max(16) }),
-]);
-
 export const ChoiceAnswerSchema = z.object({
   proceed: z.boolean().optional(),
   targets: z.array(TargetChoiceSchema).max(16).optional(),
 });
 
-export const CommandSchema = z.discriminatedUnion('type', [
+const clientCommandOptions = [
   z.object({ type: z.literal('mulligan'), player: z.string() }),
   z.object({ type: z.literal('keep_hand'), player: z.string() }),
   z.object({
@@ -291,8 +331,16 @@ export const CommandSchema = z.discriminatedUnion('type', [
     player: z.string(),
     attackOrder: z.array(z.number().int().min(0).max(7)).max(8).optional(),
   }),
-  z.object({ type: z.literal('time_expired'), player: z.string() }),
   z.object({ type: z.literal('surrender'), player: z.string() }),
+] as const;
+
+/** Commands permitted from a WebSocket client (excludes server-only `time_expired` and `disconnect_loss`). */
+export const ClientCommandSchema = z.discriminatedUnion('type', [...clientCommandOptions]);
+export type ClientCommand = z.infer<typeof ClientCommandSchema>;
+
+export const CommandSchema = z.discriminatedUnion('type', [
+  ...clientCommandOptions,
+  z.object({ type: z.literal('time_expired'), player: z.string() }),
 ]);
 
 export type Command = z.infer<typeof CommandSchema>;
@@ -391,7 +439,7 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     create: z.boolean().optional(),
   }),
   z.object({ t: z.literal('lobby_command'), command: LobbyCommandSchema }),
-  z.object({ t: z.literal('command'), command: CommandSchema }),
+  z.object({ t: z.literal('command'), command: ClientCommandSchema }),
   z.object({ t: z.literal('hurry'), player: z.string(), target: z.string() }),
   z.object({ t: z.literal('tomato'), target: z.string() }),
   z.object({
@@ -403,8 +451,131 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
-/** Domain events travel as passthrough JSON: our server produced them, the client renders them. */
-export const GameEventWireSchema = z.object({ type: z.string() }).passthrough();
+/** Strict discriminated union matching domain `GameEvent` (no `.passthrough()`). */
+export const GameEventWireSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('match_started'),
+    players: z.array(z.strictObject({ id: z.string(), nickname: z.string(), heroId: z.string() })),
+    firstPlayer: z.string(),
+    mode: z.enum(['ffa', 'teams']),
+    teamVariant: z.enum(['neighbors', 'wall']).nullable(),
+    teams: z.array(z.strictObject({ id: z.string(), playerIds: z.array(z.string()) })).nullable(),
+  }),
+  z.strictObject({ type: z.literal('mulligan_made'), player: z.string() }),
+  z.strictObject({ type: z.literal('mulligan_kept'), player: z.string() }),
+  z.strictObject({ type: z.literal('turn_started'), player: z.string(), turn: z.number(), round: z.number() }),
+  z.strictObject({ type: z.literal('phase_changed'), player: z.string(), phase: z.enum(['draw', 'main', 'combat']) }),
+  z.strictObject({ type: z.literal('card_drawn'), player: z.string(), count: z.number() }),
+  z.strictObject({
+    type: z.literal('card_played'),
+    player: z.string(),
+    instanceId: z.string(),
+    cardId: z.string(),
+    zone: z.number(),
+    slot: z.enum(['creature', 'building']),
+    replacedInstanceId: z.string().nullable(),
+  }),
+  z.strictObject({
+    type: z.literal('companion_played'),
+    player: z.string(),
+    instanceId: z.string(),
+    cardId: z.string(),
+    replacedInstanceId: z.string().nullable(),
+  }),
+  z.strictObject({
+    type: z.literal('spell_cast'),
+    player: z.string(),
+    instanceId: z.string(),
+    cardId: z.string(),
+    copy: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal('floop_used'),
+    player: z.string(),
+    instanceId: z.string(),
+    cardId: z.string(),
+    paidActions: z.number(),
+  }),
+  z.strictObject({
+    type: z.literal('damage_dealt'),
+    sourceInstanceId: z.string().nullable(),
+    targetInstanceId: z.string().nullable(),
+    targetPlayer: z.string().nullable(),
+    amount: z.number(),
+    absorbedByShield: z.number(),
+    toTarget: z.number(),
+  }),
+  z.strictObject({ type: z.literal('creature_healed'), instanceId: z.string(), amount: z.number() }),
+  z.strictObject({ type: z.literal('lives_changed'), player: z.string(), delta: z.number(), lives: z.number() }),
+  z.strictObject({ type: z.literal('creature_destroyed'), instanceId: z.string(), cardId: z.string() }),
+  z.strictObject({
+    type: z.literal('card_discarded'),
+    player: z.string(),
+    instanceId: z.string(),
+    cardId: z.string(),
+    from: z.enum(['hand', 'field', 'companion', 'deck']),
+  }),
+  z.strictObject({ type: z.literal('card_removed'), player: z.string(), instanceId: z.string(), cardId: z.string() }),
+  z.strictObject({ type: z.literal('card_returned'), player: z.string(), instanceId: z.string(), cardId: z.string() }),
+  z.strictObject({
+    type: z.literal('land_changed'),
+    player: z.string(),
+    zone: z.number(),
+    change: z.enum(['frozen', 'unfrozen', 'flipped', 'unflipped', 'type_changed', 'ice_added', 'ice_removed']),
+  }),
+  z.strictObject({ type: z.literal('token_changed'), player: z.string(), zone: z.number(), iceTokens: z.number() }),
+  z.strictObject({
+    type: z.literal('burn_changed'),
+    player: z.string().optional(),
+    instanceId: z.string().optional(),
+    cardId: z.string().optional(),
+    burnTokens: z.number(),
+  }),
+  z.strictObject({ type: z.literal('coin_flipped'), player: z.string(), result: z.enum(['heads', 'tails']) }),
+  z.strictObject({ type: z.literal('actions_changed'), player: z.string(), actions: z.number() }),
+  z.strictObject({
+    type: z.literal('bonus_changed'),
+    instanceId: z.string(),
+    cardId: z.string(),
+    bonusAttack: z.number(),
+    bonusDefense: z.number(),
+  }),
+  z.strictObject({ type: z.literal('shield_changed'), instanceId: z.string(), cardId: z.string(), shield: z.number() }),
+  z.strictObject({
+    type: z.literal('card_moved'),
+    player: z.string(),
+    instanceId: z.string(),
+    fromZone: z.number(),
+    toZone: z.number(),
+  }),
+  z.strictObject({ type: z.literal('battle_ready'), player: z.string() }),
+  z.strictObject({ type: z.literal('timer_expired'), player: z.string() }),
+  z.strictObject({ type: z.literal('player_eliminated'), player: z.string() }),
+  z.strictObject({ type: z.literal('player_surrendered'), player: z.string() }),
+  z.strictObject({ type: z.literal('player_disconnected'), player: z.string() }),
+  z.strictObject({
+    type: z.literal('choice_required'),
+    player: z.string(),
+    kind: z.enum(['optional', 'target']),
+    askIndex: z.number().optional(),
+    askCount: z.number().optional(),
+  }),
+  z.strictObject({
+    type: z.literal('choice_resolved'),
+    player: z.string(),
+    kind: z.enum(['optional', 'target']),
+    askIndex: z.number().optional(),
+  }),
+  z.strictObject({ type: z.literal('hero_ability_used'), player: z.string(), paidActions: z.number() }),
+  z.strictObject({ type: z.literal('cards_revealed'), player: z.string(), cardIds: z.array(z.string()) }),
+  z.strictObject({ type: z.literal('dice_rolled'), value: z.number(), reason: z.literal('dodge') }),
+  z.strictObject({ type: z.literal('hand_revealed'), player: z.string(), cardIds: z.array(z.string()) }),
+  z.strictObject({
+    type: z.literal('match_finished'),
+    winners: z.array(z.string()),
+    reason: z.enum(['elimination', 'surrender', 'disconnect']),
+  }),
+]);
 export type GameEvent = z.infer<typeof GameEventWireSchema>;
 
 export const ServerMessageSchema = z.discriminatedUnion('t', [

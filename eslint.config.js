@@ -1,4 +1,5 @@
 import tseslint from 'typescript-eslint';
+import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   {
@@ -14,8 +15,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     rules: {
-      // '_' — намеренная конвенция для неиспользуемых параметров/переменных
-      // (см. packages/domain/src/mechanics/handlers.ts: единая сигнатура обработчиков эффектов).
+      // '_' marks intentionally unused parameters/variables (shared handler signatures in domain).
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
@@ -24,6 +24,52 @@ export default tseslint.config(
           varsIgnorePattern: '^_',
           caughtErrors: 'all',
           caughtErrorsIgnorePattern: '^_',
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/client/src/**/*.{ts,tsx}'],
+    plugins: {
+      'react-hooks': reactHooks,
+    },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@card-wars/domain',
+              message: 'Client must not import @card-wars/domain directly; use @card-wars/protocol or @card-wars/content.',
+            },
+            {
+              name: '@card-wars/domain/deck',
+              message: 'Client should import validateDeckRules from @card-wars/content.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/domain/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            'zod',
+            'react',
+            'react-dom',
+            'three',
+            '@card-wars/protocol',
+            '@card-wars/application',
+            '@card-wars/content',
+            '@card-wars/client',
+            '@card-wars/server',
+          ],
         },
       ],
     },

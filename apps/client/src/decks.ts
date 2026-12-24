@@ -7,6 +7,7 @@ import {
   getLand,
   heroes,
   officialDecks,
+  validateDeckRules,
   type LandType,
   type OfficialDeckPreset,
 } from '@card-wars/content';
@@ -127,26 +128,31 @@ export function newDeck(): SavedDeck {
 export function validateSavedDeck(deck: SavedDeck): string[] {
   const errors: string[] = [];
   if (!deck.name.trim()) errors.push('У колоды должно быть название');
-  if (!heroById.has(deck.heroId)) errors.push('Выберите героя');
-  if (deck.lands.length !== CONFIG.landsPerPlayer) {
-    errors.push(`Нужно ровно ${CONFIG.landsPerPlayer} земли`);
-  } else if (!deck.lands.every(isLandType)) {
-    errors.push('Неизвестный тип земли');
-  } else if (!deck.lands.every(isPlayableLandType)) {
-    errors.push('Радужные земли нельзя добавлять в колоду');
-  }
-  if (deck.cards.length < CONFIG.deckSize) {
-    errors.push(`В колоде ${deck.cards.length} из минимум ${CONFIG.deckSize} карт`);
-  }
-  const copies = new Map<string, number>();
-  for (const cardId of deck.cards) {
-    if (!cardById.has(cardId)) {
-      errors.push(`Неизвестная карта: ${cardId}`);
-      continue;
+  const issues = validateDeckRules(deck, { config: CONFIG, catalog });
+  for (const issue of issues) {
+    switch (issue.code) {
+      case 'unknown_hero':
+        errors.push('Выберите героя');
+        break;
+      case 'invalid_land_count':
+        errors.push(`Нужно ровно ${issue.expected} земли`);
+        break;
+      case 'rainbow_land_forbidden':
+        errors.push('Радужные земли нельзя добавлять в колоду');
+        break;
+      case 'unknown_land_type':
+        errors.push('Неизвестный тип земли');
+        break;
+      case 'deck_too_small':
+        errors.push(`В колоде ${issue.actual} из минимум ${issue.minimum} карт`);
+        break;
+      case 'unknown_card':
+        errors.push(`Неизвестная карта: ${issue.cardId}`);
+        break;
+      case 'copy_limit_exceeded':
+        errors.push(`Больше ${issue.limit} копий одной карты`);
+        break;
     }
-    const n = (copies.get(cardId) ?? 0) + 1;
-    if (n > CONFIG.copyLimit) errors.push(`Больше ${CONFIG.copyLimit} копий одной карты`);
-    copies.set(cardId, n);
   }
   return [...new Set(errors)];
 }

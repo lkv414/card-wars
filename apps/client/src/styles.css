@@ -1,5 +1,5 @@
 /* Hallmark · built: card-wars · genre: playful · redesign: polish · tokens: :root */
-@layer tokens, base, layout, kit, overrides;
+@layer tokens, base, kit, layout, overrides;
 
 @import './styles/tokens.css';
 @import './styles/base.css';

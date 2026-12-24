@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { applyCommand, createMatch, type MatchState } from '@card-wars/domain';
+import { applyCommand, createMatch, type GameEvent as DomainGameEvent, type MatchState } from '@card-wars/domain';
 import { catalog, deckPresets } from '@card-wars/content';
+import { GameEventWireSchema, PlayerViewSchema, type GameEvent as ProtocolGameEvent } from '@card-wars/protocol';
 import { journalLines } from './journal';
 import { viewFor } from './view';
+
+// Compile-time check: every domain GameEvent must satisfy the strict wire schema type.
+type AssertAssignable<T extends U, U> = T;
+type _DomainEventsMatchWire = AssertAssignable<DomainGameEvent, ProtocolGameEvent>;
+const _eventTypeCheck: _DomainEventsMatchWire | null = null;
+void _eventTypeCheck;
 
 const deps = { config: {
   startingLives: 25,
@@ -320,5 +327,56 @@ describe('journalLines', () => {
     const p2View = viewFor(deps, withDiscount, 'p2');
     const p2Json = JSON.stringify(p2View);
     expect(p2Json).not.toContain(`"${p1CardId}"`);
+  });
+
+  it('отдаёт server-computed facing, combatForecast, canFloop и приватный pending.validTargets', () => {
+    const s = newMatch();
+    // p1 is active in round 1 (first player) -> restricted from attacking/flooping
+    const r1View = viewFor(deps, s, 'p1');
+    expect(r1View.firstRoundRestricted).toBe(true);
+    expect(r1View.canAttackThisTurn).toBe(false);
+    expect(r1View.players.p1!.zones[0]!.facing).toEqual({ player: 'p2', zone: 3 });
+    expect(r1View.combatForecast).toEqual([]);
+    expect(PlayerViewSchema.safeParse(r1View).success).toBe(true);
+
+    // Advance to round 2 so p1 can attack and floop
+    const b1 = applyCommand(s, { type: 'go_battle', player: 'p1' }, deps);
+    if (!b1.ok) throw new Error(b1.rejected.message);
+    for (const ev of b1.events) {
+      expect(() => GameEventWireSchema.parse(ev)).not.toThrow();
+    }
+    const b2 = applyCommand(b1.state, { type: 'go_battle', player: 'p2' }, deps);
+    if (!b2.ok) throw new Error(b2.rejected.message);
+    const edited = JSON.parse(JSON.stringify(b2.state)) as MatchState;
+    const c0 = edited.players.p1!.deck[0]!;
+    edited.instances[c0]!.location = 'field';
+    edited.instances[c0]!.zone = 0;
+    edited.instances[c0]!.slot = 'creature';
+    edited.instances[c0]!.flipped = false;
+    edited.players.p1!.zones[0]!.creature = c0;
+    // Set up a private own_hand_card pending choice for p1
+    edited.pending = {
+      player: 'p1',
+      ask: { kind: 'target', askIndex: 0, collected: [] },
+      current: {
+        player: 'p1',
+        instanceId: null,
+        cardId: 'patch-6f8fdd1',
+        abilityIndex: 0,
+        trigger: 'on_cast',
+      },
+      queue: [],
+    };
+    const p1View = viewFor(deps, edited, 'p1');
+    expect(p1View.firstRoundRestricted).toBe(false);
+    expect(p1View.canAttackThisTurn).toBe(true);
+    expect(p1View.combatForecast).toHaveLength(1);
+    expect(p1View.combatForecast[0]!.defenderPlayer).toBe('p2');
+    expect(p1View.combatForecast[0]!.defenderZone).toBe(3);
+    expect(p1View.players.p1!.zones[0]!.creature!.canFloop).toBeDefined();
+
+    // Opponent MUST NOT receive validTargets for p1's pending choice
+    const p2View = viewFor(deps, edited, 'p2');
+    expect(p2View.pending?.validTargets).toBeUndefined();
   });
 });

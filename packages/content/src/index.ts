@@ -1,4 +1,12 @@
 import type { CardCatalog, CardData, HeroData, LandType } from '@card-wars/domain';
+import {
+  PHYSICAL_LAND_TYPES,
+  validateDeckRules,
+  type DeckIssue,
+  type DeckLike,
+  type DeckValidationDeps,
+  type PhysicalLandType,
+} from '@card-wars/domain/deck';
 import generatedCards from './generated/cards.json' with { type: 'json' };
 import generatedHeroes from './generated/heroes.json' with { type: 'json' };
 import generatedLands from './generated/lands.json' with { type: 'json' };
@@ -70,7 +78,8 @@ export const deckPresets: DeckPreset[] = [
   buildPreset(cards, 'preset-billy', 'billy-eebb206', 'good'),
 ];
 
-export { buildPreset };
+export { buildPreset, PHYSICAL_LAND_TYPES, validateDeckRules };
+export type { DeckIssue, DeckLike, DeckValidationDeps, PhysicalLandType };
 export {
   FIVE_SETS_CARD_POOL,
   FIVE_SETS_IDS,

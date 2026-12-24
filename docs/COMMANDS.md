@@ -62,9 +62,10 @@
 
 ### Автоматические переходы (не команды игрока)
 
-- Истечение таймера хода / ожидания (`time_expired`) → при наличии активного ожидания проверяет `pending.player === command.player`, закрывает ожидание (`skipPending`) и, если матч остался в основной фазе, запускает автоматический переход в фазу боя (`markBattleReady`). В 2 на 2 таймеры активных союзников обрабатываются отдельно ([RULES.md](./RULES.md), «Таймер хода»).
+- Истечение таймера хода / ожидания (`time_expired`) → при наличии активного ожидания проверяет `pending.player === command.player`, закрывает ожидание (`skipPending`) и, если матч остался в основной фазе, запускает автоматический переход в фазу боя (`markBattleReady`). В 2 на 2 таймеры активных союзников обрабатываются отдельно ([RULES.md](./RULES.md), «Таймер хода»). Из клиентского протокола (`ClientCommandSchema`) `time_expired` и `disconnect_loss` исключены.
 - Разрыв соединения → пауза и таймер ожидания возврата (60 секунд от первого оборвавшегося); не вернулся — в 1 на 1 и 2 на 2 поражение игроку/команде, в FFA (3–4 игрока) выбывает **только** отключившийся игрок ([NETWORK.md](./NETWORK.md)).
-- Персональный вид (`PlayerView`) дополнительно передаёт `playableFreeIds`, `ZoneView.buildings[]`, `CardView.{absorbed[], muted}` и метаданные выбора (`PendingChoiceView.{askKind, askLabel, askOptions, askMin, askMax, tokenRemoval}`) для `TargetChoice` вида `token_removal` (`up_to_n` / `exact_k`).
+- Персональный вид (`PlayerView`) дополнительно передаёт `playableFreeIds`, `firstRoundRestricted`, `canAttackThisTurn`, `combatForecast[]`, `ZoneView.{buildings[], facing}`, `CardView.{absorbed[], muted, canFloop, floopBlockReason}` и метаданные выбора (`PendingChoiceView.{askKind, askLabel, askOptions, askMin, askMax, tokenRemoval, validTargets}`). Поле `pending.validTargets` вычисляется и отправляется **только** игроку, от которого ожидается выбор.
+- События по сети (`GameEventWireSchema`) валидируются строгим `discriminatedUnion` (`z.strictObject` по каждому типу события, без `.passthrough()`).
 
 ---
 

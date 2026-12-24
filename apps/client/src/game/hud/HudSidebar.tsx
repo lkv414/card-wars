@@ -593,6 +593,20 @@ export function HudSidebar({ code }: HudSidebarProps) {
               >
                 <IconChevronLeft size={16} />
               </button>
+              <div
+                className="hud-collapsed-vitals"
+                aria-label={`Жизни ${me.lives}, действия ${me.actions}`}
+                title={`HP: ${me.lives} · Действия: ${me.actions}`}
+              >
+                <span className="hud-collapsed-vital is-hp">
+                  <IconHeart size={11} />
+                  <span>{me.lives}</span>
+                </span>
+                <span className="hud-collapsed-vital is-ap">
+                  <IconBolt size={11} />
+                  <span>{me.actions}</span>
+                </span>
+              </div>
             </div>
           ) : (
             <>

@@ -221,6 +221,62 @@ function copyBreakdown(cards) {
   return { unique: counts.size, x1, x2, x3 };
 }
 
+function primaryLandOf(deck) {
+  const counts = new Map();
+  for (const l of deck.lands) counts.set(l, (counts.get(l) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'corn';
+}
+
+function loadComboPackages(comboPath) {
+  try {
+    if (!fs.existsSync(comboPath)) return [];
+    const raw = JSON.parse(fs.readFileSync(comboPath, 'utf8'));
+    const out = [];
+    if (Array.isArray(raw.topPairs)) {
+      for (const p of raw.topPairs.slice(0, 80)) {
+        if (Array.isArray(p.ids) && p.ids.length >= 2) out.push(p.ids);
+      }
+    }
+    if (Array.isArray(raw.topTriples)) {
+      for (const t of raw.topTriples.slice(0, 80)) {
+        if (Array.isArray(t.ids) && t.ids.length >= 3) out.push(t.ids);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function loadCardPower(weightsPath) {
+  try {
+    if (!fs.existsSync(weightsPath)) return {};
+    const raw = JSON.parse(fs.readFileSync(weightsPath, 'utf8'));
+    const power = {};
+    for (const [id, v] of Object.entries(raw.cardPlayValue ?? {})) {
+      power[id] = (power[id] ?? 0) + v;
+    }
+    for (const [id, v] of Object.entries(raw.boardThreat ?? {})) {
+      power[id] = (power[id] ?? 0) + v * 0.7;
+    }
+    return power;
+  } catch {
+    return {};
+  }
+}
+
+function loadOfficialDecks() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'packages/content/src/generated/official-decks.json'), 'utf8'));
+    return raw.slice(0, 6).map((od) => ({
+      label: `official:${od.name ?? od.id}`,
+      deck: { heroId: od.heroId, lands: od.lands, cards: od.deck, archetype: `official:${od.id}` },
+    }));
+  } catch {
+    return [];
+  }
+}
+
 function deckIdentityKey(deck) {
   return `${deck.heroId}|${[...deck.lands].sort().join(',')}|${[...deck.cards].sort().join(',')}`;
 }
@@ -519,18 +575,56 @@ async function main() {
       console.log(`[bot:train] loaded ${evolvedChampions.length} evolved decks from ${opts.evolveOut}`);
     }
 
-    // --- Phase 0.5: King-of-the-Hill (KOTH) Boss-Challenge Tournament ---
-    let currentKing = evolvedChampions[0] ?? null;
+    // --- Phase 0.5: Global King-of-the-Hill (KOTH) Boss-Challenge Tournament ---
+    let currentKing = opts.evolveGens > 0 ? (evolvedChampions[0] ?? null) : null;
+    let initialHof = [];
+    if (!currentKing && fs.existsSync(opts.kothOut)) {
+      try {
+        const existingKoth = JSON.parse(fs.readFileSync(opts.kothOut, 'utf8'));
+        if (existingKoth.currentKing?.cards?.length) {
+          currentKing = {
+            heroId: existingKoth.currentKing.heroId,
+            lands: existingKoth.currentKing.lands,
+            cards: existingKoth.currentKing.cards,
+            archetype: existingKoth.currentKing.archetype,
+          };
+        }
+        if (Array.isArray(existingKoth.hallOfFame)) {
+          initialHof = existingKoth.hallOfFame.map((d) => ({
+            heroId: d.heroId,
+            lands: d.lands,
+            cards: d.cards,
+            archetype: d.archetype,
+          }));
+        }
+        console.log(`[bot:train] loaded reigning King from ${opts.kothOut}: ${heroNames.get(currentKing?.heroId) ?? currentKing?.heroId}`);
+      } catch {
+        // Ignore parse error, fallback below
+      }
+    }
+    if (!currentKing) currentKing = evolvedChampions[0] ?? null;
+
+    const comboPackages = loadComboPackages(opts.comboOut);
+    const cardPower = loadCardPower(opts.out);
+    if (comboPackages.length > 0) {
+      console.log(`[bot:train] loaded ${comboPackages.length} combo packages + ${Object.keys(cardPower).length} card power priors`);
+    }
+
     let kothDecks = [];
     let kothReport = null;
     if (opts.kothRounds > 0 && currentKing) {
       const tKoth = performance.now();
-      const hallOfFame = [currentKing];
+      const hallOfFame = initialHof.length > 0 ? [...initialHof] : [currentKing];
+      if (!hallOfFame.some((d) => deckIdentityKey(d) === deckIdentityKey(currentKing))) {
+        hallOfFame.unshift(currentKing);
+      }
       const reignHistory = [];
+      const landChampions = new Map();
       let defenses = 0;
+      let totalKothGames = 0;
 
       console.log(
-        `[bot:train] === PHASE 0.5 KOTH (${opts.kothRounds} rounds x ${opts.kothGens} gens, title=${opts.kothTitlePairs * 2} games) ===`,
+        `[bot:train] === PHASE 0.5 GLOBAL KOTH (${opts.kothRounds} rounds x ${opts.kothGens} gens, pop=${opts.kothPop}, title=${opts.kothTitlePairs * 2} games) ===`,
       );
       console.log(
         `[bot:train] Initial King: ${heroNames.get(currentKing.heroId) ?? currentKing.heroId} [${currentKing.lands.join('/')}] arch=${currentKing.archetype ?? 'mix'}`,
@@ -543,6 +637,8 @@ async function main() {
           count: opts.kothPop,
           seed: opts.seed + 700000 + round * 19991,
           hallOfFame,
+          comboPackages,
+          cardPower,
         });
         let challengers = seedChal.decks;
         let bestChalRanked = null;
@@ -580,6 +676,7 @@ async function main() {
               for (let j = 0; j < 5; j++) agg[i][j] += r.stats[i][j];
             }
           }
+          totalKothGames += genGames;
           const ranked = challengers
             .map((deck, idx) => {
               const [wk, gk, wf, gf, turns] = agg[idx];
@@ -599,6 +696,15 @@ async function main() {
             })
             .sort((a, b) => b.fitness - a.fitness);
 
+          // Track best contender per physical land across all rounds
+          for (const r of ranked) {
+            const pLand = primaryLandOf(r.deck);
+            const prev = landChampions.get(pLand);
+            if (!prev || r.fitness > prev.fitness) {
+              landChampions.set(pLand, r);
+            }
+          }
+
           bestChalRanked = ranked[0];
           const genSec = (performance.now() - tGen) / 1000;
           console.log(
@@ -606,7 +712,6 @@ async function main() {
           );
 
           if (gen < opts.kothGens) {
-            // Ensure diversity: top 3 + up to 3 from distinct hero/archetype
             const elites = [];
             const seenArchHero = new Set();
             for (const r of ranked) {
@@ -626,12 +731,13 @@ async function main() {
               elites,
               targetSize: opts.kothPop,
               seed: opts.seed + round * 33333 + gen * 7777,
+              comboPackages,
+              cardPower,
             });
             challengers = bred.decks;
           }
         }
 
-        // Championship Title Match (mirrored!)
         const title = await runTitleMatch(
           pool,
           opts.workers,
@@ -640,6 +746,7 @@ async function main() {
           opts.kothTitlePairs,
           opts.seed + 900000 + round * 50000,
         );
+        totalKothGames += title.gamesPlayed;
         const chalWon = title.winsChallenger > title.winsKing;
         const entry = {
           round,
@@ -660,8 +767,10 @@ async function main() {
           console.log(
             `[bot:train] 👑 NEW KING CROWNED (R${round}): ${entry.challengerHero} [${entry.challengerLands.join('/')}] arch=${entry.challengerArchetype} beat ${entry.kingHero} [${entry.kingLands.join('/')}] ${entry.score} (draws=${entry.draws}, avgT=${entry.avgTurns})`,
           );
-          if (hallOfFame.length < 6) hallOfFame.push(currentKing);
-          else hallOfFame[hallOfFame.length - 1] = currentKing;
+          if (!hallOfFame.some((d) => deckIdentityKey(d) === deckIdentityKey(currentKing))) {
+            if (hallOfFame.length < 8) hallOfFame.push(currentKing);
+            else hallOfFame[hallOfFame.length - 1] = currentKing;
+          }
           currentKing = bestChalRanked.deck;
           defenses = 0;
         } else {
@@ -672,12 +781,84 @@ async function main() {
         }
       }
 
-      kothDecks = [currentKing, ...hallOfFame.filter((d) => d !== currentKing)];
+      // Final Global Boss Gauntlet (30 mirrored games per opponent across WorkerPool)
+      const gauntletOpponents = [];
+      const seenOppKeys = new Set([deckIdentityKey(currentKing)]);
+      for (let i = 0; i < hallOfFame.length; i++) {
+        const d = hallOfFame[i];
+        const k = deckIdentityKey(d);
+        if (seenOppKeys.has(k)) continue;
+        seenOppKeys.add(k);
+        gauntletOpponents.push({
+          label: `HoF: ${heroNames.get(d.heroId) ?? d.heroId} [${d.lands.join('/')}] (${d.archetype ?? 'mix'})`,
+          deck: d,
+        });
+      }
+      for (const [land, champ] of [...landChampions.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        const k = deckIdentityKey(champ.deck);
+        if (seenOppKeys.has(k)) continue;
+        seenOppKeys.add(k);
+        gauntletOpponents.push({
+          label: `Land(${land}): ${heroNames.get(champ.deck.heroId) ?? champ.deck.heroId} [${champ.deck.lands.join('/')}] (${champ.deck.archetype ?? 'mix'})`,
+          deck: champ.deck,
+        });
+      }
+      for (const off of loadOfficialDecks()) {
+        const k = deckIdentityKey(off.deck);
+        if (seenOppKeys.has(k)) continue;
+        seenOppKeys.add(k);
+        gauntletOpponents.push(off);
+      }
+
+      let gauntlet = [];
+      if (gauntletOpponents.length > 0 && !opts.dryRun) {
+        const pairsPerOpp = 15;
+        const workerCount = Math.min(opts.workers, gauntletOpponents.length);
+        const buckets = Array.from({ length: workerCount }, () => []);
+        for (let i = 0; i < gauntletOpponents.length; i++) {
+          buckets[i % workerCount].push(gauntletOpponents[i]);
+        }
+        const gRes = await Promise.all(
+          buckets.map((opps, w) =>
+            pool.run(w, {
+              job: 'koth_gauntlet',
+              king: currentKing,
+              opponents: opps,
+              pairsPerOpponent: pairsPerOpp,
+              seedOffset: opts.seed + 2000000 + w * 50021,
+            }),
+          ),
+        );
+        for (const r of gRes) {
+          totalKothGames += r.gamesPlayed;
+          gauntlet.push(...r.results);
+        }
+      }
+
+      const landChampsReport = {};
+      for (const [land, r] of [...landChampions.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        landChampsReport[land] = {
+          heroId: r.deck.heroId,
+          heroName: heroNames.get(r.deck.heroId) ?? r.deck.heroId,
+          lands: r.deck.lands,
+          archetype: r.deck.archetype ?? 'mix',
+          winsVsKing: r.winsVsKing,
+          gamesVsKing: r.gamesVsKing,
+          winRateVsKing: round2(r.rawWrVsKing * 100),
+          avgTurns: r.avgTurns,
+          copies: copyBreakdown(r.deck.cards),
+          cards: r.deck.cards,
+        };
+      }
+
+      kothDecks = [currentKing, ...hallOfFame.filter((d) => deckIdentityKey(d) !== deckIdentityKey(currentKing))];
       kothReport = {
         generatedAt: new Date().toISOString(),
         rounds: opts.kothRounds,
         gensPerRound: opts.kothGens,
+        popSize: opts.kothPop,
         titleGamesPerRound: opts.kothTitlePairs * 2,
+        totalGamesPlayed: totalKothGames,
         defenses,
         currentKing: {
           heroId: currentKing.heroId,
@@ -696,13 +877,37 @@ async function main() {
           copies: copyBreakdown(d.cards),
           cards: d.cards,
         })),
+        landChampions: landChampsReport,
+        gauntlet,
       };
       const kothSec = (performance.now() - tKoth) / 1000;
-      console.log(`[bot:train] phase 0.5 KOTH done in ${kothSec.toFixed(1)}s`);
+      console.log(`[bot:train] phase 0.5 GLOBAL KOTH done: ${totalKothGames} games in ${kothSec.toFixed(1)}s (${(totalKothGames / Math.max(0.01, kothSec)).toFixed(1)} games/s)`);
 
       if (!opts.dryRun) {
         fs.writeFileSync(opts.kothOut, JSON.stringify(kothReport, null, 2) + '\n', 'utf8');
         console.log(`[bot:train] wrote ${opts.kothOut}`);
+      }
+
+      if (opts.kothOnly) {
+        console.log('\n=== GLOBAL KOTH FINAL KING ===');
+        const k = kothReport.currentKing;
+        console.log(
+          `  👑 ${k.heroName} [${k.lands.join('/')}] arch=${k.archetype} copies=${k.copies.x1}x1/${k.copies.x2}x2/${k.copies.x3}x3 (defenses=${kothReport.defenses})`,
+        );
+        if (Object.keys(landChampsReport).length > 0) {
+          console.log('\n=== BEST CONTENDER PER LAND (VS KING) ===');
+          for (const [land, lc] of Object.entries(landChampsReport)) {
+            console.log(`  [${land}] ${lc.winRateVsKing.toFixed(1)}% (${lc.winsVsKing}/${lc.gamesVsKing})  ${lc.heroName} [${lc.lands.join('/')}] arch=${lc.archetype} copies=${lc.copies.x1}x1/${lc.copies.x2}x2/${lc.copies.x3}x3`);
+          }
+        }
+        if (gauntlet.length > 0) {
+          console.log('\n=== FINAL BOSS GAUNTLET (KING VS FIELD) ===');
+          for (const g of gauntlet) {
+            console.log(`  ${g.winRate.toFixed(1)}% (${g.winsKing}-${g.winsOpp}, d=${g.draws}, avgT=${g.avgTurns})  vs ${g.label}`);
+          }
+        }
+        console.log('[bot:train] --koth-only complete');
+        return;
       }
     }
 

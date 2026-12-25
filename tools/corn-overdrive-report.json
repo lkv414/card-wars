@@ -1,0 +1,2410 @@
+{
+  "generatedAt": "2026-12-25T18:22:32.540Z",
+  "targetLand": "corn",
+  "nameRu": "Кукурузные поля",
+  "totalGamesPlayed": 131054,
+  "phase1Games": 98014,
+  "phase1Errors": 0,
+  "elapsedSeconds": 1022.46,
+  "coverage": {
+    "observed": 105,
+    "total": 110,
+    "percent": 95.45
+  },
+  "topCards": [
+    {
+      "id": "corn-chancellor-22d011b",
+      "name": "Кукуканцлер",
+      "wins": 10648,
+      "games": 17374,
+      "winRate": 61.29,
+      "playVal": 5.41,
+      "boardThreat": 5.94,
+      "power": 9.57
+    },
+    {
+      "id": "bug-rider-4987618",
+      "name": "Жучий всадник",
+      "wins": 9748,
+      "games": 16056,
+      "winRate": 60.71,
+      "playVal": 5.13,
+      "boardThreat": 5.42,
+      "power": 8.92
+    },
+    {
+      "id": "veteran-corn-horse-879b85b",
+      "name": "Бывалая кукузебра",
+      "wins": 2944,
+      "games": 5965,
+      "winRate": 49.35,
+      "playVal": -0.31,
+      "boardThreat": -1.47,
+      "power": -1.34
+    },
+    {
+      "id": "unicycle-farmer-506a831",
+      "name": "Фермер-покатун",
+      "wins": 3379,
+      "games": 6944,
+      "winRate": 48.66,
+      "playVal": -0.64,
+      "boardThreat": -1.33,
+      "power": -1.57
+    },
+    {
+      "id": "krutetskaya-tasovka-1fa3baa",
+      "name": "Крутетская тасовка",
+      "wins": 7310,
+      "games": 15991,
+      "winRate": 45.71,
+      "playVal": -2.05,
+      "boardThreat": 0,
+      "power": -2.05
+    },
+    {
+      "id": "dirt-cyclops-d48ec4b",
+      "name": "Циклоп-землекоп",
+      "wins": 3031,
+      "games": 6346,
+      "winRate": 47.76,
+      "playVal": -1.07,
+      "boardThreat": -2.01,
+      "power": -2.48
+    },
+    {
+      "id": "shai-corn-1813b85",
+      "name": "Шаи-Кукуруз",
+      "wins": 6355,
+      "games": 13498,
+      "winRate": 47.08,
+      "playVal": -1.4,
+      "boardThreat": -2.07,
+      "power": -2.85
+    },
+    {
+      "id": "corntaur-d0f85fb",
+      "name": "Зернотавр",
+      "wins": 4194,
+      "games": 8861,
+      "winRate": 47.33,
+      "playVal": -1.28,
+      "boardThreat": -2.88,
+      "power": -3.3
+    },
+    {
+      "id": "corn-fortress-8345ef9",
+      "name": "Кукурузная крепость",
+      "wins": 5429,
+      "games": 11655,
+      "winRate": 46.58,
+      "playVal": -1.64,
+      "boardThreat": -3.31,
+      "power": -3.96
+    },
+    {
+      "id": "corn-fury-totem-7fed8d9",
+      "name": "Тоте́м ярокорна",
+      "wins": 7891,
+      "games": 19269,
+      "winRate": 40.95,
+      "playVal": -4.34,
+      "boardThreat": 0,
+      "power": -4.34
+    },
+    {
+      "id": "stalk-sheeglaz-5db32bd",
+      "name": "Стебельковый шееглаз",
+      "wins": 4258,
+      "games": 9291,
+      "winRate": 45.83,
+      "playVal": -2,
+      "boardThreat": -3.64,
+      "power": -4.55
+    },
+    {
+      "id": "nightmare-fields-cb692bd",
+      "name": "Поля кошмара",
+      "wins": 3732,
+      "games": 9230,
+      "winRate": 40.43,
+      "playVal": -4.58,
+      "boardThreat": 0,
+      "power": -4.58
+    },
+    {
+      "id": "corn-dog-e086a1f",
+      "name": "Кукурузный пёс",
+      "wins": 7125,
+      "games": 15695,
+      "winRate": 45.4,
+      "playVal": -2.21,
+      "boardThreat": -3.49,
+      "power": -4.65
+    },
+    {
+      "id": "infinite-pies-debf177",
+      "name": "Бесконечные пироги",
+      "wins": 3017,
+      "games": 7569,
+      "winRate": 39.86,
+      "playVal": -4.85,
+      "boardThreat": 0,
+      "power": -4.85
+    },
+    {
+      "id": "butter-ram-4a50eb5",
+      "name": "Маслотаран",
+      "wins": 4742,
+      "games": 11995,
+      "winRate": 39.53,
+      "playVal": -5.01,
+      "boardThreat": 0,
+      "power": -5.01
+    },
+    {
+      "id": "apple-hooligan-66db4dd",
+      "name": "Яблоневый хулиган",
+      "wins": 5887,
+      "games": 13147,
+      "winRate": 44.78,
+      "playVal": -2.5,
+      "boardThreat": -3.72,
+      "power": -5.1
+    },
+    {
+      "id": "rock-drifter-46312d6",
+      "name": "Каменный дрифтер",
+      "wins": 2762,
+      "games": 6200,
+      "winRate": 44.55,
+      "playVal": -2.61,
+      "boardThreat": -3.83,
+      "power": -5.29
+    },
+    {
+      "id": "energy-potion-bf202c2",
+      "name": "Зелье энергии",
+      "wins": 3286,
+      "games": 8714,
+      "winRate": 37.71,
+      "playVal": -5.88,
+      "boardThreat": 0,
+      "power": -5.88
+    },
+    {
+      "id": "corn-wall-a2653fc",
+      "name": "Стена початков",
+      "wins": 2624,
+      "games": 5989,
+      "winRate": 43.81,
+      "playVal": -2.96,
+      "boardThreat": -4.33,
+      "power": -5.99
+    },
+    {
+      "id": "dressirovannaya-kukuzebra-c8fb2bc",
+      "name": "Дрессированная кукузебра",
+      "wins": 1572,
+      "games": 3611,
+      "winRate": 43.53,
+      "playVal": -3.08,
+      "boardThreat": -4.28,
+      "power": -6.08
+    },
+    {
+      "id": "corn-ronin-3d66b21",
+      "name": "Кукурузный ронин",
+      "wins": 2714,
+      "games": 6235,
+      "winRate": 43.53,
+      "playVal": -3.09,
+      "boardThreat": -4.27,
+      "power": -6.08
+    },
+    {
+      "id": "cow-spirit-b417305",
+      "name": "Коровий дух",
+      "wins": 1578,
+      "games": 3627,
+      "winRate": 43.51,
+      "playVal": -3.1,
+      "boardThreat": -4.32,
+      "power": -6.12
+    },
+    {
+      "id": "husk-knight-garrison-9369150",
+      "name": "Гарнизон кожурыцарей",
+      "wins": 2014,
+      "games": 4501,
+      "winRate": 44.75,
+      "playVal": -2.51,
+      "boardThreat": -5.2,
+      "power": -6.15
+    },
+    {
+      "id": "assassin-stilts-73ace10",
+      "name": "Ходули убийцы",
+      "wins": 4737,
+      "games": 12883,
+      "winRate": 36.77,
+      "playVal": -6.34,
+      "boardThreat": 0,
+      "power": -6.34
+    },
+    {
+      "id": "corn-renewal-d0683ee",
+      "name": "Зерно обновления",
+      "wins": 1970,
+      "games": 5396,
+      "winRate": 36.51,
+      "playVal": -6.45,
+      "boardThreat": 0,
+      "power": -6.45
+    },
+    {
+      "id": "svyataya-tykva-fd518f9",
+      "name": "Святая тыква!",
+      "wins": 2667,
+      "games": 7321,
+      "winRate": 36.43,
+      "playVal": -6.49,
+      "boardThreat": 0,
+      "power": -6.49
+    },
+    {
+      "id": "holy-corn-cb1d49f",
+      "name": "Святая кукуруза!",
+      "wins": 2372,
+      "games": 6578,
+      "winRate": 36.06,
+      "playVal": -6.67,
+      "boardThreat": 0,
+      "power": -6.67
+    },
+    {
+      "id": "corn-trampoliner-0619d33",
+      "name": "Кукузебра-попрыгунья",
+      "wins": 1456,
+      "games": 3392,
+      "winRate": 42.92,
+      "playVal": -3.37,
+      "boardThreat": -4.84,
+      "power": -6.76
+    },
+    {
+      "id": "zemletryas-83c9cfc",
+      "name": "Землетряс",
+      "wins": 3844,
+      "games": 8956,
+      "winRate": 42.92,
+      "playVal": -3.39,
+      "boardThreat": -4.87,
+      "power": -6.8
+    },
+    {
+      "id": "fierce-fury-f77a208",
+      "name": "Лютый фурор",
+      "wins": 1723,
+      "games": 4887,
+      "winRate": 35.26,
+      "playVal": -7.04,
+      "boardThreat": 0,
+      "power": -7.04
+    }
+  ],
+  "bottomCards": [
+    {
+      "id": "burning-ethan-27b5e72",
+      "name": "Горящий Итан",
+      "wins": 3439,
+      "games": 11315,
+      "winRate": 30.39,
+      "playVal": -9.39,
+      "boardThreat": -10.41,
+      "power": -16.68
+    },
+    {
+      "id": "haystack-046ac0b",
+      "name": "Сеновал",
+      "wins": 2631,
+      "games": 8522,
+      "winRate": 30.87,
+      "playVal": -9.15,
+      "boardThreat": -12,
+      "power": -17.55
+    },
+    {
+      "id": "sun-king-043e58b",
+      "name": "Солнечный король",
+      "wins": 983,
+      "games": 3229,
+      "winRate": 30.44,
+      "playVal": -9.32,
+      "boardThreat": -11.89,
+      "power": -17.64
+    },
+    {
+      "id": "yellow-slime-a06c445",
+      "name": "Жёлтый Слайм",
+      "wins": 1657,
+      "games": 5429,
+      "winRate": 30.52,
+      "playVal": -9.31,
+      "boardThreat": -11.97,
+      "power": -17.69
+    },
+    {
+      "id": "log-knight-592a119",
+      "name": "Бревнорыцарь",
+      "wins": 2201,
+      "games": 7402,
+      "winRate": 29.74,
+      "playVal": -9.69,
+      "boardThreat": -11.47,
+      "power": -17.72
+    },
+    {
+      "id": "adored-corn-goblin-1524fcd",
+      "name": "Обожаемый кукугоблин",
+      "wins": 3517,
+      "games": 11785,
+      "winRate": 29.84,
+      "playVal": -9.65,
+      "boardThreat": -11.89,
+      "power": -17.97
+    },
+    {
+      "id": "tykvubiytsa-87b40da",
+      "name": "Тыквубийца",
+      "wins": 1472,
+      "games": 4922,
+      "winRate": 29.91,
+      "playVal": -9.6,
+      "boardThreat": -12,
+      "power": -18
+    },
+    {
+      "id": "cozy-cottage-4dbdc77",
+      "name": "Домик в деревне",
+      "wins": 825,
+      "games": 2820,
+      "winRate": 29.26,
+      "playVal": -9.87,
+      "boardThreat": -12,
+      "power": -18.27
+    },
+    {
+      "id": "corn-pirate-ea12ca5",
+      "name": "Медведь пират",
+      "wins": 2808,
+      "games": 9760,
+      "winRate": 28.77,
+      "playVal": -10,
+      "boardThreat": -12,
+      "power": -18.4
+    },
+    {
+      "id": "taco-captain-b6b5ebe",
+      "name": "Капитан Тако",
+      "wins": 948,
+      "games": 3893,
+      "winRate": 24.35,
+      "playVal": -10,
+      "boardThreat": -12,
+      "power": -18.4
+    }
+  ],
+  "topHeroes": [
+    {
+      "heroId": "baby-finn-and-jake-0f76fdc",
+      "heroName": "Малыши Финн и Джейк",
+      "wins": 644,
+      "games": 1305,
+      "winRate": 49.35,
+      "smoothed": 49.37
+    },
+    {
+      "heroId": "turtle-princess-aa86c24",
+      "heroName": "Принцесса Черепаха",
+      "wins": 0,
+      "games": 1,
+      "winRate": 0,
+      "smoothed": 48.78
+    },
+    {
+      "heroId": "death-8c73b80",
+      "heroName": "Смерть",
+      "wins": 636,
+      "games": 1334,
+      "winRate": 47.68,
+      "smoothed": 47.74
+    },
+    {
+      "heroId": "jake-2x2-0b47549",
+      "heroName": "Джейк 2x2",
+      "wins": 8744,
+      "games": 18517,
+      "winRate": 47.22,
+      "smoothed": 47.23
+    },
+    {
+      "heroId": "peppermint-butler-457a20c",
+      "heroName": "Мятный Батлер",
+      "wins": 604,
+      "games": 1327,
+      "winRate": 45.52,
+      "smoothed": 45.65
+    },
+    {
+      "heroId": "c-m-r-26df470",
+      "heroName": "КШР",
+      "wins": 583,
+      "games": 1372,
+      "winRate": 42.49,
+      "smoothed": 42.71
+    },
+    {
+      "heroId": "hunson-abadeer-3613a3a",
+      "heroName": "Хансон Абадир",
+      "wins": 534,
+      "games": 1276,
+      "winRate": 41.85,
+      "smoothed": 42.1
+    },
+    {
+      "heroId": "ricardio-ab40f25",
+      "heroName": "Рекардо",
+      "wins": 533,
+      "games": 1282,
+      "winRate": 41.58,
+      "smoothed": 41.83
+    },
+    {
+      "heroId": "banana-guard-ee62bbd",
+      "heroName": "Банановый Стражник",
+      "wins": 531,
+      "games": 1310,
+      "winRate": 40.53,
+      "smoothed": 40.81
+    },
+    {
+      "heroId": "adult-finn-cf6393b",
+      "heroName": "Взрослый Финн",
+      "wins": 519,
+      "games": 1299,
+      "winRate": 39.95,
+      "smoothed": 40.25
+    },
+    {
+      "heroId": "flame-princess-66c3a6e",
+      "heroName": "Принцесса Пламя",
+      "wins": 495,
+      "games": 1243,
+      "winRate": 39.82,
+      "smoothed": 40.14
+    },
+    {
+      "heroId": "ice-king-105b469",
+      "heroName": "Снежный король",
+      "wins": 7462,
+      "games": 18704,
+      "winRate": 39.9,
+      "smoothed": 39.92
+    },
+    {
+      "heroId": "flame-princess-d4b20ad",
+      "heroName": "Принцесса Пламя",
+      "wins": 502,
+      "games": 1268,
+      "winRate": 39.59,
+      "smoothed": 39.91
+    },
+    {
+      "heroId": "the-lich-36c9704",
+      "heroName": "Лич",
+      "wins": 520,
+      "games": 1313,
+      "winRate": 39.6,
+      "smoothed": 39.91
+    },
+    {
+      "heroId": "hot-dog-princess-0cb2016",
+      "heroName": "Принцесса Хот-Дог",
+      "wins": 521,
+      "games": 1326,
+      "winRate": 39.29,
+      "smoothed": 39.6
+    }
+  ],
+  "topSplits": [
+    {
+      "split": "corn/corn/lava/sand",
+      "wins": 417,
+      "games": 957,
+      "winRate": 43.57
+    },
+    {
+      "split": "corn/corn/lava/swamp",
+      "wins": 392,
+      "games": 944,
+      "winRate": 41.53
+    },
+    {
+      "split": "corn/corn/corn/lava",
+      "wins": 3012,
+      "games": 7277,
+      "winRate": 41.39
+    },
+    {
+      "split": "blue/corn/corn/lava",
+      "wins": 398,
+      "games": 963,
+      "winRate": 41.33
+    },
+    {
+      "split": "corn/corn/ice/lava",
+      "wins": 375,
+      "games": 915,
+      "winRate": 40.98
+    },
+    {
+      "split": "blue/corn/corn/swamp",
+      "wins": 391,
+      "games": 972,
+      "winRate": 40.23
+    },
+    {
+      "split": "corn/corn/sand/swamp",
+      "wins": 381,
+      "games": 952,
+      "winRate": 40.02
+    },
+    {
+      "split": "corn/corn/lava/lava",
+      "wins": 1864,
+      "games": 4723,
+      "winRate": 39.47
+    },
+    {
+      "split": "corn/corn/corn/swamp",
+      "wins": 2804,
+      "games": 7259,
+      "winRate": 38.63
+    },
+    {
+      "split": "blue/corn/corn/sand",
+      "wins": 387,
+      "games": 1008,
+      "winRate": 38.39
+    },
+    {
+      "split": "blue/corn/corn/corn",
+      "wins": 2691,
+      "games": 7139,
+      "winRate": 37.69
+    },
+    {
+      "split": "corn/corn/corn/sand",
+      "wins": 2728,
+      "games": 7240,
+      "winRate": 37.68
+    }
+  ],
+  "topPairs": [
+    {
+      "key": "corn-dog-e086a1f|oblako-pepla-a1eee34",
+      "ids": [
+        "corn-dog-e086a1f",
+        "oblako-pepla-a1eee34"
+      ],
+      "names": [
+        "Кукурузный пёс",
+        "Облако пепла"
+      ],
+      "wins": 23,
+      "games": 26,
+      "winRate": 88.46,
+      "lift": 43.17,
+      "val": 8
+    },
+    {
+      "key": "corn-queen-17b5b0a|demonolopendara-272c40a",
+      "ids": [
+        "corn-queen-17b5b0a",
+        "demonolopendara-272c40a"
+      ],
+      "names": [
+        "Кукурузная королева",
+        "Демонолопендара"
+      ],
+      "wins": 29,
+      "games": 36,
+      "winRate": 80.56,
+      "lift": 34.41,
+      "val": 8
+    },
+    {
+      "key": "corn-queen-17b5b0a|ognemingo-prizrachnyy-tkach-132bee3",
+      "ids": [
+        "corn-queen-17b5b0a",
+        "ognemingo-prizrachnyy-tkach-132bee3"
+      ],
+      "names": [
+        "Кукурузная королева",
+        "Огнеминго, призрачный ткач"
+      ],
+      "wins": 28,
+      "games": 34,
+      "winRate": 82.35,
+      "lift": 34.4,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|kernels-camp-d4f89a8",
+      "ids": [
+        "demonolopendara-272c40a",
+        "kernels-camp-d4f89a8"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Лагерь зёрнышек"
+      ],
+      "wins": 57,
+      "games": 75,
+      "winRate": 76,
+      "lift": 27.37,
+      "val": 7.66
+    },
+    {
+      "key": "corn-fortress-8345ef9|koshmarnyy-soldat-dukh-64a413b",
+      "ids": [
+        "corn-fortress-8345ef9",
+        "koshmarnyy-soldat-dukh-64a413b"
+      ],
+      "names": [
+        "Кукурузная крепость",
+        "Кошмарный солдат-дух"
+      ],
+      "wins": 51,
+      "games": 66,
+      "winRate": 77.27,
+      "lift": 27,
+      "val": 7.56
+    },
+    {
+      "key": "corn-chancellor-22d011b|raznotsvetnye-vydry-26359d8",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "raznotsvetnye-vydry-26359d8"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Разноцветные выдры"
+      ],
+      "wins": 22,
+      "games": 27,
+      "winRate": 81.48,
+      "lift": 33.8,
+      "val": 8
+    },
+    {
+      "key": "energy-potion-bf202c2|ognemingo-prizrachnyy-tkach-132bee3",
+      "ids": [
+        "energy-potion-bf202c2",
+        "ognemingo-prizrachnyy-tkach-132bee3"
+      ],
+      "names": [
+        "Зелье энергии",
+        "Огнеминго, призрачный ткач"
+      ],
+      "wins": 36,
+      "games": 47,
+      "winRate": 76.6,
+      "lift": 27.99,
+      "val": 7.84
+    },
+    {
+      "key": "shai-corn-1813b85|zemletryas-83c9cfc",
+      "ids": [
+        "shai-corn-1813b85",
+        "zemletryas-83c9cfc"
+      ],
+      "names": [
+        "Шаи-Кукуруз",
+        "Землетряс"
+      ],
+      "wins": 799,
+      "games": 1332,
+      "winRate": 59.98,
+      "lift": 14.97,
+      "val": 4.19
+    },
+    {
+      "key": "corn-chancellor-22d011b|robo-abomination-d69ff88",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "robo-abomination-d69ff88"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Робомерзость"
+      ],
+      "wins": 55,
+      "games": 69,
+      "winRate": 79.71,
+      "lift": 25.15,
+      "val": 7.04
+    },
+    {
+      "key": "corn-goblin-king-e62ad68|xylophonosaurus-6a47799",
+      "ids": [
+        "corn-goblin-king-e62ad68",
+        "xylophonosaurus-6a47799"
+      ],
+      "names": [
+        "Король кукугоблин",
+        "Ксилофонозавр"
+      ],
+      "wins": 131,
+      "games": 184,
+      "winRate": 71.2,
+      "lift": 20.29,
+      "val": 5.68
+    },
+    {
+      "key": "corn-ronin-9b0a746|ognemingo-prizrachnyy-tkach-132bee3",
+      "ids": [
+        "corn-ronin-9b0a746",
+        "ognemingo-prizrachnyy-tkach-132bee3"
+      ],
+      "names": [
+        "Золотой Ниндзя",
+        "Огнеминго, призрачный ткач"
+      ],
+      "wins": 36,
+      "games": 46,
+      "winRate": 78.26,
+      "lift": 27.59,
+      "val": 7.72
+    },
+    {
+      "key": "corn-chancellor-22d011b|slobber-guy-3387183",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "slobber-guy-3387183"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Слюнявый парень"
+      ],
+      "wins": 43,
+      "games": 53,
+      "winRate": 81.13,
+      "lift": 26.59,
+      "val": 7.45
+    },
+    {
+      "key": "corn-chancellor-22d011b|lilit-7a33e47",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "lilit-7a33e47"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Лилит"
+      ],
+      "wins": 33,
+      "games": 42,
+      "winRate": 78.57,
+      "lift": 27.89,
+      "val": 7.81
+    },
+    {
+      "key": "ancient-scholar-64411f9|ascension-silo-bf8b0d9",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "ascension-silo-bf8b0d9"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Стог Вознесения"
+      ],
+      "wins": 23,
+      "games": 32,
+      "winRate": 71.88,
+      "lift": 29.93,
+      "val": 8
+    },
+    {
+      "key": "corn-ronin-3d66b21|duplicrow-10c4038",
+      "ids": [
+        "corn-ronin-3d66b21",
+        "duplicrow-10c4038"
+      ],
+      "names": [
+        "Кукурузный ронин",
+        "Дубликолдун"
+      ],
+      "wins": 21,
+      "games": 27,
+      "winRate": 77.78,
+      "lift": 31.47,
+      "val": 8
+    },
+    {
+      "key": "bug-rider-4987618|phyllis-edbe7c6",
+      "ids": [
+        "bug-rider-4987618",
+        "phyllis-edbe7c6"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Филлис"
+      ],
+      "wins": 37,
+      "games": 46,
+      "winRate": 80.43,
+      "lift": 27.04,
+      "val": 7.57
+    },
+    {
+      "key": "dirt-cyclops-d48ec4b|shai-corn-1813b85",
+      "ids": [
+        "dirt-cyclops-d48ec4b",
+        "shai-corn-1813b85"
+      ],
+      "names": [
+        "Циклоп-землекоп",
+        "Шаи-Кукуруз"
+      ],
+      "wins": 789,
+      "games": 1276,
+      "winRate": 61.83,
+      "lift": 14.41,
+      "val": 4.03
+    },
+    {
+      "key": "flamingo-flamethrower-f6c9c8b|veteran-corn-horse-879b85b",
+      "ids": [
+        "flamingo-flamethrower-f6c9c8b",
+        "veteran-corn-horse-879b85b"
+      ],
+      "names": [
+        "Огнеминго жарострел",
+        "Бывалая кукузебра"
+      ],
+      "wins": 28,
+      "games": 34,
+      "winRate": 82.35,
+      "lift": 29.14,
+      "val": 8
+    },
+    {
+      "key": "corn-amulet-ba2f44a|kontrolyor-kachestva-6d58e86",
+      "ids": [
+        "corn-amulet-ba2f44a",
+        "kontrolyor-kachestva-6d58e86"
+      ],
+      "names": [
+        "Початковый амулет",
+        "Контролёр качества"
+      ],
+      "wins": 18,
+      "games": 25,
+      "winRate": 72,
+      "lift": 31.86,
+      "val": 8
+    },
+    {
+      "key": "corn-chancellor-22d011b|corntaur-d0f85fb",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "corntaur-d0f85fb"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Зернотавр"
+      ],
+      "wins": 592,
+      "games": 852,
+      "winRate": 69.48,
+      "lift": 15.18,
+      "val": 4.25
+    },
+    {
+      "key": "corn-dog-e086a1f|tykvovik-peredovik-120493e",
+      "ids": [
+        "corn-dog-e086a1f",
+        "tykvovik-peredovik-120493e"
+      ],
+      "names": [
+        "Кукурузный пёс",
+        "Тыквовик-передовик"
+      ],
+      "wins": 25,
+      "games": 36,
+      "winRate": 69.44,
+      "lift": 28.49,
+      "val": 7.98
+    },
+    {
+      "key": "corn-siegezebra-f53859b|dapper-wolf-f2cb7bb",
+      "ids": [
+        "corn-siegezebra-f53859b",
+        "dapper-wolf-f2cb7bb"
+      ],
+      "names": [
+        "Осадная кукузебра",
+        "Стильный волчара"
+      ],
+      "wins": 20,
+      "games": 28,
+      "winRate": 71.43,
+      "lift": 30.31,
+      "val": 8
+    },
+    {
+      "key": "royal-party-7b72757|unicycle-farmer-506a831",
+      "ids": [
+        "royal-party-7b72757",
+        "unicycle-farmer-506a831"
+      ],
+      "names": [
+        "Королевская пирушка",
+        "Фермер-покатун"
+      ],
+      "wins": 50,
+      "games": 77,
+      "winRate": 64.94,
+      "lift": 23.23,
+      "val": 6.5
+    },
+    {
+      "key": "apple-hooligan-66db4dd|corn-chancellor-22d011b",
+      "ids": [
+        "apple-hooligan-66db4dd",
+        "corn-chancellor-22d011b"
+      ],
+      "names": [
+        "Яблоневый хулиган",
+        "Кукуканцлер"
+      ],
+      "wins": 904,
+      "games": 1349,
+      "winRate": 67.01,
+      "lift": 13.98,
+      "val": 3.92
+    },
+    {
+      "key": "brilliant-discovery-06a87a9|field-ghost-8c022e5",
+      "ids": [
+        "brilliant-discovery-06a87a9",
+        "field-ghost-8c022e5"
+      ],
+      "names": [
+        "Блестящее открытие",
+        "Призрак полей"
+      ],
+      "wins": 25,
+      "games": 36,
+      "winRate": 69.44,
+      "lift": 28.11,
+      "val": 7.87
+    }
+  ],
+  "topTriples": [
+    {
+      "key": "bug-rider-4987618|corn-renewal-d0683ee|energy-potion-bf202c2",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-renewal-d0683ee",
+        "energy-potion-bf202c2"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Зерно обновления",
+        "Зелье энергии"
+      ],
+      "wins": 35,
+      "games": 38,
+      "winRate": 92.11,
+      "lift": 47.1
+    },
+    {
+      "key": "corn-fortress-8345ef9|corn-goblin-guard-a105ec6|frenzied-bakery-f9234df",
+      "ids": [
+        "corn-fortress-8345ef9",
+        "corn-goblin-guard-a105ec6",
+        "frenzied-bakery-f9234df"
+      ],
+      "names": [
+        "Кукурузная крепость",
+        "Кукугоблин страж",
+        "Неистовая пекарня"
+      ],
+      "wins": 17,
+      "games": 18,
+      "winRate": 94.44,
+      "lift": 53.31
+    },
+    {
+      "key": "bug-rider-4987618|corn-templar-9b89a2d|nightmare-fields-cb692bd",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-templar-9b89a2d",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Кукурузный тамплиер",
+        "Поля кошмара"
+      ],
+      "wins": 36,
+      "games": 42,
+      "winRate": 85.71,
+      "lift": 40.45
+    },
+    {
+      "key": "bug-rider-4987618|corn-druid-69a0820|corn-ronin-3d66b21",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-druid-69a0820",
+        "corn-ronin-3d66b21"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Кукурузный друид",
+        "Кукурузный ронин"
+      ],
+      "wins": 58,
+      "games": 70,
+      "winRate": 82.86,
+      "lift": 35.32
+    },
+    {
+      "key": "corn-fortress-8345ef9|corn-legion-264767b|corntaur-d0f85fb",
+      "ids": [
+        "corn-fortress-8345ef9",
+        "corn-legion-264767b",
+        "corntaur-d0f85fb"
+      ],
+      "names": [
+        "Кукурузная крепость",
+        "Легион початочков",
+        "Зернотавр"
+      ],
+      "wins": 31,
+      "games": 36,
+      "winRate": 86.11,
+      "lift": 40.96
+    },
+    {
+      "key": "bug-rider-4987618|corn-goblin-0afa570|corn-knight-fddace2",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-goblin-0afa570",
+        "corn-knight-fddace2"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Любимый кукугоблин",
+        "Кожукирия"
+      ],
+      "wins": 51,
+      "games": 64,
+      "winRate": 79.69,
+      "lift": 35.13
+    },
+    {
+      "key": "corn-fury-totem-7fed8d9|corn-renewal-d0683ee|dirt-cyclops-d48ec4b",
+      "ids": [
+        "corn-fury-totem-7fed8d9",
+        "corn-renewal-d0683ee",
+        "dirt-cyclops-d48ec4b"
+      ],
+      "names": [
+        "Тоте́м ярокорна",
+        "Зерно обновления",
+        "Циклоп-землекоп"
+      ],
+      "wins": 12,
+      "games": 12,
+      "winRate": 100,
+      "lift": 58.23
+    },
+    {
+      "key": "corn-archer-919346d|corn-chancellor-22d011b|freedom-stack-0e2c346",
+      "ids": [
+        "corn-archer-919346d",
+        "corn-chancellor-22d011b",
+        "freedom-stack-0e2c346"
+      ],
+      "names": [
+        "Лучница Даника",
+        "Кукуканцлер",
+        "Стог свободы"
+      ],
+      "wins": 28,
+      "games": 33,
+      "winRate": 84.85,
+      "lift": 41.34
+    },
+    {
+      "key": "corn-goblin-guard-a105ec6|corn-renewal-d0683ee|corntaur-d0f85fb",
+      "ids": [
+        "corn-goblin-guard-a105ec6",
+        "corn-renewal-d0683ee",
+        "corntaur-d0f85fb"
+      ],
+      "names": [
+        "Кукугоблин страж",
+        "Зерно обновления",
+        "Зернотавр"
+      ],
+      "wins": 14,
+      "games": 15,
+      "winRate": 93.33,
+      "lift": 53.11
+    },
+    {
+      "key": "dirt-cyclops-d48ec4b|shai-corn-1813b85|spiny-corn-zebra-2645758",
+      "ids": [
+        "dirt-cyclops-d48ec4b",
+        "shai-corn-1813b85",
+        "spiny-corn-zebra-2645758"
+      ],
+      "names": [
+        "Циклоп-землекоп",
+        "Шаи-Кукуруз",
+        "Колючая кукузебра"
+      ],
+      "wins": 17,
+      "games": 18,
+      "winRate": 94.44,
+      "lift": 49.21
+    },
+    {
+      "key": "ascension-silo-bf8b0d9|corn-wing-eye-8757745|corntaur-d0f85fb",
+      "ids": [
+        "ascension-silo-bf8b0d9",
+        "corn-wing-eye-8757745",
+        "corntaur-d0f85fb"
+      ],
+      "names": [
+        "Стог Вознесения",
+        "Кукурузный Крылоглаз",
+        "Зернотавр"
+      ],
+      "wins": 25,
+      "games": 30,
+      "winRate": 83.33,
+      "lift": 41.75
+    },
+    {
+      "key": "baby-king-d6e3b8f|bug-rider-4987618|dirt-cyclops-d48ec4b",
+      "ids": [
+        "baby-king-d6e3b8f",
+        "bug-rider-4987618",
+        "dirt-cyclops-d48ec4b"
+      ],
+      "names": [
+        "Король карапуз",
+        "Жучий всадник",
+        "Циклоп-землекоп"
+      ],
+      "wins": 31,
+      "games": 35,
+      "winRate": 88.57,
+      "lift": 39.56
+    },
+    {
+      "key": "all-corn-eye-4c6f574|corn-legion-264767b|revered-corn-goblin-f78ff28",
+      "ids": [
+        "all-corn-eye-4c6f574",
+        "corn-legion-264767b",
+        "revered-corn-goblin-f78ff28"
+      ],
+      "names": [
+        "Всекурузное око",
+        "Легион початочков",
+        "Почитаемый кукугоблин"
+      ],
+      "wins": 12,
+      "games": 13,
+      "winRate": 92.31,
+      "lift": 54.49
+    },
+    {
+      "key": "corn-dog-e086a1f|cow-spirit-b417305|energy-potion-bf202c2",
+      "ids": [
+        "corn-dog-e086a1f",
+        "cow-spirit-b417305",
+        "energy-potion-bf202c2"
+      ],
+      "names": [
+        "Кукурузный пёс",
+        "Коровий дух",
+        "Зелье энергии"
+      ],
+      "wins": 17,
+      "games": 19,
+      "winRate": 89.47,
+      "lift": 47.24
+    },
+    {
+      "key": "bug-rider-4987618|caddy-woodsman-21606e3|corn-ronin-9b0a746",
+      "ids": [
+        "bug-rider-4987618",
+        "caddy-woodsman-21606e3",
+        "corn-ronin-9b0a746"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Кэдди-дровосека",
+        "Золотой Ниндзя"
+      ],
+      "wins": 47,
+      "games": 58,
+      "winRate": 81.03,
+      "lift": 34.25
+    },
+    {
+      "key": "berezhlivyy-kukugoblin-9af3f36|cozy-cottage-4dbdc77|kernels-camp-d4f89a8",
+      "ids": [
+        "berezhlivyy-kukugoblin-9af3f36",
+        "cozy-cottage-4dbdc77",
+        "kernels-camp-d4f89a8"
+      ],
+      "names": [
+        "Бережливый кукугоблин",
+        "Домик в деревне",
+        "Лагерь зёрнышек"
+      ],
+      "wins": 11,
+      "games": 12,
+      "winRate": 91.67,
+      "lift": 55.94
+    },
+    {
+      "key": "butter-ram-4a50eb5|corntaur-d0f85fb|zemletryas-83c9cfc",
+      "ids": [
+        "butter-ram-4a50eb5",
+        "corntaur-d0f85fb",
+        "zemletryas-83c9cfc"
+      ],
+      "names": [
+        "Маслотаран",
+        "Зернотавр",
+        "Землетряс"
+      ],
+      "wins": 14,
+      "games": 15,
+      "winRate": 93.33,
+      "lift": 50.06
+    },
+    {
+      "key": "bug-rider-4987618|corn-goblin-guard-a105ec6|stalk-sheeglaz-5db32bd",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-goblin-guard-a105ec6",
+        "stalk-sheeglaz-5db32bd"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Кукугоблин страж",
+        "Стебельковый шееглаз"
+      ],
+      "wins": 39,
+      "games": 47,
+      "winRate": 82.98,
+      "lift": 35.21
+    },
+    {
+      "key": "corn-fortress-8345ef9|corn-lord-84cf7f0|krutetskaya-tasovka-1fa3baa",
+      "ids": [
+        "corn-fortress-8345ef9",
+        "corn-lord-84cf7f0",
+        "krutetskaya-tasovka-1fa3baa"
+      ],
+      "names": [
+        "Кукурузная крепость",
+        "Царь полей",
+        "Крутетская тасовка"
+      ],
+      "wins": 52,
+      "games": 69,
+      "winRate": 75.36,
+      "lift": 31.9
+    },
+    {
+      "key": "corn-goblin-guard-a105ec6|dirt-cyclops-d48ec4b|log-sink-f1c06e5",
+      "ids": [
+        "corn-goblin-guard-a105ec6",
+        "dirt-cyclops-d48ec4b",
+        "log-sink-f1c06e5"
+      ],
+      "names": [
+        "Кукугоблин страж",
+        "Циклоп-землекоп",
+        "Лесомойка"
+      ],
+      "wins": 27,
+      "games": 35,
+      "winRate": 77.14,
+      "lift": 37.91
+    }
+  ],
+  "topLoops": [
+    {
+      "loopKind": "recursion_loop",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-goblin-0afa570"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Любимый кукугоблин"
+      ],
+      "wins": 68,
+      "games": 97,
+      "triggers": 97,
+      "winRate": 70.1
+    },
+    {
+      "loopKind": "recursion_loop",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "krutetskaya-tasovka-1fa3baa"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Крутетская тасовка"
+      ],
+      "wins": 40,
+      "games": 49,
+      "triggers": 49,
+      "winRate": 81.63
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "shai-corn-1813b85",
+        "svyataya-tykva-fd518f9"
+      ],
+      "names": [
+        "Шаи-Кукуруз",
+        "Святая тыква!"
+      ],
+      "wins": 19,
+      "games": 19,
+      "triggers": 19,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "beaver-snack-22da0b0",
+        "frenzied-bakery-f9234df"
+      ],
+      "names": [
+        "Бобровый перекус",
+        "Неистовая пекарня"
+      ],
+      "wins": 18,
+      "games": 18,
+      "triggers": 18,
+      "winRate": 100
+    },
+    {
+      "loopKind": "action_chain",
+      "ids": [
+        "corn-chancellor-22d011b",
+        "corn-fortress-8345ef9"
+      ],
+      "names": [
+        "Кукуканцлер",
+        "Кукурузная крепость"
+      ],
+      "wins": 35,
+      "games": 46,
+      "triggers": 46,
+      "winRate": 76.09
+    },
+    {
+      "loopKind": "recursion_loop",
+      "ids": [
+        "bug-rider-4987618",
+        "corn-templar-9b89a2d"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Кукурузный тамплиер"
+      ],
+      "wins": 50,
+      "games": 74,
+      "triggers": 75,
+      "winRate": 67.57
+    },
+    {
+      "loopKind": "recursion_loop",
+      "ids": [
+        "bug-rider-4987618",
+        "yellow-gnome-2ddffec"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Жёлтый Гном"
+      ],
+      "wins": 55,
+      "games": 84,
+      "triggers": 86,
+      "winRate": 65.48
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "berezhlivyy-kukugoblin-9af3f36",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Бережливый кукугоблин",
+        "Поля кошмара"
+      ],
+      "wins": 17,
+      "games": 17,
+      "triggers": 17,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "bug-rider-4987618",
+        "stalk-sheeglaz-5db32bd"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Стебельковый шееглаз"
+      ],
+      "wins": 17,
+      "games": 17,
+      "triggers": 17,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "butter-ram-4a50eb5",
+        "corn-dog-e086a1f"
+      ],
+      "names": [
+        "Маслотаран",
+        "Кукурузный пёс"
+      ],
+      "wins": 16,
+      "games": 16,
+      "triggers": 16,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "corn-plate-zebra-73b6f2d",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Латная кукузебра",
+        "Поля кошмара"
+      ],
+      "wins": 15,
+      "games": 15,
+      "triggers": 15,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "green-cornzebra-8140c9c",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Зелёная кукузебра",
+        "Поля кошмара"
+      ],
+      "wins": 15,
+      "games": 15,
+      "triggers": 15,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "hostile-corn-goblin-16c770c",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Враждебный кукугоблин",
+        "Поля кошмара"
+      ],
+      "wins": 15,
+      "games": 15,
+      "triggers": 15,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "corn-archer-919346d",
+        "frenzied-bakery-f9234df"
+      ],
+      "names": [
+        "Лучница Даника",
+        "Неистовая пекарня"
+      ],
+      "wins": 15,
+      "games": 15,
+      "triggers": 15,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "butter-ram-4a50eb5",
+        "yellow-gnome-2ddffec"
+      ],
+      "names": [
+        "Маслотаран",
+        "Жёлтый Гном"
+      ],
+      "wins": 14,
+      "games": 14,
+      "triggers": 14,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "rock-slinger-4b86777",
+        "svyataya-tykva-fd518f9"
+      ],
+      "names": [
+        "Камнемес",
+        "Святая тыква!"
+      ],
+      "wins": 13,
+      "games": 13,
+      "triggers": 13,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "bug-rider-4987618",
+        "freedom-stack-0e2c346"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Стог свободы"
+      ],
+      "wins": 13,
+      "games": 13,
+      "triggers": 13,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "corn-druid-69a0820",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Кукурузный друид",
+        "Поля кошмара"
+      ],
+      "wins": 13,
+      "games": 13,
+      "triggers": 13,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "bug-rider-4987618",
+        "kernels-camp-d4f89a8"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Лагерь зёрнышек"
+      ],
+      "wins": 13,
+      "games": 13,
+      "triggers": 13,
+      "winRate": 100
+    },
+    {
+      "loopKind": "discard_lock",
+      "ids": [
+        "bug-rider-4987618",
+        "nightmare-fields-cb692bd"
+      ],
+      "names": [
+        "Жучий всадник",
+        "Поля кошмара"
+      ],
+      "wins": 13,
+      "games": 13,
+      "triggers": 13,
+      "winRate": 100
+    }
+  ],
+  "benchmarks": {
+    "vsKingH2H": {
+      "winsChallenger": 29,
+      "winsKing": 11,
+      "draws": 0,
+      "avgTurns": 8.57,
+      "gamesPlayed": 40
+    },
+    "vsPrevLandH2H": {
+      "winsChallenger": 34,
+      "winsKing": 6,
+      "draws": 0,
+      "avgTurns": 5.25,
+      "gamesPlayed": 40
+    },
+    "champGauntlet15": {
+      "wins": 167,
+      "losses": 25,
+      "draws": 0,
+      "total": 192,
+      "winRate": 86.98,
+      "details": [
+        {
+          "label": "HoF: Хансон Абадир [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 4.67
+        },
+        {
+          "label": "Land(good): Лич [good/good/lava/lava] (cross:good+lava)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 6
+        },
+        {
+          "label": "HoF: Смерть [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 5.58
+        },
+        {
+          "label": "Land(ice): Волшебный Чел [ice/ice/blue/corn] (cross:3-distinct)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 5.17
+        },
+        {
+          "label": "HoF: Бананочел [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 5.17
+        },
+        {
+          "label": "Land(lava): Рекардо [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 8,
+          "winsOpp": 4,
+          "draws": 0,
+          "games": 12,
+          "winRate": 66.67,
+          "avgTurns": 7.58
+        },
+        {
+          "label": "HoF: Хансон Абадир [lava/lava/lava/ice] (burn_sacrifice)",
+          "winsKing": 10,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 12,
+          "winRate": 83.33,
+          "avgTurns": 5.5
+        },
+        {
+          "label": "Land(sand): Рекардо [sand/sand/sand/lava] (cross:sand+lava)",
+          "winsKing": 10,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 12,
+          "winRate": 83.33,
+          "avgTurns": 9.42
+        },
+        {
+          "label": "HoF: КШР [sand/sand/sand/ice] (combo:3c)",
+          "winsKing": 10,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 12,
+          "winRate": 83.33,
+          "avgTurns": 6.67
+        },
+        {
+          "label": "Land(swamp): Хансон Абадир [swamp/swamp/swamp/swamp] (combo:2c)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 4.83
+        },
+        {
+          "label": "HoF: Билли [sand/sand/ice/ice] (combo:3c)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 4.92
+        },
+        {
+          "label": "King: Рекардо [sand/sand/sand/lava]",
+          "winsKing": 7,
+          "winsOpp": 5,
+          "draws": 0,
+          "games": 12,
+          "winRate": 58.33,
+          "avgTurns": 9.75
+        },
+        {
+          "label": "HoF: Билли [sand/sand/ice/ice] (combo:3c)",
+          "winsKing": 8,
+          "winsOpp": 4,
+          "draws": 0,
+          "games": 12,
+          "winRate": 66.67,
+          "avgTurns": 4.33
+        },
+        {
+          "label": "HoF: Билли [sand/sand/sand/ice] (combo:3c)",
+          "winsKing": 10,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 12,
+          "winRate": 83.33,
+          "avgTurns": 6
+        },
+        {
+          "label": "Land(blue): Лич [blue/sand/ice/lava] (cross:4-distinct)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 5.58
+        },
+        {
+          "label": "Land(corn): Оргалог [corn/corn/swamp/good] (cross:3-distinct)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 5.58
+        }
+      ]
+    },
+    "monoGauntlet15": {
+      "wins": 162,
+      "losses": 30,
+      "draws": 0,
+      "total": 192,
+      "winRate": 84.38,
+      "details": [
+        {
+          "label": "HoF: Хансон Абадир [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 10,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 12,
+          "winRate": 83.33,
+          "avgTurns": 5.17
+        },
+        {
+          "label": "Land(good): Лич [good/good/lava/lava] (cross:good+lava)",
+          "winsKing": 8,
+          "winsOpp": 4,
+          "draws": 0,
+          "games": 12,
+          "winRate": 66.67,
+          "avgTurns": 5.75
+        },
+        {
+          "label": "HoF: Смерть [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 5.5
+        },
+        {
+          "label": "Land(ice): Волшебный Чел [ice/ice/blue/corn] (cross:3-distinct)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 6
+        },
+        {
+          "label": "HoF: Бананочел [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 6.33
+        },
+        {
+          "label": "Land(lava): Рекардо [lava/lava/lava/lava] (burn_sacrifice)",
+          "winsKing": 10,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 12,
+          "winRate": 83.33,
+          "avgTurns": 7.75
+        },
+        {
+          "label": "HoF: Хансон Абадир [lava/lava/lava/ice] (burn_sacrifice)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 5.33
+        },
+        {
+          "label": "Land(sand): Рекардо [sand/sand/sand/lava] (cross:sand+lava)",
+          "winsKing": 5,
+          "winsOpp": 7,
+          "draws": 0,
+          "games": 12,
+          "winRate": 41.67,
+          "avgTurns": 9.83
+        },
+        {
+          "label": "HoF: КШР [sand/sand/sand/ice] (combo:3c)",
+          "winsKing": 9,
+          "winsOpp": 3,
+          "draws": 0,
+          "games": 12,
+          "winRate": 75,
+          "avgTurns": 6.25
+        },
+        {
+          "label": "Land(swamp): Хансон Абадир [swamp/swamp/swamp/swamp] (combo:2c)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 5.5
+        },
+        {
+          "label": "HoF: Билли [sand/sand/ice/ice] (combo:3c)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 5.17
+        },
+        {
+          "label": "King: Рекардо [sand/sand/sand/lava]",
+          "winsKing": 6,
+          "winsOpp": 6,
+          "draws": 0,
+          "games": 12,
+          "winRate": 50,
+          "avgTurns": 11.42
+        },
+        {
+          "label": "HoF: Билли [sand/sand/ice/ice] (combo:3c)",
+          "winsKing": 12,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 12,
+          "winRate": 100,
+          "avgTurns": 5.17
+        },
+        {
+          "label": "HoF: Билли [sand/sand/sand/ice] (combo:3c)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 7.75
+        },
+        {
+          "label": "Land(blue): Лич [blue/sand/ice/lava] (cross:4-distinct)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 6.5
+        },
+        {
+          "label": "Land(corn): Оргалог [corn/corn/swamp/good] (cross:3-distinct)",
+          "winsKing": 11,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 12,
+          "winRate": 91.67,
+          "avgTurns": 5.58
+        }
+      ]
+    }
+  },
+  "topDecks": [
+    {
+      "slot": "hybrid_1",
+      "slotRu": "Гибрид",
+      "heroId": "death-8c73b80",
+      "heroName": "Смерть",
+      "lands": [
+        "corn",
+        "corn",
+        "ice",
+        "blue"
+      ],
+      "archetype": "land:tri:blue+ice",
+      "landCards": 16,
+      "wins": 57,
+      "losses": 7,
+      "draws": 0,
+      "games": 64,
+      "metaWinRate": 89.06,
+      "avgTurns": 6.39,
+      "copies": {
+        "unique": 16,
+        "x1": 3,
+        "x2": 2,
+        "x3": 11
+      },
+      "cards": [
+        "bug-rider-4987618",
+        "unempty-coffin-21be9ab",
+        "gazy-tykvy-3030da3",
+        "gazy-tykvy-3030da3",
+        "krutetskaya-tasovka-1fa3baa",
+        "krutetskaya-tasovka-1fa3baa",
+        "krov-vampira-7ce3e8f",
+        "krov-vampira-7ce3e8f",
+        "corn-fortress-8345ef9",
+        "corn-fortress-8345ef9",
+        "bug-rider-4987618",
+        "bug-rider-4987618",
+        "xylophonosaurus-6a47799",
+        "xylophonosaurus-6a47799",
+        "xylophonosaurus-6a47799",
+        "matchy-matchy-66b1019",
+        "unempty-coffin-21be9ab",
+        "corntaur-d0f85fb",
+        "duplicrow-10c4038",
+        "duplicrow-10c4038",
+        "dirt-cyclops-d48ec4b",
+        "dirt-cyclops-d48ec4b",
+        "dirt-cyclops-d48ec4b",
+        "beach-ball-a1d5468",
+        "beach-ball-a1d5468",
+        "unempty-coffin-21be9ab",
+        "frostbitten-98c4682",
+        "krutetskaya-tasovka-1fa3baa",
+        "gazy-tykvy-3030da3",
+        "krov-vampira-7ce3e8f",
+        "shai-corn-1813b85",
+        "matchy-matchy-66b1019",
+        "matchy-matchy-66b1019",
+        "frostbitten-98c4682",
+        "veteran-corn-horse-879b85b",
+        "snake-eye-ring-ec469e3",
+        "frostbitten-98c4682",
+        "beach-ball-a1d5468",
+        "veteran-corn-horse-879b85b",
+        "corn-fortress-8345ef9"
+      ],
+      "gauntlet": [
+        {
+          "label": "King: Рекардо [sand/sand/sand/lava]",
+          "winsKing": 5,
+          "winsOpp": 3,
+          "draws": 0,
+          "games": 8,
+          "winRate": 62.5,
+          "avgTurns": 10.5
+        },
+        {
+          "label": "TopLava: Рекардо [lava/lava/blue/blue]",
+          "winsKing": 5,
+          "winsOpp": 3,
+          "draws": 0,
+          "games": 8,
+          "winRate": 62.5,
+          "avgTurns": 8.75
+        },
+        {
+          "label": "TopSwamp: Старчи [swamp/swamp/swamp/lava]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 4.75
+        },
+        {
+          "label": "Good: Лич [good/good/lava/lava]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 5.75
+        },
+        {
+          "label": "LavaHoF: Хансон Абадир [lava/lava/lava/lava]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 4.75
+        },
+        {
+          "label": "SandIce: КШР [sand/sand/sand/ice]",
+          "winsKing": 7,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 8,
+          "winRate": 87.5,
+          "avgTurns": 7.13
+        },
+        {
+          "label": "Blue: Лич [blue/sand/ice/lava]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 4.5
+        },
+        {
+          "label": "Ice: Гольб [ice/ice/ice/swamp]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 5
+        }
+      ]
+    },
+    {
+      "slot": "hybrid_2",
+      "slotRu": "Альт-комбо",
+      "heroId": "ricardio-ab40f25",
+      "heroName": "Рекардо",
+      "lands": [
+        "corn",
+        "corn",
+        "swamp",
+        "swamp"
+      ],
+      "archetype": "land:dual:swamp",
+      "landCards": 20,
+      "wins": 54,
+      "losses": 10,
+      "draws": 0,
+      "games": 64,
+      "metaWinRate": 84.38,
+      "avgTurns": 8.52,
+      "copies": {
+        "unique": 19,
+        "x1": 4,
+        "x2": 9,
+        "x3": 6
+      },
+      "cards": [
+        "unempty-coffin-21be9ab",
+        "unempty-coffin-21be9ab",
+        "krutetskaya-tasovka-1fa3baa",
+        "krutetskaya-tasovka-1fa3baa",
+        "unicycle-farmer-506a831",
+        "unicycle-farmer-506a831",
+        "unicycle-farmer-506a831",
+        "infinite-pies-debf177",
+        "infinite-pies-debf177",
+        "corn-reaper-0d36aa4",
+        "bug-rider-4987618",
+        "shai-corn-1813b85",
+        "shai-corn-1813b85",
+        "shai-corn-1813b85",
+        "veteran-corn-horse-879b85b",
+        "butter-ram-4a50eb5",
+        "butter-ram-4a50eb5",
+        "butter-ram-4a50eb5",
+        "swamp-fountain-0e51cbb",
+        "swamp-fountain-0e51cbb",
+        "triple-threat-cf9f735",
+        "triple-threat-cf9f735",
+        "tykvolist-khranitel-4f96c3a",
+        "tykvolist-khranitel-4f96c3a",
+        "corn-chancellor-22d011b",
+        "corn-chancellor-22d011b",
+        "corn-chancellor-22d011b",
+        "crisis-monarch-c52ed43",
+        "crisis-monarch-c52ed43",
+        "deep-python-6e99551",
+        "deep-python-6e99551",
+        "matchy-matchy-66b1019",
+        "matchy-matchy-66b1019",
+        "gazy-tykvy-3030da3",
+        "gazy-tykvy-3030da3",
+        "bug-rider-4987618",
+        "unempty-coffin-21be9ab",
+        "gazy-tykvy-3030da3",
+        "zazo-s-magic-seeds-b33fe9a",
+        "beach-ball-a1d5468"
+      ],
+      "gauntlet": [
+        {
+          "label": "King: Рекардо [sand/sand/sand/lava]",
+          "winsKing": 4,
+          "winsOpp": 4,
+          "draws": 0,
+          "games": 8,
+          "winRate": 50,
+          "avgTurns": 10.25
+        },
+        {
+          "label": "TopLava: Рекардо [lava/lava/blue/blue]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 11.75
+        },
+        {
+          "label": "TopSwamp: Старчи [swamp/swamp/swamp/lava]",
+          "winsKing": 6,
+          "winsOpp": 2,
+          "draws": 0,
+          "games": 8,
+          "winRate": 75,
+          "avgTurns": 7.25
+        },
+        {
+          "label": "Good: Лич [good/good/lava/lava]",
+          "winsKing": 5,
+          "winsOpp": 3,
+          "draws": 0,
+          "games": 8,
+          "winRate": 62.5,
+          "avgTurns": 9
+        },
+        {
+          "label": "LavaHoF: Хансон Абадир [lava/lava/lava/lava]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 6.75
+        },
+        {
+          "label": "SandIce: КШР [sand/sand/sand/ice]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 6.75
+        },
+        {
+          "label": "Blue: Лич [blue/sand/ice/lava]",
+          "winsKing": 7,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 8,
+          "winRate": 87.5,
+          "avgTurns": 8.88
+        },
+        {
+          "label": "Ice: Гольб [ice/ice/ice/swamp]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 7.5
+        }
+      ]
+    },
+    {
+      "slot": "mono",
+      "slotRu": "Моно",
+      "heroId": "death-8c73b80",
+      "heroName": "Смерть",
+      "lands": [
+        "corn",
+        "corn",
+        "corn",
+        "corn"
+      ],
+      "archetype": "land:mono",
+      "landCards": 26,
+      "wins": 50,
+      "losses": 14,
+      "draws": 0,
+      "games": 64,
+      "metaWinRate": 78.13,
+      "avgTurns": 6.35,
+      "copies": {
+        "unique": 18,
+        "x1": 5,
+        "x2": 4,
+        "x3": 9
+      },
+      "cards": [
+        "grape-butt-2c58a74",
+        "grape-butt-2c58a74",
+        "grape-butt-2c58a74",
+        "nightmare-fields-cb692bd",
+        "nightmare-fields-cb692bd",
+        "bug-rider-4987618",
+        "bug-rider-4987618",
+        "bug-rider-4987618",
+        "unicycle-farmer-506a831",
+        "unicycle-farmer-506a831",
+        "unicycle-farmer-506a831",
+        "dirt-cyclops-d48ec4b",
+        "dirt-cyclops-d48ec4b",
+        "butter-ram-4a50eb5",
+        "butter-ram-4a50eb5",
+        "corn-chancellor-22d011b",
+        "corn-chancellor-22d011b",
+        "corn-chancellor-22d011b",
+        "corn-fortress-8345ef9",
+        "corn-fortress-8345ef9",
+        "krutetskaya-tasovka-1fa3baa",
+        "krutetskaya-tasovka-1fa3baa",
+        "krutetskaya-tasovka-1fa3baa",
+        "bone-wand-afea2ab",
+        "bone-wand-afea2ab",
+        "bone-wand-afea2ab",
+        "unempty-coffin-21be9ab",
+        "gazy-tykvy-3030da3",
+        "zazo-s-magic-seeds-b33fe9a",
+        "unempty-coffin-21be9ab",
+        "unempty-coffin-21be9ab",
+        "krov-vampira-7ce3e8f",
+        "zazo-s-magic-seeds-b33fe9a",
+        "dirt-cyclops-d48ec4b",
+        "zazo-s-magic-seeds-b33fe9a",
+        "veteran-corn-horse-879b85b",
+        "energy-potion-bf202c2",
+        "gazy-tykvy-3030da3",
+        "mathematical-potion-85fbb87",
+        "beach-ball-a1d5468"
+      ],
+      "gauntlet": [
+        {
+          "label": "King: Рекардо [sand/sand/sand/lava]",
+          "winsKing": 3,
+          "winsOpp": 5,
+          "draws": 0,
+          "games": 8,
+          "winRate": 37.5,
+          "avgTurns": 8.13
+        },
+        {
+          "label": "TopLava: Рекардо [lava/lava/blue/blue]",
+          "winsKing": 3,
+          "winsOpp": 5,
+          "draws": 0,
+          "games": 8,
+          "winRate": 37.5,
+          "avgTurns": 9.25
+        },
+        {
+          "label": "TopSwamp: Старчи [swamp/swamp/swamp/lava]",
+          "winsKing": 7,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 8,
+          "winRate": 87.5,
+          "avgTurns": 4.38
+        },
+        {
+          "label": "Good: Лич [good/good/lava/lava]",
+          "winsKing": 7,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 8,
+          "winRate": 87.5,
+          "avgTurns": 5.88
+        },
+        {
+          "label": "LavaHoF: Хансон Абадир [lava/lava/lava/lava]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 5.75
+        },
+        {
+          "label": "SandIce: КШР [sand/sand/sand/ice]",
+          "winsKing": 7,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 8,
+          "winRate": 87.5,
+          "avgTurns": 5.88
+        },
+        {
+          "label": "Blue: Лич [blue/sand/ice/lava]",
+          "winsKing": 7,
+          "winsOpp": 1,
+          "draws": 0,
+          "games": 8,
+          "winRate": 87.5,
+          "avgTurns": 6.75
+        },
+        {
+          "label": "Ice: Гольб [ice/ice/ice/swamp]",
+          "winsKing": 8,
+          "winsOpp": 0,
+          "draws": 0,
+          "games": 8,
+          "winRate": 100,
+          "avgTurns": 4.75
+        }
+      ]
+    }
+  ]
+}

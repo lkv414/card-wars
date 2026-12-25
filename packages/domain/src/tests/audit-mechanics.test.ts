@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { runMechanic } from '../mechanics/registry';
+import { legalChoicesForAsk } from '../mechanics/resolve';
 import { createMatch, applyCommand } from '../index';
 import { defaultConfig, catalog, makeSetup, P1, P2 } from './helpers';
 import type { EffectSource } from '../mechanics/source';
@@ -527,5 +528,163 @@ describe('Audited Mechanics Unit Tests', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.state.players[P1]!.lives).toBe(25 - 6);
+  });
+
+  it('death_flip_land_burn: flips own unflipped land and deals 4 damage to opponent', () => {
+    const s = createMatch(deps, makeSetup()).state;
+    const { ctx } = createTestCtx();
+    const source: EffectSource = { player: P1, instanceId: null };
+    const next = produce(s, (draft) => {
+      runMechanic(draft, ctx, 'death_flip_land_burn', source, undefined, [
+        { kind: 'landscape', player: P1, zone: 0 },
+        { kind: 'player', playerId: P2 },
+      ], undefined, P1);
+    });
+
+    expect(next.players[P1]!.lands[0]!.flipped).toBe(true);
+    expect(next.players[P2]!.lives).toBe(s.players[P2]!.lives - 4);
+  });
+
+  it('death_flip_land_burn: deals 0 damage if chosen own land is already flipped or belongs to opponent', () => {
+    let s = createMatch(deps, makeSetup()).state;
+    s = produce(s, (d) => {
+      d.players[P1]!.lands[0]!.flipped = true;
+    });
+    const { ctx } = createTestCtx();
+    const source: EffectSource = { player: P1, instanceId: null };
+
+    const afterAlreadyFlipped = produce(s, (draft) => {
+      runMechanic(draft, ctx, 'death_flip_land_burn', source, undefined, [
+        { kind: 'landscape', player: P1, zone: 0 },
+        { kind: 'player', playerId: P2 },
+      ], undefined, P1);
+    });
+    expect(afterAlreadyFlipped.players[P2]!.lives).toBe(s.players[P2]!.lives);
+
+    const afterOpponentLand = produce(s, (draft) => {
+      runMechanic(draft, ctx, 'death_flip_land_burn', source, undefined, [
+        { kind: 'landscape', player: P2, zone: 0 },
+        { kind: 'player', playerId: P2 },
+      ], undefined, P1);
+    });
+    expect(afterOpponentLand.players[P2]!.lands[0]!.flipped).toBe(false);
+    expect(afterOpponentLand.players[P2]!.lives).toBe(s.players[P2]!.lives);
+  });
+
+  it('own_landscape target resolution with filter flipped=false only returns own unflipped lands', () => {
+    let s = createMatch(deps, makeSetup()).state;
+    s = produce(s, (d) => {
+      d.players[P1]!.lands[0]!.flipped = true;
+      d.players[P1]!.lands[2]!.flipped = true;
+    });
+    const { ctx } = createTestCtx();
+    const source: EffectSource = { player: P1, instanceId: null };
+    const partial = legalChoicesForAsk(s, ctx, source, { kind: 'own_landscape', filter: { flipped: false } }, []);
+    expect(partial).toEqual([
+      { kind: 'landscape', player: P1, zone: 1 },
+      { kind: 'landscape', player: P1, zone: 3 },
+    ]);
+
+    const allFlipped = produce(s, (d) => {
+      d.players[P1]!.lands[1]!.flipped = true;
+      d.players[P1]!.lands[3]!.flipped = true;
+    });
+    const none = legalChoicesForAsk(allFlipped, ctx, source, { kind: 'own_landscape', filter: { flipped: false } }, []);
+    expect(none).toEqual([]);
+  });
+
+  it('beach_ball_pass: heals 4 and draws 1 (keep), or passes to opponent hand and draws 2 (pass), once per turn', () => {
+    let s = createMatch(deps, makeSetup()).state;
+    s = produce(s, (d) => {
+      d.players[P1]!.lives = 15;
+      d.players[P1]!.deck = ['bb-d1', 'bb-d2', 'bb-d3', 'bb-d4'];
+      for (const did of ['bb-d1', 'bb-d2', 'bb-d3', 'bb-d4']) {
+        const inst = makeInstance(did, 'c1', P1, null, null);
+        inst.location = 'deck';
+        d.instances[did] = inst;
+      }
+      const ball1 = makeInstance('ball-1', 'c1', P1, null, null);
+      ball1.location = 'cast';
+      d.instances['ball-1'] = ball1;
+      const ball2 = makeInstance('ball-2', 'c1', P1, null, null);
+      ball2.location = 'cast';
+      d.instances['ball-2'] = ball2;
+    });
+    const { ctx } = createTestCtx();
+
+    // Keep mode: +4 lives, +1 draw, stays in cast/not opponent hand.
+    const kept = produce(s, (draft) => {
+      runMechanic(draft, ctx, 'beach_ball_pass', { player: P1, instanceId: 'ball-1' }, undefined, [{ kind: 'option', option: 'keep' }], undefined, P1);
+    });
+    expect(kept.players[P1]!.lives).toBe(19);
+    expect(kept.players[P1]!.hand).toContain('bb-d1');
+    expect(kept.players[P1]!.hand).not.toContain('bb-d2');
+    expect(kept.players[P2]!.hand).not.toContain('ball-1');
+
+    // Second cast same turn: once-per-turn guard blocks heal & draw.
+    const blocked = produce(kept, (draft) => {
+      runMechanic(draft, ctx, 'beach_ball_pass', { player: P1, instanceId: 'ball-2' }, undefined, [{ kind: 'option', option: 'pass' }], undefined, P1);
+    });
+    expect(blocked.players[P1]!.lives).toBe(19);
+    expect(blocked.players[P1]!.hand).not.toContain('bb-d2');
+    expect(blocked.players[P2]!.hand).not.toContain('ball-2');
+
+    // Pass mode on a fresh turn: +4 lives, +2 draws, card moves to opponent hand.
+    const passed = produce(s, (draft) => {
+      runMechanic(draft, ctx, 'beach_ball_pass', { player: P1, instanceId: 'ball-1' }, undefined, [{ kind: 'option', option: 'pass' }], undefined, P1);
+    });
+    expect(passed.players[P1]!.lives).toBe(19);
+    expect(passed.players[P1]!.hand).toContain('bb-d1');
+    expect(passed.players[P1]!.hand).toContain('bb-d2');
+    expect(passed.players[P2]!.hand).toContain('ball-1');
+    expect(passed.instances['ball-1']!.controller).toBe(P2);
+    expect(passed.instances['ball-1']!.location).toBe('hand');
+  });
+
+  it('pumpkin_gas_reveal: draws 0 and discards all 3 when no pumpkins; draws 1 and discards 2 when pumpkins present', () => {
+    const base = createMatch(deps, makeSetup()).state;
+    const pumpkinCard = { id: 'test-pumpkin', name: 'Тыква-герой', type: 'creature' as const, landType: 'corn' as const, cost: 1, attack: 1, defense: 1, description: 'Карта с тыквой.' };
+    const plainCard = { id: 'test-plain', name: 'Обычный жук', type: 'creature' as const, landType: 'corn' as const, cost: 1, attack: 1, defense: 1, description: 'Нет ключевого слова.' };
+    const testCatalog = {
+      ...catalog,
+      getCard: (id: string) => (id === 'test-pumpkin' ? pumpkinCard : id === 'test-plain' ? plainCard : catalog.getCard(id)),
+    };
+    const ctx: Ctx = { events: [], catalog: testCatalog, config: defaultConfig, frame: { queue: [], steps: 0 } };
+    const source: EffectSource = { player: P1, instanceId: null };
+
+    // Case 1: 0 pumpkins in top 3 → 0 drawn, all 3 discarded.
+    const noPumpkinState = produce(base, (d) => {
+      d.players[P1]!.deck = ['pg-1', 'pg-2', 'pg-3'];
+      d.players[P1]!.hand = [];
+      d.players[P1]!.discard = [];
+      for (const id of ['pg-1', 'pg-2', 'pg-3']) {
+        const inst = makeInstance(id, 'test-plain', P1, null, null);
+        inst.location = 'deck';
+        d.instances[id] = inst;
+      }
+    });
+    const res1 = produce(noPumpkinState, (draft) => {
+      runMechanic(draft, ctx, 'pumpkin_gas_reveal', source, undefined, undefined, undefined, P1);
+    });
+    expect(res1.players[P1]!.hand).toEqual([]);
+    expect(res1.players[P1]!.discard).toEqual(['pg-1', 'pg-2', 'pg-3']);
+
+    // Case 2: 2 pumpkins in top 3 → exactly 1 pumpkin to hand, other 2 discarded.
+    const twoPumpkinState = produce(base, (d) => {
+      d.players[P1]!.deck = ['pg-a', 'pg-b', 'pg-c'];
+      d.players[P1]!.hand = [];
+      d.players[P1]!.discard = [];
+      const ia = makeInstance('pg-a', 'test-pumpkin', P1, null, null); ia.location = 'deck';
+      const ib = makeInstance('pg-b', 'test-plain', P1, null, null); ib.location = 'deck';
+      const ic = makeInstance('pg-c', 'test-pumpkin', P1, null, null); ic.location = 'deck';
+      d.instances['pg-a'] = ia;
+      d.instances['pg-b'] = ib;
+      d.instances['pg-c'] = ic;
+    });
+    const res2 = produce(twoPumpkinState, (draft) => {
+      runMechanic(draft, ctx, 'pumpkin_gas_reveal', source, undefined, undefined, undefined, P1);
+    });
+    expect(res2.players[P1]!.hand).toEqual(['pg-a']);
+    expect(res2.players[P1]!.discard).toEqual(['pg-b', 'pg-c']);
   });
 });

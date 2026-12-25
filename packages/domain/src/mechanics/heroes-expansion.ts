@@ -255,13 +255,11 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
 
 export const deathFlipLandBurn: MechanicHandler = (draft, ctx, source, _p, choices) => {
   const landPick = choices?.find((c) => c.kind === 'landscape');
-  if (landPick?.kind === 'landscape') {
-    const land = draft.players[landPick.player]?.lands[landPick.zone];
-    if (land && !land.flipped) {
-      land.flipped = true;
-      emit(ctx, { type: 'land_changed', player: landPick.player, zone: landPick.zone, change: 'flipped' });
-    }
-  }
+  if (landPick?.kind !== 'landscape' || landPick.player !== source.player) return;
+  const land = draft.players[landPick.player]?.lands[landPick.zone];
+  if (!land || land.flipped) return;
+  land.flipped = true;
+  emit(ctx, { type: 'land_changed', player: landPick.player, zone: landPick.zone, change: 'flipped' });
   const oppPick = choices?.find((c) => c.kind === 'player');
   const opp = oppPick?.kind === 'player' ? oppPick.playerId : opponentsOf(draft, source.player)[0];
   if (opp) dealToPlayer(draft, ctx, opp, 4, null);

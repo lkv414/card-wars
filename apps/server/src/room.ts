@@ -37,6 +37,7 @@ import {
 } from './timer';
 import { decideBotCandidates, planBotCandidates } from './bot';
 import { presetDeck, validateDeck, type DeckSetup } from './deck';
+import { buildCounterBotDeck } from './bot-deck-builder';
 
 // Room Durable Object: one instance per room code (docs/TECH.md «Сервер»).
 // Lobby (docs/NETWORK.md «Комнаты и лобби») → match → results. Everything lives
@@ -50,6 +51,7 @@ interface Session {
   token: string;
   connected: boolean;
   isBot: boolean;
+  botDeckManual?: boolean;
   seat: number;
   ready: boolean;
   deck: DeckSetup | null;
@@ -874,6 +876,7 @@ export class Room extends DurableObject {
       };
       state.sessions.push(session);
       if (!state.hostId) state.hostId = playerId;
+      this.refreshAutoBotDecks(state);
     }
 
     ws.serializeAttachment({ playerId: session.playerId, token: session.token } satisfies WsAttachment);
@@ -965,11 +968,13 @@ export class Room extends DurableObject {
         }
         session.deck = validated.deck;
         session.ready = false;
+        this.refreshAutoBotDecks(state);
         break;
       }
       case 'set_mode':
         this.requireHost(state, session);
         state.mode = command.mode;
+        this.refreshAutoBotDecks(state);
         break;
       case 'set_hidden':
         this.requireHost(state, session);
@@ -1004,6 +1009,7 @@ export class Room extends DurableObject {
           return;
         }
         target.deck = validated.deck;
+        target.botDeckManual = true;
         break;
       }
       case 'kick': {
@@ -1025,6 +1031,7 @@ export class Room extends DurableObject {
       case 'move_player':
         this.requireHost(state, session);
         this.movePlayer(state, command.player, command.seat);
+        this.refreshAutoBotDecks(state);
         break;
       case 'start': {
         this.requireHost(state, session);
@@ -1091,22 +1098,73 @@ export class Room extends DurableObject {
     this.appendJournal(state, this.stamp(journalLines(domainDeps, match, events)));
   }
 
+  private enemyDecksForBot(state: RoomState, bot: Session): DeckSetup[] {
+    if (state.mode.kind === 'teams') {
+      const botTeam =
+        state.mode.variant === 'neighbors' ? bot.seat % 2 : bot.seat < 2 ? 0 : 1;
+      const teamOpps = state.sessions
+        .filter((s) => {
+          if (s.playerId === bot.playerId || !s.deck) return false;
+          const sTeam =
+            state.mode.kind === 'teams' && state.mode.variant === 'neighbors'
+              ? s.seat % 2
+              : s.seat < 2
+                ? 0
+                : 1;
+          return sTeam !== botTeam;
+        })
+        .sort((a, b) => Number(a.isBot) - Number(b.isBot))
+        .map((s) => s.deck!);
+      if (teamOpps.length > 0) return teamOpps;
+    }
+    const humanOpps = state.sessions
+      .filter((s) => !s.isBot && s.deck && s.playerId !== bot.playerId)
+      .map((s) => s.deck!);
+    if (humanOpps.length > 0) return humanOpps;
+    return state.sessions
+      .filter((s) => s.playerId !== bot.playerId && s.deck)
+      .map((s) => s.deck!);
+  }
+
+  private hashSeed(input: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < input.length; i++) {
+      h ^= input.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0) || 1;
+  }
+
+  private refreshAutoBotDecks(state: RoomState): void {
+    if (state.phase !== 'lobby') return;
+    for (const s of state.sessions) {
+      if (!s.isBot || s.botDeckManual) continue;
+      const opps = this.enemyDecksForBot(state, s);
+      const sig = opps.map((d) => `${d.heroId}:${d.lands.join(',')}:${d.cards.slice(0, 12).join(',')}`).join('|');
+      const seed = this.hashSeed(`${s.playerId}:${s.seat}:${state.mode.kind}:${sig}`);
+      s.deck = buildCounterBotDeck(opps, domainDeps, seed);
+    }
+  }
+
   private addBot(state: RoomState): void {
     this.cleanupLobbySessions(state, Date.now());
     const seat = this.freeSeat(state);
     if (seat === null) throw new Error('Нет свободных мест');
     const num = state.nextBotNum++;
-    state.sessions.push({
+    const bot: Session = {
       playerId: `bot${num}`,
       nickname: `Бот ${num}`,
       token: crypto.randomUUID(),
       connected: true,
       isBot: true,
+      botDeckManual: false,
       seat,
       ready: true,
       deck: presetDeck(deckPresets[seat % deckPresets.length]!),
       disconnectedAt: null,
-    });
+    };
+    state.sessions.push(bot);
+    this.refreshAutoBotDecks(state);
   }
 
   private movePlayer(state: RoomState, playerId: string, seat: number): void {

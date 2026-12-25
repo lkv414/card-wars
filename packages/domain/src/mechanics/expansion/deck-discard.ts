@@ -11,7 +11,6 @@ import { noteDiscard } from '../effects';
 import {
   addBonus,
   bounceToHand,
-  discardCardFromHand,
   sourceZone,
 } from '../primitives';
 
@@ -354,15 +353,34 @@ export const pumpkinGasReveal: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 3);
-  const cardPick = choices?.find(c => c.kind === 'card');
-  if (cardPick && cardPick.kind === 'card') {
-    discardCardFromHand(draft, ctx, source.player, cardPick.instanceId);
-  } else {
-    discardTopDeck(draft, ctx, source.player, 1);
+  const p = player(draft, source.player);
+  const revealed: string[] = [];
+  for (let i = 0; i < 3 && p.deck.length > 0; i += 1) {
+    revealed.push(p.deck.shift()!);
+  }
+  if (revealed.length === 0) return;
+
+  emit(ctx, {
+    type: 'cards_revealed',
+    player: source.player,
+    cardIds: revealed.map((id) => instance(draft, id).cardId),
+  });
+
+  let tookPumpkin = false;
+  for (const id of revealed) {
+    const inst = instance(draft, id);
+    const card = ctx.catalog.getCard(inst.cardId);
+    const isPumpkin = Boolean(card && /тыкв|pumpkin/i.test(`${card.name} ${card.description ?? ''}`));
+    if (!tookPumpkin && isPumpkin) {
+      tookPumpkin = true;
+      inst.location = 'hand';
+      p.hand.push(id);
+    } else {
+      inst.location = 'discard';
+      p.discard.push(id);
+      noteDiscard(draft, ctx, source.player, { instanceId: id, cardId: inst.cardId, from: 'deck' });
+    }
   }
 };
 

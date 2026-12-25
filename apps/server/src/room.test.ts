@@ -459,4 +459,66 @@ describe('Room Durable Object', () => {
       vi.useRealTimers();
     }
   });
+
+  it('auto-builds counter deck for bot on add_bot, refreshes on human set_deck, and respects manual set_bot_deck', async () => {
+    const { ctx } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const host = await joinPlayer(room, ctx, 'Host', '7777', true);
+
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'add_bot' } }),
+    );
+    const lobby1 = host.lastOf('lobby')!.room;
+    const bot1 = lobby1.slots.find((s) => s?.isBot);
+    expect(bot1?.deck).toBeDefined();
+    expect(bot1!.deck!.cards.length).toBe(40);
+    const initialBotKey = `${bot1!.deck!.heroId}|${bot1!.deck!.lands.join(',')}|${bot1!.deck!.cards.join(',')}`;
+
+    // Human switches deck -> auto-bot adapts.
+    const altPreset = deckPresets[Math.min(1, deckPresets.length - 1)]!;
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({
+        t: 'lobby_command',
+        command: {
+          type: 'set_deck',
+          deck: { heroId: altPreset.heroId, lands: altPreset.lands, cards: altPreset.deck },
+        },
+      }),
+    );
+    const lobby2 = host.lastOf('lobby')!.room;
+    const bot2 = lobby2.slots.find((s) => s?.isBot);
+    expect(bot2?.deck?.cards.length).toBe(40);
+    const afterChangeKey = `${bot2!.deck!.heroId}|${bot2!.deck!.lands.join(',')}|${bot2!.deck!.cards.join(',')}`;
+    expect(afterChangeKey).not.toBe(initialBotKey);
+
+    // Host manually assigns a deck to the bot -> subsequent human set_deck must preserve it.
+    const manualPreset = deckPresets[0]!;
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({
+        t: 'lobby_command',
+        command: {
+          type: 'set_bot_deck',
+          player: bot2!.id,
+          deck: { heroId: manualPreset.heroId, lands: manualPreset.lands, cards: manualPreset.deck },
+        },
+      }),
+    );
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({
+        t: 'lobby_command',
+        command: {
+          type: 'set_deck',
+          deck: { heroId: manualPreset.heroId, lands: manualPreset.lands, cards: manualPreset.deck },
+        },
+      }),
+    );
+    const lobby3 = host.lastOf('lobby')!.room;
+    const bot3 = lobby3.slots.find((s) => s?.isBot);
+    expect(bot3?.deck?.heroId).toBe(manualPreset.heroId);
+    expect(bot3?.deck?.cards).toEqual(manualPreset.deck);
+  });
 });

@@ -138,6 +138,43 @@ type KothSeedChallengersJob = {
   cardPower?: Record<string, number>;
 };
 
+type PolishSeedVariantsJob = {
+  job: 'polish_seed_variants';
+  base: DeckSpec;
+  elites?: DeckSpec[];
+  count: number;
+  seed: number;
+  lockLands?: boolean;
+  cardPower: Record<string, number>;
+  pairSynergies?: Record<string, number>;
+  comboPackages?: string[][];
+};
+
+type LandSeedVariantsJob = {
+  job: 'land_seed_variants';
+  targetLand: PhysicalLand;
+  count: number;
+  seed: number;
+  elites?: DeckSpec[];
+  seedDecks?: DeckSpec[];
+  preferredHeroes?: string[];
+  cardPower: Record<string, number>;
+  pairSynergies?: Record<string, number>;
+  heroCardSynergies?: Record<string, number>;
+  comboPackages?: string[][];
+};
+
+type LandFocusStatsJob = {
+  job: 'land_focus_stats';
+  targetLand: PhysicalLand;
+  count: number;
+  seedOffset: number;
+  mode?: 'intra_land' | 'mixed';
+  metaBosses: DeckSpec[];
+  seedDecks?: DeckSpec[];
+  cardPower?: Record<string, number>;
+};
+
 type KothEvalTask = {
   idx: number;
   vsKingPairs: number;
@@ -198,6 +235,9 @@ type WorkerJob =
   | EvolveEvalJob
   | BreedPopulationJob
   | KothSeedChallengersJob
+  | PolishSeedVariantsJob
+  | LandSeedVariantsJob
+  | LandFocusStatsJob
   | KothEvalJob
   | KothTitleMatchJob
   | KothGauntletJob
@@ -1338,6 +1378,1163 @@ function runEvolveEvalJob(job: EvolveEvalJob) {
   return { stats, gamesPlayed, errors };
 }
 
+function runPolishSeedVariantsJob(job: PolishSeedVariantsJob): { decks: DeckSpec[] } {
+  const rand = makeRng(job.seed);
+  const heroId = job.base.heroId;
+  const elites = job.elites && job.elites.length > 0 ? job.elites : [job.base];
+  const pairSyn = job.pairSynergies ?? {};
+  const pkgs = job.comboPackages ?? [];
+
+  const deckKey = (d: DeckSpec): string =>
+    `${[...d.lands].sort().join(',')}:${[...d.cards].sort().join(',')}`;
+
+  const seen = new Set<string>([deckKey(job.base)]);
+  const out: DeckSpec[] = [];
+
+  const landFreq = new Map<PhysicalLand, number>();
+  for (const lt of job.base.lands) landFreq.set(lt, (landFreq.get(lt) ?? 0) + 1);
+  const uniqueLands = [...landFreq.entries()].sort((a, b) => b[1] - a[1]).map(([lt]) => lt);
+
+  // Top-10 highest cardPower distinct cards in base form the synergy core.
+  const baseUnique = [...new Set(job.base.cards)];
+  baseUnique.sort((a, b) => (job.cardPower[b] ?? 0) - (job.cardPower[a] ?? 0));
+  const baseCore = baseUnique.slice(0, 10);
+
+  const pairBoost = (cardId: string, coreIds: string[]): number => {
+    let best = 0;
+    for (const cid of coreIds) {
+      if (cid === cardId) continue;
+      const v1 = pairSyn[`${cardId}|${cid}`];
+      if (v1 !== undefined && v1 > best) best = v1;
+      const v2 = pairSyn[`${cid}|${cardId}`];
+      if (v2 !== undefined && v2 > best) best = v2;
+    }
+    return best * 0.5;
+  };
+
+  const poolCache = new Map<string, string[]>();
+  const zeroPoolCache = new Map<string, string[]>();
+  const rankPool = (lands: PhysicalLand[]): string[] => {
+    const cacheKey = [...lands].sort().join(',');
+    const cached = poolCache.get(cacheKey);
+    if (cached) return cached;
+    const landCounts = new Map<PhysicalLand, number>();
+    for (const lt of lands) landCounts.set(lt, (landCounts.get(lt) ?? 0) + 1);
+    const legal = legalPoolForLands(lands).filter((id) => {
+      const c = catalog.getCard(id);
+      if (!c || c.type === 'companion') return false;
+      if (c.landType === 'rainbow') return true;
+      return c.cost <= (landCounts.get(c.landType) ?? 0);
+    });
+    legal.sort((a, b) => {
+      const ca = catalog.getCard(a);
+      const cb = catalog.getCard(b);
+      const sa = (job.cardPower[a] ?? 0) + pairBoost(a, baseCore) + (ca && ca.cost <= 1 ? 1.5 : 0);
+      const sb = (job.cardPower[b] ?? 0) + pairBoost(b, baseCore) + (cb && cb.cost <= 1 ? 1.5 : 0);
+      return sb - sa;
+    });
+    poolCache.set(cacheKey, legal);
+    return legal;
+  };
+  const rankZeroCostPool = (lands: PhysicalLand[]): string[] => {
+    const cacheKey = [...lands].sort().join(',');
+    const cached = zeroPoolCache.get(cacheKey);
+    if (cached) return cached;
+    const zeros = rankPool(lands).filter((id) => catalog.getCard(id)?.cost === 0);
+    zeroPoolCache.set(cacheKey, zeros);
+    return zeros;
+  };
+
+  const makeCounts = (cards: string[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (const id of cards) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+  };
+
+  const removeCopies = (cards: string[], counts: Map<string, number>, cardId: string, maxRemove: number): number => {
+    let removed = 0;
+    for (let i = cards.length - 1; i >= 0 && removed < maxRemove; i--) {
+      if (cards[i] === cardId) {
+        cards.splice(i, 1);
+        removed++;
+      }
+    }
+    if (removed > 0) {
+      const next = (counts.get(cardId) ?? 0) - removed;
+      if (next <= 0) counts.delete(cardId);
+      else counts.set(cardId, next);
+    }
+    return removed;
+  };
+
+  const addCopies = (cards: string[], counts: Map<string, number>, cardId: string, amount: number): number => {
+    let added = 0;
+    while (added < amount && cards.length < config.deckSize) {
+      const cur = counts.get(cardId) ?? 0;
+      if (cur >= config.copyLimit) break;
+      counts.set(cardId, cur + 1);
+      cards.push(cardId);
+      added++;
+    }
+    return added;
+  };
+
+  const pickLegal = (rankedPool: string[], topN: number): string => {
+    const lim = Math.min(rankedPool.length, topN);
+    return rankedPool[Math.floor(rand() * lim)]!;
+  };
+
+  const pickReplacement = (rankedPool: string[], zeroPool: string[], droppedCost: number): string => {
+    if (droppedCost === 0 && zeroPool.length > 0 && rand() < 0.78) {
+      return pickLegal(zeroPool, 14);
+    }
+    return pickLegal(rankedPool, 30);
+  };
+
+  const maxTries = job.count * 10;
+  let tries = 0;
+
+  while (out.length < job.count && tries < maxTries) {
+    tries++;
+
+    // 80% keep base lands; 20% test balanced [u0,u0,u1,u1] split when 2 distinct lands (unless lockLands).
+    const nextLands: PhysicalLand[] =
+      !job.lockLands && uniqueLands.length === 2 && rand() < 0.2
+        ? [uniqueLands[0]!, uniqueLands[0]!, uniqueLands[1]!, uniqueLands[1]!]
+        : [...job.base.lands];
+    const landCounts = new Map<PhysicalLand, number>();
+    for (const lt of nextLands) landCounts.set(lt, (landCounts.get(lt) ?? 0) + 1);
+    const rankedPool = rankPool(nextLands);
+    const zeroPool = rankZeroCostPool(nextLands);
+    if (rankedPool.length === 0) break;
+
+    const isCastableOnNext = (id: string): boolean => {
+      const c = catalog.getCard(id);
+      if (!c || c.type === 'companion') return false;
+      if (c.landType === 'rainbow') return true;
+      return c.cost <= (landCounts.get(c.landType) ?? 0);
+    };
+
+    const source = elites.length > 0 && rand() < 0.35
+      ? elites[Math.floor(rand() * elites.length)]!
+      : job.base;
+    const nextCards = [...source.cards];
+    const counts = makeCounts(nextCards);
+
+    // Drop any card no longer castable on the chosen land split before applying op.
+    for (const id of [...counts.keys()]) {
+      if (!isCastableOnNext(id)) removeCopies(nextCards, counts, id, config.copyLimit);
+    }
+
+    const sortWeakest = (): string[] =>
+      [...counts.keys()].sort((a, b) => (job.cardPower[a] ?? 0) - (job.cardPower[b] ?? 0));
+    const sortStrongest = (): string[] =>
+      [...counts.keys()].sort((a, b) => (job.cardPower[b] ?? 0) - (job.cardPower[a] ?? 0));
+
+    const roll = rand();
+    if (roll >= 0.9 && elites.length >= 2) {
+      // Op 5: Elite crossover (~10%)
+      const idxA = Math.floor(rand() * elites.length);
+      let idxB = Math.floor(rand() * (elites.length - 1));
+      if (idxB >= idxA) idxB += 1;
+      const ca = makeCounts(elites[idxA]!.cards);
+      const cb = makeCounts(elites[idxB]!.cards);
+      nextCards.length = 0;
+      counts.clear();
+      for (const [id, na] of ca.entries()) {
+        if (!isCastableOnNext(id)) continue;
+        const shared = Math.min(na, cb.get(id) ?? 0);
+        if (shared > 0) addCopies(nextCards, counts, id, shared);
+      }
+      const unionWeighted: Array<{ id: string; w: number }> = [];
+      for (const id of new Set([...ca.keys(), ...cb.keys()])) {
+        if (!isCastableOnNext(id)) continue;
+        const maxNeeded = Math.max(ca.get(id) ?? 0, cb.get(id) ?? 0) - (counts.get(id) ?? 0);
+        for (let k = 0; k < maxNeeded; k++) {
+          unionWeighted.push({ id, w: Math.max(1, (job.cardPower[id] ?? 0) + 12) });
+        }
+      }
+      while (nextCards.length < config.deckSize && unionWeighted.length > 0) {
+        const totalW = unionWeighted.reduce((s, x) => s + x.w, 0);
+        let pick = rand() * totalW;
+        let chosenIdx = unionWeighted.length - 1;
+        for (let i = 0; i < unionWeighted.length; i++) {
+          pick -= unionWeighted[i]!.w;
+          if (pick <= 0) {
+            chosenIdx = i;
+            break;
+          }
+        }
+        const chosen = unionWeighted.splice(chosenIdx, 1)[0]!;
+        addCopies(nextCards, counts, chosen.id, 1);
+      }
+      // One small ballast swap.
+      const weak = sortWeakest();
+      if (weak.length > 0) {
+        const dropId = weak[Math.floor(rand() * Math.min(4, weak.length))]!;
+        const droppedCost = catalog.getCard(dropId)?.cost ?? 1;
+        removeCopies(nextCards, counts, dropId, 1);
+        for (let t = 0; t < 12 && nextCards.length < config.deckSize; t++) {
+          addCopies(nextCards, counts, pickReplacement(rankedPool, zeroPool, droppedCost), 1);
+        }
+      }
+    } else if (roll < 0.3) {
+      // Op 1: Full playset ballast replacement (~30%)
+      const weak = sortWeakest();
+      if (weak.length > 0) {
+        const dropId = weak[Math.floor(rand() * Math.min(6, weak.length))]!;
+        const droppedCost = catalog.getCard(dropId)?.cost ?? 1;
+        const dropped = removeCopies(nextCards, counts, dropId, config.copyLimit);
+        const useOneCard = rand() < 0.55;
+        for (let t = 0; t < 20 && nextCards.length < config.deckSize; t++) {
+          const cand = pickReplacement(rankedPool, zeroPool, droppedCost);
+          if (cand === dropId) continue;
+          const need = config.deckSize - nextCards.length;
+          addCopies(nextCards, counts, cand, useOneCard ? Math.min(dropped, need) : 1);
+        }
+      }
+    } else if (roll < 0.55) {
+      // Op 2: Targeted 1-2 ballast swaps (~25%)
+      const weak = sortWeakest();
+      const numSwaps = rand() < 0.5 ? 1 : 2;
+      for (let s = 0; s < numSwaps && weak.length > 0; s++) {
+        const half = Math.max(1, Math.ceil(weak.length / 2));
+        const dropId = weak[Math.floor(rand() * half)]!;
+        const droppedCost = catalog.getCard(dropId)?.cost ?? 1;
+        const removed = removeCopies(nextCards, counts, dropId, 1);
+        if (removed === 0) continue;
+        if (rand() < 0.4) {
+          const bumpable = sortStrongest().filter((id) => id !== dropId && (counts.get(id) ?? 0) < config.copyLimit);
+          if (bumpable.length > 0) {
+            const zeroBump = droppedCost === 0 ? bumpable.filter((id) => catalog.getCard(id)?.cost === 0) : [];
+            const pickFrom = zeroBump.length > 0 && rand() < 0.6 ? zeroBump : bumpable;
+            addCopies(nextCards, counts, pickFrom[Math.floor(rand() * Math.min(5, pickFrom.length))]!, 1);
+            continue;
+          }
+        }
+        for (let t = 0; t < 15 && nextCards.length < config.deckSize; t++) {
+          const cand = pickReplacement(rankedPool, zeroPool, droppedCost);
+          if (cand === dropId) continue;
+          if (addCopies(nextCards, counts, cand, 1) > 0) break;
+        }
+      }
+    } else if (roll < 0.75) {
+      // Op 3: Copy-count tightening (~20%)
+      const shifts = rand() < 0.5 ? 2 : 3;
+      for (let s = 0; s < shifts; s++) {
+        const weak = sortWeakest();
+        const strong = sortStrongest().filter((id) => (counts.get(id) ?? 0) < config.copyLimit);
+        if (weak.length === 0 || strong.length === 0) break;
+        const dropId = weak[Math.floor(rand() * Math.min(6, weak.length))]!;
+        const droppedCost = catalog.getCard(dropId)?.cost ?? 1;
+        const zeroStrong = droppedCost === 0 ? strong.filter((id) => id !== dropId && catalog.getCard(id)?.cost === 0) : [];
+        const boostId =
+          zeroStrong.length > 0 && rand() < 0.6
+            ? zeroStrong[0]
+            : strong.find((id) => id !== dropId);
+        if (!boostId) break;
+        if (removeCopies(nextCards, counts, dropId, 1) > 0) {
+          addCopies(nextCards, counts, boostId, 1);
+        }
+      }
+    } else {
+      // Op 4: Combo/synergy package injection (~15%)
+      const legalPkgs = pkgs.filter(
+        (pkg) => pkg.length >= 2 && pkg.length <= 3 && pkg.every((id) => isCastableOnNext(id)),
+      );
+      if (legalPkgs.length > 0) {
+        const pkg = legalPkgs[Math.floor(rand() * legalPkgs.length)]!;
+        const pkgSet = new Set(pkg);
+        const dropPool = sortWeakest().filter((id) => !pkgSet.has(id));
+        let toDrop = pkg.length;
+        for (const did of dropPool) {
+          if (toDrop <= 0) break;
+          toDrop -= removeCopies(nextCards, counts, did, toDrop);
+        }
+        for (const cid of pkg) addCopies(nextCards, counts, cid, 1);
+      } else {
+        const weak = sortWeakest();
+        if (weak.length > 0) removeCopies(nextCards, counts, weak[0]!, 1);
+      }
+    }
+
+    // Refill any remaining shortfall using ranked castable pool (respecting copyLimit).
+    for (let i = 0; i < rankedPool.length && nextCards.length < config.deckSize; i++) {
+      const cand = rankedPool[i]!;
+      addCopies(nextCards, counts, cand, config.copyLimit);
+    }
+
+    const repaired = repairDeckForLands(heroId, nextLands, nextCards, rand, job.base.archetype);
+    if (validateDeckRules(repaired, { config, catalog }).length !== 0) continue;
+    const k = deckKey(repaired);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(repaired);
+  }
+
+  return { decks: out };
+}
+
+function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] } {
+  const rand = makeRng(job.seed);
+  const L = job.targetLand;
+  const pkgs = job.comboPackages ?? [];
+  const heroSyn = job.heroCardSynergies ?? {};
+  const pairSyn = job.pairSynergies ?? {};
+  const partners = PHYSICAL_LANDS.filter((x) => x !== L);
+
+  const countLandCards = (cards: string[], land: LandType): number => {
+    let n = 0;
+    for (const id of cards) {
+      if (catalog.getCard(id)?.landType === land) n++;
+    }
+    return n;
+  };
+
+  const landCountsMap = (lands: PhysicalLand[]): Map<PhysicalLand, number> => {
+    const m = new Map<PhysicalLand, number>();
+    for (const lt of lands) m.set(lt, (m.get(lt) ?? 0) + 1);
+    return m;
+  };
+
+  const distinctLandsCount = (lands: PhysicalLand[]): number => new Set(lands).size;
+
+  const minLandCardsFor = (lands: PhysicalLand[]): number => {
+    const d = distinctLandsCount(lands);
+    if (d === 1) return 26;
+    if (d === 2) return 18;
+    return 14;
+  };
+
+  const isCastableOn = (id: string, lc: Map<PhysicalLand, number>): boolean => {
+    const c = catalog.getCard(id);
+    if (!c || c.type === 'companion') return false;
+    if (c.landType === 'rainbow') return true;
+    return c.cost <= (lc.get(c.landType) ?? 0);
+  };
+
+  const archetypeLabelFor = (lands: PhysicalLand[]): string => {
+    const d = [...new Set(lands)];
+    if (d.length === 1) return 'land:mono';
+    if (d.length === 2) {
+      const other = d.find((x) => x !== L) ?? L;
+      return `land:dual:${other}`;
+    }
+    const others = d.filter((x) => x !== L).sort();
+    return `land:tri:${others.join('+')}`;
+  };
+
+  const deckMeetsLandIdentity = (deck: DeckSpec): boolean => {
+    const lc = landCountsMap(deck.lands);
+    const d = lc.size;
+    const targetSlots = lc.get(L) ?? 0;
+    if (d === 1 && targetSlots !== 4) return false;
+    if (d >= 2 && targetSlots < 2) return false;
+    if (countLandCards(deck.cards, L) < minLandCardsFor(deck.lands)) return false;
+    if (!deck.cards.every((id) => isCastableOn(id, lc))) return false;
+    return validateDeckRules(deck, { config, catalog }).length === 0;
+  };
+
+  const deckKey = (d: DeckSpec): string =>
+    `${d.heroId}|${[...d.lands].sort().join(',')}|${[...d.cards].sort().join(',')}`;
+
+  // Rank heroes from preferredHeroes (if provided) + heroCardSynergies for land L + overall synergy.
+  const landCardSet = new Set(cardsByLand.get(L) ?? []);
+  const heroScore = new Map<string, number>();
+  for (const h of heroes) heroScore.set(h.id, 0);
+  if (job.preferredHeroes && job.preferredHeroes.length > 0) {
+    for (let i = 0; i < job.preferredHeroes.length; i++) {
+      const hid = job.preferredHeroes[i]!;
+      if (heroScore.has(hid)) heroScore.set(hid, (heroScore.get(hid) ?? 0) + Math.max(5, 40 - i * 2));
+    }
+  }
+  for (const [key, val] of Object.entries(heroSyn)) {
+    if (val <= 0) continue;
+    const sep = key.indexOf('|');
+    if (sep < 0) continue;
+    const hid = key.slice(0, sep);
+    const cid = key.slice(sep + 1);
+    if (!heroScore.has(hid)) continue;
+    const bonus = landCardSet.has(cid) ? val * 2.5 : val * 0.35;
+    heroScore.set(hid, (heroScore.get(hid) ?? 0) + bonus);
+  }
+  const rankedHeroes = [...heroScore.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([hid]) => hid);
+  const topHeroes = rankedHeroes.slice(0, Math.min(16, rankedHeroes.length));
+  const pickHero = (): string => {
+    if (topHeroes.length > 0 && rand() < 0.78) {
+      return topHeroes[Math.floor(rand() * topHeroes.length)]!;
+    }
+    return heroes[Math.floor(rand() * heroes.length)]!.id;
+  };
+
+  const poolCache = new Map<string, { all: string[]; target: string[]; zero: string[] }>();
+  const getPools = (lands: PhysicalLand[]) => {
+    const ck = [...lands].sort().join(',');
+    const cached = poolCache.get(ck);
+    if (cached) return cached;
+    const lc = landCountsMap(lands);
+    const all = legalPoolForLands(lands).filter((id) => isCastableOn(id, lc));
+    all.sort((a, b) => {
+      const ca = catalog.getCard(a)!;
+      const cb = catalog.getCard(b)!;
+      const sa = (job.cardPower[a] ?? 0) + (ca.landType === L ? 2.5 : 0) + (ca.cost <= 1 ? 1.5 : 0);
+      const sb = (job.cardPower[b] ?? 0) + (cb.landType === L ? 2.5 : 0) + (cb.cost <= 1 ? 1.5 : 0);
+      return sb - sa;
+    });
+    const target = all.filter((id) => catalog.getCard(id)?.landType === L);
+    const zero = all.filter((id) => catalog.getCard(id)?.cost === 0);
+    const res = { all, target, zero };
+    poolCache.set(ck, res);
+    return res;
+  };
+
+  const pickWeightedTop = (list: string[], topN: number): string => {
+    const lim = Math.min(list.length, topN);
+    // Slight bias toward top entries without losing diversity.
+    const u = Math.pow(rand(), 1.35);
+    return list[Math.floor(u * lim)]!;
+  };
+
+  const makeCounts = (cards: string[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (const id of cards) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+  };
+
+  const addCopies = (cards: string[], counts: Map<string, number>, cardId: string, amount: number): number => {
+    let added = 0;
+    while (added < amount && cards.length < config.deckSize) {
+      const cur = counts.get(cardId) ?? 0;
+      if (cur >= config.copyLimit) break;
+      counts.set(cardId, cur + 1);
+      cards.push(cardId);
+      added++;
+    }
+    return added;
+  };
+
+  const removeCopies = (cards: string[], counts: Map<string, number>, cardId: string, maxRemove: number): number => {
+    let removed = 0;
+    for (let i = cards.length - 1; i >= 0 && removed < maxRemove; i--) {
+      if (cards[i] === cardId) {
+        cards.splice(i, 1);
+        removed++;
+      }
+    }
+    if (removed > 0) {
+      const next = (counts.get(cardId) ?? 0) - removed;
+      if (next <= 0) counts.delete(cardId);
+      else counts.set(cardId, next);
+    }
+    return removed;
+  };
+
+  const buildDeckForSplit = (lands: PhysicalLand[], heroId: string): DeckSpec | null => {
+    const lc = landCountsMap(lands);
+    const minL = minLandCardsFor(lands);
+    const pools = getPools(lands);
+    if (pools.all.length === 0 || pools.target.length === 0) return null;
+
+    const cards: string[] = [];
+    const counts = new Map<string, number>();
+
+    // 55% seed from a legal combo package containing at least one card of land L.
+    if (pkgs.length > 0 && rand() < 0.55) {
+      const legalPkgs = pkgs.filter(
+        (pkg) => pkg.length >= 2 && pkg.length <= 4 && pkg.some((id) => landCardSet.has(id)) && pkg.every((id) => isCastableOn(id, lc)),
+      );
+      if (legalPkgs.length > 0) {
+        const pkg = legalPkgs[Math.floor(rand() * legalPkgs.length)]!;
+        for (const cid of pkg) {
+          addCopies(cards, counts, cid, rand() < 0.5 ? 2 : 1);
+        }
+      }
+    }
+
+    // Seed 4-8 zero-cost cards for healthy low curve.
+    const zeroGoal = Math.min(pools.zero.length * 2, 4 + Math.floor(rand() * 5));
+    let zeroTries = 0;
+    while (zeroTries < 30 && cards.filter((id) => catalog.getCard(id)?.cost === 0).length < zeroGoal) {
+      zeroTries++;
+      const cid = pickWeightedTop(pools.zero, 16);
+      addCopies(cards, counts, cid, rand() < 0.45 ? 2 : 1);
+    }
+
+    // Fill target land L up to minL + 0..6 extra.
+    const targetGoal = Math.min(config.deckSize, minL + Math.floor(rand() * 7));
+    let tTries = 0;
+    while (tTries < 80 && countLandCards(cards, L) < targetGoal && cards.length < config.deckSize) {
+      tTries++;
+      const cid = pickWeightedTop(pools.target, 28);
+      const copyRoll = rand();
+      const qty = copyRoll < 0.4 ? 3 : copyRoll < 0.78 ? 2 : 1;
+      addCopies(cards, counts, cid, qty);
+    }
+
+    // Fill remaining slots from castable pool (35% biased to zeroPool).
+    let fTries = 0;
+    while (fTries < 120 && cards.length < config.deckSize) {
+      fTries++;
+      const useZero = pools.zero.length > 0 && rand() < 0.35;
+      const cid = useZero ? pickWeightedTop(pools.zero, 16) : pickWeightedTop(pools.all, 36);
+      const copyRoll = rand();
+      const qty = copyRoll < 0.3 ? 3 : copyRoll < 0.7 ? 2 : 1;
+      addCopies(cards, counts, cid, qty);
+    }
+
+    // Deterministic refill if still short.
+    for (const cid of pools.all) {
+      if (cards.length >= config.deckSize) break;
+      addCopies(cards, counts, cid, config.copyLimit);
+    }
+
+    const deck: DeckSpec = {
+      heroId,
+      lands: [...lands],
+      cards,
+      archetype: archetypeLabelFor(lands),
+    };
+    return deckMeetsLandIdentity(deck) ? deck : null;
+  };
+
+  const mutatePreserveNiche = (elite: DeckSpec): DeckSpec | null => {
+    const lands = [...elite.lands];
+    const lc = landCountsMap(lands);
+    const minL = minLandCardsFor(lands);
+    const pools = getPools(lands);
+    if (pools.all.length === 0 || pools.target.length === 0) return null;
+
+    const heroId = rand() < 0.18 ? pickHero() : elite.heroId;
+    const cards = [...elite.cards];
+    const counts = makeCounts(cards);
+
+    // Strip any non-castable cards defensively.
+    for (const id of [...counts.keys()]) {
+      if (!isCastableOn(id, lc)) removeCopies(cards, counts, id, config.copyLimit);
+    }
+
+    const sortWeakest = (): string[] =>
+      [...counts.keys()].sort((a, b) => (job.cardPower[a] ?? 0) - (job.cardPower[b] ?? 0));
+    const sortStrongest = (): string[] =>
+      [...counts.keys()].sort((a, b) => (job.cardPower[b] ?? 0) - (job.cardPower[a] ?? 0));
+
+    const pickRepl = (droppedCost: number, mustBeTargetLand: boolean): string => {
+      if (mustBeTargetLand) return pickWeightedTop(pools.target, 28);
+      if (droppedCost === 0 && pools.zero.length > 0 && rand() < 0.75) {
+        return pickWeightedTop(pools.zero, 16);
+      }
+      return pickWeightedTop(pools.all, 34);
+    };
+
+    const roll = rand();
+    if (roll < 0.3) {
+      // Playset replacement of a weak card.
+      const weak = sortWeakest();
+      if (weak.length > 0) {
+        const dropId = weak[Math.floor(rand() * Math.min(6, weak.length))]!;
+        const dropMeta = catalog.getCard(dropId);
+        const dropped = removeCopies(cards, counts, dropId, config.copyLimit);
+        const needTarget = countLandCards(cards, L) < minL;
+        for (let t = 0; t < 20 && cards.length < config.deckSize; t++) {
+          const cand = pickRepl(dropMeta?.cost ?? 1, needTarget || (dropMeta?.landType === L && rand() < 0.5));
+          if (cand === dropId) continue;
+          const remaining = config.deckSize - cards.length;
+          addCopies(cards, counts, cand, rand() < 0.5 ? Math.min(dropped, remaining) : 1);
+        }
+      }
+    } else if (roll < 0.65) {
+      // 1-2 targeted ballast swaps (cost-preserving).
+      const swaps = rand() < 0.5 ? 1 : 2;
+      for (let s = 0; s < swaps; s++) {
+        const weak = sortWeakest();
+        if (weak.length === 0) break;
+        const dropId = weak[Math.floor(rand() * Math.max(1, Math.ceil(weak.length * 0.55)))]!;
+        const dropMeta = catalog.getCard(dropId);
+        if (removeCopies(cards, counts, dropId, 1) === 0) continue;
+        const needTarget = countLandCards(cards, L) < minL;
+        if (!needTarget && rand() < 0.35) {
+          const bumpable = sortStrongest().filter((id) => id !== dropId && (counts.get(id) ?? 0) < config.copyLimit);
+          if (bumpable.length > 0) {
+            const zBump = dropMeta?.cost === 0 ? bumpable.filter((id) => catalog.getCard(id)?.cost === 0) : [];
+            const src = zBump.length > 0 && rand() < 0.6 ? zBump : bumpable;
+            addCopies(cards, counts, src[Math.floor(rand() * Math.min(5, src.length))]!, 1);
+            continue;
+          }
+        }
+        for (let t = 0; t < 15 && cards.length < config.deckSize; t++) {
+          const cand = pickRepl(dropMeta?.cost ?? 1, needTarget);
+          if (cand === dropId) continue;
+          if (addCopies(cards, counts, cand, 1) > 0) break;
+        }
+      }
+    } else if (roll < 0.85) {
+      // Copy-count tightening.
+      const shifts = rand() < 0.5 ? 2 : 3;
+      for (let s = 0; s < shifts; s++) {
+        const weak = sortWeakest();
+        const strong = sortStrongest().filter((id) => (counts.get(id) ?? 0) < config.copyLimit);
+        if (weak.length === 0 || strong.length === 0) break;
+        const dropId = weak[Math.floor(rand() * Math.min(6, weak.length))]!;
+        const dropMeta = catalog.getCard(dropId);
+        const needTargetIfDropped = dropMeta?.landType === L && countLandCards(cards, L) <= minL;
+        const boostPool = needTargetIfDropped
+          ? strong.filter((id) => id !== dropId && catalog.getCard(id)?.landType === L)
+          : dropMeta?.cost === 0
+            ? strong.filter((id) => id !== dropId && catalog.getCard(id)?.cost === 0)
+            : strong.filter((id) => id !== dropId);
+        const boostId = boostPool[0] ?? strong.find((id) => id !== dropId);
+        if (!boostId) break;
+        if (needTargetIfDropped && catalog.getCard(boostId)?.landType !== L) continue;
+        if (removeCopies(cards, counts, dropId, 1) > 0) addCopies(cards, counts, boostId, 1);
+      }
+    } else {
+      // Pair-synergy package injection.
+      const coreIds = sortStrongest().slice(0, 8);
+      let bestCand: string | null = null;
+      let bestBoost = -Infinity;
+      for (const cid of pools.all.slice(0, 40)) {
+        if ((counts.get(cid) ?? 0) >= config.copyLimit) continue;
+        let boost = 0;
+        for (const core of coreIds) {
+          const v = pairSyn[`${cid}|${core}`] ?? pairSyn[`${core}|${cid}`] ?? 0;
+          if (v > boost) boost = v;
+        }
+        if (boost > bestBoost && rand() < 0.45) {
+          bestBoost = boost;
+          bestCand = cid;
+        }
+      }
+      if (bestCand) {
+        const weak = sortWeakest().filter((id) => id !== bestCand);
+        const dropId = weak.find((id) => catalog.getCard(id)?.landType !== L || countLandCards(cards, L) > minL);
+        if (dropId && removeCopies(cards, counts, dropId, 1) > 0) {
+          addCopies(cards, counts, bestCand, 1);
+        }
+      }
+    }
+
+    // Ensure target land L floor and exact deck size.
+    while (countLandCards(cards, L) < minL) {
+      const nonTarget = sortWeakest().find((id) => catalog.getCard(id)?.landType !== L);
+      if (!nonTarget) break;
+      if (removeCopies(cards, counts, nonTarget, 1) === 0) break;
+      addCopies(cards, counts, pickWeightedTop(pools.target, 28), 1);
+    }
+    for (const cid of pools.target) {
+      if (cards.length >= config.deckSize) break;
+      if (countLandCards(cards, L) >= minL) break;
+      addCopies(cards, counts, cid, config.copyLimit);
+    }
+    for (const cid of pools.all) {
+      if (cards.length >= config.deckSize) break;
+      addCopies(cards, counts, cid, config.copyLimit);
+    }
+
+    const deck: DeckSpec = {
+      heroId,
+      lands,
+      cards,
+      archetype: archetypeLabelFor(lands),
+    };
+    return deckMeetsLandIdentity(deck) ? deck : null;
+  };
+
+  const out: DeckSpec[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (d: DeckSpec | null | undefined): boolean => {
+    if (!d) return false;
+    const normalized: DeckSpec = { ...d, archetype: archetypeLabelFor(d.lands) };
+    if (!deckMeetsLandIdentity(normalized)) return false;
+    const k = deckKey(normalized);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    out.push(normalized);
+    return true;
+  };
+
+  if (job.elites && job.elites.length > 0) {
+    // Breeding mode: preserve elites first, then mutate preserving each elite's niche.
+    for (const e of job.elites) {
+      if (out.length >= job.count) break;
+      pushUnique(e);
+    }
+    let tries = 0;
+    while (out.length < job.count && tries < job.count * 12) {
+      tries++;
+      const parent = job.elites[Math.floor(rand() * job.elites.length)]!;
+      pushUnique(mutatePreserveNiche(parent));
+    }
+    return { decks: out };
+  }
+
+  // Initial seeding mode: include matching proven seedDecks first.
+  for (const sd of job.seedDecks ?? []) {
+    if (out.length >= Math.min(8, job.count)) break;
+    pushUnique(sd);
+  }
+
+  // 12 Mono [L,L,L,L]
+  const monoTarget = Math.min(job.count, out.length + 12);
+  let tries = 0;
+  while (out.length < monoTarget && tries < 80) {
+    tries++;
+    pushUnique(buildDeckForSplit([L, L, L, L], pickHero()));
+  }
+
+  // 18 Dual-land hybrids (3 per each of the 6 partner lands)
+  for (const p of partners) {
+    let addedForP = 0;
+    let pTries = 0;
+    while (addedForP < 3 && out.length < job.count && pTries < 30) {
+      pTries++;
+      const split: PhysicalLand[] = addedForP % 2 === 0 ? [L, L, L, p] : [L, L, p, p];
+      if (pushUnique(buildDeckForSplit(split, pickHero()))) addedForP++;
+    }
+  }
+
+  // Remaining (up to ~6) Multi-land [L,L,X,Y]
+  tries = 0;
+  while (out.length < job.count && tries < 80) {
+    tries++;
+    const p1 = partners[Math.floor(rand() * partners.length)]!;
+    const rest = partners.filter((x) => x !== p1);
+    const p2 = rest[Math.floor(rand() * rest.length)]!;
+    pushUnique(buildDeckForSplit([L, L, p1, p2], pickHero()));
+  }
+
+  return { decks: out };
+}
+
+function runLandFocusStatsJob(job: LandFocusStatsJob, reqId: number) {
+  const deps = { config, catalog };
+  const rand = makeRng(job.seedOffset);
+  const L = job.targetLand;
+  const allLandCards = [...(cardsByLand.get(L) ?? [])];
+  const rainbowCards = [...(cardsByLand.get('rainbow') ?? [])];
+  const partners = PHYSICAL_LANDS.filter((x) => x !== L);
+  const cardPower = job.cardPower ?? {};
+
+  const abilityTextOf = (id: string): string => {
+    const c = catalog.getCard(id);
+    return (c?.abilities ?? []).map((a) => a.text ?? '').join(' ').toLowerCase();
+  };
+
+  // Purely data-driven mechanic clusters derived from catalog fields (zero hardcoded IDs).
+  const clusters: Record<string, string[]> = {
+    cost1: allLandCards.filter((id) => (catalog.getCard(id)?.cost ?? 9) <= 1),
+    building: allLandCards.filter((id) => catalog.getCard(id)?.type === 'building' || abilityTextOf(id).includes('строен')),
+    flip: allLandCards.filter((id) => {
+      const t = abilityTextOf(id);
+      return t.includes('переверн') || t.includes('лицевой стороной вниз');
+    }),
+    burnFace: allLandCards.filter((id) => {
+      const t = abilityTextOf(id);
+      return t.includes('соперник') && t.includes('урон');
+    }),
+    rampDraw: allLandCards.filter((id) => {
+      const tags = cardTags.get(id);
+      return Boolean(tags?.has('action_ramp') || tags?.has('draw_engine'));
+    }),
+    tribal: allLandCards.filter((id) => {
+      const t = abilityTextOf(id);
+      return t.includes('букв') || t.includes('назван');
+    }),
+  };
+  const clusterNames = Object.keys(clusters).filter((k) => clusters[k]!.length >= 3);
+
+  const clustersForCard = (id: string): string[] => {
+    const hit: string[] = [];
+    for (const k of clusterNames) {
+      if (clusters[k]!.includes(id)) hit.push(k);
+    }
+    return hit;
+  };
+
+  const landCountsMap = (lands: PhysicalLand[]): Map<PhysicalLand, number> => {
+    const m = new Map<PhysicalLand, number>();
+    for (const lt of lands) m.set(lt, (m.get(lt) ?? 0) + 1);
+    return m;
+  };
+
+  const isCastableOn = (id: string, lc: Map<PhysicalLand, number>): boolean => {
+    const c = catalog.getCard(id);
+    if (!c || c.type === 'companion') return false;
+    if (c.landType === 'rainbow') return true;
+    return c.cost <= (lc.get(c.landType) ?? 0);
+  };
+
+  const countLand = (cards: string[], land: LandType): number => {
+    let n = 0;
+    for (const id of cards) if (catalog.getCard(id)?.landType === land) n++;
+    return n;
+  };
+
+  const minLandFor = (lands: PhysicalLand[]): number => {
+    const d = new Set(lands).size;
+    if (d === 1) return 26;
+    if (d === 2) return 18;
+    return 14;
+  };
+
+  const buildExploratoryFocusDeck = (forcedCardIdx: number): DeckSpec => {
+    const isIntra = job.mode === 'intra_land';
+    const featuredId = allLandCards[Math.abs(forcedCardIdx) % allLandCards.length]!;
+    const featuredCost = catalog.getCard(featuredId)?.cost ?? 1;
+
+    // Pick split: pure [L,L,L,L] in intra_land mode; mixed 40/30/20/10 otherwise.
+    let lands: PhysicalLand[];
+    if (isIntra) {
+      lands = [L, L, L, L];
+    } else if (featuredCost >= 3) {
+      if (featuredCost === 3 && rand() < 0.35) {
+        const p = partners[Math.floor(rand() * partners.length)]!;
+        lands = [L, L, L, p];
+      } else {
+        lands = [L, L, L, L];
+      }
+    } else {
+      const r = rand();
+      const p1 = partners[Math.floor(rand() * partners.length)]!;
+      if (r < 0.4) lands = [L, L, L, L];
+      else if (r < 0.7) lands = [L, L, L, p1];
+      else if (r < 0.9) lands = [L, L, p1, p1];
+      else {
+        const rest = partners.filter((x) => x !== p1);
+        const p2 = rest[Math.floor(rand() * rest.length)]!;
+        lands = [L, L, p1, p2];
+      }
+    }
+
+    const lc = landCountsMap(lands);
+    const minL = minLandFor(lands);
+
+    // Hero exploration across all 74 heroes (90% uniform in intra_land mode, 65% otherwise).
+    const seedHeroChance = isIntra ? 0.1 : 0.35;
+    const heroId =
+      job.seedDecks && job.seedDecks.length > 0 && rand() < seedHeroChance
+        ? job.seedDecks[Math.floor(rand() * job.seedDecks.length)]!.heroId
+        : heroes[Math.floor(rand() * heroes.length)]!.id;
+
+    const castableLand = allLandCards.filter((id) => isCastableOn(id, lc));
+    const castableOther: string[] = [];
+    for (const [lt, cnt] of lc.entries()) {
+      if (lt === L || cnt <= 0) continue;
+      for (const id of cardsByLand.get(lt) ?? []) {
+        if (isCastableOn(id, lc)) castableOther.push(id);
+      }
+    }
+    const castableRainbowZero = rainbowCards.filter((id) => catalog.getCard(id)?.cost === 0);
+    const castableAll = [...castableLand, ...castableOther, ...rainbowCards].filter((id) => isCastableOn(id, lc));
+    const powerSorted = [...castableAll].sort((a, b) => (cardPower[b] ?? 0) - (cardPower[a] ?? 0));
+
+    // Select cluster matching featuredId (or random cluster).
+    const matchingClusters = clustersForCard(featuredId);
+    const chosenClusterKey =
+      matchingClusters.length > 0
+        ? matchingClusters[Math.floor(rand() * matchingClusters.length)]!
+        : clusterNames[Math.floor(rand() * clusterNames.length)]!;
+    const clusterPool = (clusters[chosenClusterKey] ?? []).filter((id) => isCastableOn(id, lc));
+
+    const cards: string[] = [];
+    const counts = new Map<string, number>();
+    const add = (id: string, qty: number) => {
+      if (!isCastableOn(id, lc)) return;
+      for (let i = 0; i < qty && cards.length < config.deckSize; i++) {
+        const cur = counts.get(id) ?? 0;
+        if (cur >= config.copyLimit) break;
+        counts.set(id, cur + 1);
+        cards.push(id);
+      }
+    };
+
+    // Always force 2-3 copies of featured card so all 109 cards get uniform deep coverage.
+    add(featuredId, rand() < 0.65 ? 3 : 2);
+
+    // Seed 4-9 zero-cost cards for realistic tempo.
+    const zeroGoal = 4 + Math.floor(rand() * 6);
+    const zeroPool = [...castableLand.filter((id) => catalog.getCard(id)?.cost === 0), ...castableRainbowZero];
+    let zTries = 0;
+    while (zTries < 25 && zeroPool.length > 0 && cards.filter((id) => catalog.getCard(id)?.cost === 0).length < zeroGoal) {
+      zTries++;
+      add(zeroPool[Math.floor(rand() * zeroPool.length)]!, rand() < 0.45 ? 2 : 1);
+    }
+
+    // Fill target land L up to minL (+0..6).
+    const targetGoal = Math.min(config.deckSize, minL + Math.floor(rand() * 7));
+    let tTries = 0;
+    while (tTries < 120 && countLand(cards, L) < targetGoal && cards.length < config.deckSize) {
+      tTries++;
+      const r = rand();
+      let cid: string;
+      if (clusterPool.length > 0 && r < 0.5) {
+        cid = clusterPool[Math.floor(rand() * clusterPool.length)]!;
+      } else if (r < 0.75) {
+        const lim = Math.min(castableLand.length, 32);
+        const lSorted = castableLand;
+        cid = lSorted[Math.floor(rand() * Math.max(1, lim))]!;
+      } else {
+        cid = castableLand[Math.floor(rand() * castableLand.length)]!;
+      }
+      add(cid, rand() < 0.35 ? 3 : rand() < 0.75 ? 2 : 1);
+    }
+
+    // Fill remaining slots (power + partner + exploration).
+    let fTries = 0;
+    while (fTries < 120 && cards.length < config.deckSize) {
+      fTries++;
+      const r = rand();
+      let cid: string;
+      if (r < 0.35 && powerSorted.length > 0) {
+        cid = powerSorted[Math.floor(rand() * Math.min(40, powerSorted.length))]!;
+      } else if (r < 0.65 && castableOther.length > 0) {
+        cid = castableOther[Math.floor(rand() * castableOther.length)]!;
+      } else {
+        cid = castableAll[Math.floor(rand() * castableAll.length)]!;
+      }
+      add(cid, rand() < 0.35 ? 2 : 1);
+    }
+
+    for (const id of castableLand) {
+      if (countLand(cards, L) >= minL || cards.length >= config.deckSize) break;
+      add(id, config.copyLimit);
+    }
+    for (const id of castableAll) {
+      if (cards.length >= config.deckSize) break;
+      add(id, config.copyLimit);
+    }
+
+    const deck: DeckSpec = { heroId, lands, cards, archetype: `focus:${chosenClusterKey}` };
+    return validateDeckRules(deck, { config, catalog }).length === 0
+      ? deck
+      : {
+          heroId,
+          lands: [L, L, L, L],
+          cards: repairDeckForLands(heroId, [L, L, L, L], cards, rand).cards,
+          archetype: `focus:${chosenClusterKey}`,
+        };
+  };
+
+  const bump = (rec: Record<string, [number, number]>, key: string, won: boolean) => {
+    const entry = rec[key];
+    if (entry) {
+      if (won) entry[0] += 1;
+      entry[1] += 1;
+    } else {
+      rec[key] = [won ? 1 : 0, 1];
+    }
+  };
+  const bumpLoop = (rec: Record<string, [number, number, number]>, key: string, won: boolean, trig: number) => {
+    const entry = rec[key];
+    if (entry) {
+      if (won) entry[0] += 1;
+      entry[1] += 1;
+      entry[2] += trig;
+    } else {
+      rec[key] = [won ? 1 : 0, 1, trig];
+    }
+  };
+
+  const cardPlayed: Record<string, [number, number]> = {};
+  const cardBoard: Record<string, [number, number]> = {};
+  const pairs: Record<string, [number, number]> = {};
+  const triples: Record<string, [number, number]> = {};
+  const loopSets: Record<string, [number, number, number]> = {};
+  const heroStats: Record<string, [number, number]> = {};
+  const heroCard: Record<string, [number, number]> = {};
+  const splitStats: Record<string, [number, number]> = {};
+
+  let gamesPlayed = 0;
+  let errors = 0;
+  const landSet = new Set(allLandCards);
+
+  const isIntraMode = job.mode === 'intra_land';
+  for (let g = 0; g < job.count; g++) {
+    const focusDeckA = buildExploratoryFocusDeck(job.seedOffset + g);
+    const vsMeta = !isIntraMode && job.metaBosses.length > 0 && rand() < 0.5;
+    const oppDeck = vsMeta
+      ? job.metaBosses[Math.floor(rand() * job.metaBosses.length)]!
+      : buildExploratoryFocusDeck(job.seedOffset + g + 53);
+
+    const aIsP1 = g % 2 === 0;
+    const d1 = aIsP1 ? focusDeckA : oppDeck;
+    const d2 = aIsP1 ? oppDeck : focusDeckA;
+    const trackP1 = aIsP1 || !vsMeta;
+    const trackP2 = !aIsP1 || !vsMeta;
+
+    const seed = ((job.seedOffset + g * 2654435761) >>> 0) || 1;
+    try {
+      let state = createMatch(deps, {
+        players: [
+          { id: 'p1', nickname: 'A', heroId: d1.heroId, lands: d1.lands, deck: d1.cards },
+          { id: 'p2', nickname: 'B', heroId: d2.heroId, lands: d2.lands, deck: d2.cards },
+        ],
+        seed,
+      }).state;
+
+      const playedIds: Record<string, Set<string>> = { p1: new Set(), p2: new Set() };
+      const survivedIds: Record<string, Set<string>> = { p1: new Set(), p2: new Set() };
+      const gameLoops: Record<string, Map<string, number>> = { p1: new Map(), p2: new Map() };
+
+      let prevTurn = state.turn;
+      let turnPlayedList: string[] = [];
+      let turnPlayCostSum = 0;
+      let turnActionOps = 0;
+      let turnOppBurnStart = 0;
+      let turnOppHandStart = 0;
+      let turnDiscardedOpp = 0;
+      let turnActivePid: string | null = null;
+      let turnSawDiscardRecursion = false;
+      let steps = 0;
+
+      const flushTurnLoops = (pid: string | null, endState: MatchState) => {
+        if (!pid) return;
+        const opp = pid === 'p1' ? 'p2' : 'p1';
+        const uniq = [...new Set(turnPlayedList)].sort().slice(0, 5);
+        if (uniq.length < 2) return;
+        const keyTail = uniq.join('|');
+        const map = gameLoops[pid]!;
+        const counts = new Map<string, number>();
+        let hasRepeat = false;
+        for (const cid of turnPlayedList) {
+          const next = (counts.get(cid) ?? 0) + 1;
+          counts.set(cid, next);
+          if (next >= 2) hasRepeat = true;
+        }
+        if (hasRepeat || turnSawDiscardRecursion) map.set(`recursion_loop|${keyTail}`, (map.get(`recursion_loop|${keyTail}`) ?? 0) + 1);
+        if (turnPlayCostSum >= 3 || turnActionOps >= 4) map.set(`action_chain|${keyTail}`, (map.get(`action_chain|${keyTail}`) ?? 0) + 1);
+        if (totalBurnOnPlayer(endState, opp) - turnOppBurnStart >= 3) map.set(`burn_cascade|${keyTail}`, (map.get(`burn_cascade|${keyTail}`) ?? 0) + 1);
+        if (turnDiscardedOpp >= 2 || turnOppHandStart - endState.players[opp]!.hand.length >= 2) map.set(`discard_lock|${keyTail}`, (map.get(`discard_lock|${keyTail}`) ?? 0) + 1);
+      };
+
+      const resetTracker = (st: MatchState) => {
+        const na = st.activePlayers[0] ?? null;
+        const opp = na === 'p1' ? 'p2' : 'p1';
+        turnActivePid = na;
+        turnPlayedList = [];
+        turnPlayCostSum = 0;
+        turnActionOps = 0;
+        turnDiscardedOpp = 0;
+        turnSawDiscardRecursion = false;
+        turnOppBurnStart = na ? totalBurnOnPlayer(st, opp) : 0;
+        turnOppHandStart = na ? st.players[opp]!.hand.length : 0;
+      };
+      resetTracker(state);
+
+      while (state.status !== 'finished' && steps++ < MAX_STEPS_PER_GAME) {
+        if (state.turn > prevTurn) {
+          flushTurnLoops(turnActivePid, state);
+          prevTurn = state.turn;
+          resetTracker(state);
+          for (const pid of ['p1', 'p2'] as const) {
+            for (const z of state.players[pid]!.zones) {
+              if (z.creature) {
+                const inst = state.instances[z.creature];
+                if (inst) survivedIds[pid]!.add(inst.cardId);
+              }
+              const bIds = z.buildings?.length ? z.buildings : (z.building ? [z.building] : []);
+              for (const bId of bIds) {
+                const inst = state.instances[bId];
+                if (inst) survivedIds[pid]!.add(inst.cardId);
+              }
+            }
+          }
+        }
+        const actor = actorOf(state);
+        if (!actor) break;
+        const view = viewFor(deps, state, actor, { skipCombatForecast: true });
+        const cands = decideBotCandidates(view, deps);
+        let moved = false;
+        for (const cmd of cands) {
+          const res = applyCommand(state, cmd as DomainCommand, deps);
+          if (res.ok) {
+            if (cmd.type === 'play_card') {
+              const inst = state.instances[cmd.instanceId];
+              if (inst) {
+                playedIds[actor]!.add(inst.cardId);
+                if (actor === turnActivePid) {
+                  turnPlayedList.push(inst.cardId);
+                  turnPlayCostSum += catalog.getCard(inst.cardId)?.cost ?? 0;
+                  turnActionOps++;
+                }
+              }
+            } else if (cmd.type === 'floop' && actor === turnActivePid) {
+              turnActionOps++;
+              const inst = state.instances[cmd.instanceId];
+              if (inst) turnPlayedList.push(inst.cardId);
+            }
+            if (actor === turnActivePid) {
+              const opp = actor === 'p1' ? 'p2' : 'p1';
+              for (const ev of res.events) {
+                if (ev.type === 'card_discarded' && ev.player === opp && ev.from === 'hand') turnDiscardedOpp++;
+                else if (ev.type === 'card_returned' && ev.player === actor) turnSawDiscardRecursion = true;
+              }
+            }
+            state = res.state;
+            moved = true;
+            break;
+          }
+        }
+        if (!moved) break;
+      }
+      flushTurnLoops(turnActivePid, state);
+
+      const winner = state.winners?.[0] ?? null;
+      if (winner) {
+        gamesPlayed++;
+        for (const pid of ['p1', 'p2'] as const) {
+          if (pid === 'p1' && !trackP1) continue;
+          if (pid === 'p2' && !trackP2) continue;
+          const won = winner === pid;
+          const deck = pid === 'p1' ? d1 : d2;
+          const splitKey = [...deck.lands].sort().join('/');
+          bump(splitStats, splitKey, won);
+          bump(heroStats, deck.heroId, won);
+
+          for (const cid of survivedIds[pid]!) bump(cardBoard, cid, won);
+          const pArr = [...playedIds[pid]!].sort();
+          for (const cid of pArr) {
+            bump(cardPlayed, cid, won);
+            if (landSet.has(cid)) bump(heroCard, `${deck.heroId}|${cid}`, won);
+          }
+
+          // Focus pairs: prefer pairs with at least one target-land card.
+          const limP = Math.min(pArr.length, 14);
+          for (let i = 0; i < limP; i++) {
+            const ci = pArr[i]!;
+            for (let j = i + 1; j < limP; j++) {
+              const cj = pArr[j]!;
+              if (!landSet.has(ci) && !landSet.has(cj)) continue;
+              bump(pairs, `${ci}|${cj}`, won);
+            }
+          }
+          // Focus triples: cards of target land played together.
+          const landPlayed = pArr.filter((cid) => landSet.has(cid)).slice(0, 8);
+          for (let i = 0; i < landPlayed.length; i++) {
+            for (let j = i + 1; j < landPlayed.length; j++) {
+              for (let k = j + 1; k < landPlayed.length; k++) {
+                bump(triples, `${landPlayed[i]}|${landPlayed[j]}|${landPlayed[k]}`, won);
+              }
+            }
+          }
+          for (const [lk, cnt] of gameLoops[pid]!.entries()) {
+            bumpLoop(loopSets, lk, won, cnt);
+          }
+        }
+      }
+    } catch {
+      errors++;
+    }
+
+    if ((g + 1) % 1000 === 0 || g + 1 === job.count) {
+      parentPort!.postMessage({ type: 'progress', reqId, done: g + 1, total: job.count });
+    }
+  }
+
+  return { gamesPlayed, errors, cardPlayed, cardBoard, pairs, triples, loopSets, heroStats, heroCard, splitStats };
+}
+
 function runKothEvalJob(job: KothEvalJob) {
   const deps = { config, catalog };
   const stats: Array<[number, number, number, number, number]> = job.challengers.map(() => [0, 0, 0, 0, 0]);
@@ -1932,6 +3129,15 @@ if (parentPort) {
           break;
         case 'koth_seed_challengers':
           result = runKothSeedChallengersJob(payload);
+          break;
+        case 'polish_seed_variants':
+          result = runPolishSeedVariantsJob(payload);
+          break;
+        case 'land_seed_variants':
+          result = runLandSeedVariantsJob(payload);
+          break;
+        case 'land_focus_stats':
+          result = runLandFocusStatsJob(payload, reqId);
           break;
         case 'koth_eval':
           result = runKothEvalJob(payload);

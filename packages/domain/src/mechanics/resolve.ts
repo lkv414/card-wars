@@ -153,7 +153,6 @@ export function legalChoicesForAsk(
       }
       break;
     case 'landscape':
-    case 'own_landscape':
       for (const pid of draft.order) {
         const p = draft.players[pid];
         if (!p || p.eliminated) continue;
@@ -162,6 +161,15 @@ export function legalChoicesForAsk(
         }
       }
       break;
+    case 'own_landscape': {
+      const p = draft.players[source.player];
+      if (p && !p.eliminated) {
+        for (let z = 0; z < p.lands.length; z += 1) {
+          candidates.push({ kind: 'landscape', player: source.player, zone: z });
+        }
+      }
+      break;
+    }
     case 'lane_landscape': {
       const lane = laneZone(draft, source, collected);
       if (lane) {

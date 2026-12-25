@@ -44,8 +44,31 @@ export const beachBallPass: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 4);
+  const usedKey = `beach_ball_used:${source.player}`;
+  if ((draft.turnCounters[usedKey] ?? 0) > 0) return;
+  draft.turnCounters[usedKey] = 1;
+
+  healPlayer(draft, ctx, source.player, 4);
+  drawCards(draft, ctx, source.player, 1);
+
+  const shouldPass = choices?.some((c) => c.kind === 'option' && c.option === 'pass') ?? false;
+  if (shouldPass && source.instanceId) {
+    const opp = opponentsOf(draft, source.player)[0];
+    const inst = draft.instances[source.instanceId];
+    const oppP = opp ? draft.players[opp] : undefined;
+    if (opp && inst && oppP && !oppP.eliminated) {
+      const ownDiscard = draft.players[source.player]!.discard;
+      const dIdx = ownDiscard.indexOf(source.instanceId);
+      if (dIdx >= 0) ownDiscard.splice(dIdx, 1);
+      inst.location = 'hand';
+      inst.controller = opp;
+      oppP.hand.push(source.instanceId);
+      drawCards(draft, ctx, source.player, 1);
+    }
+  }
 };
 
 /** Большая свинья (big-pig-32705bb): В начале своего хода можешь положить карту в игру со словом «свинья» в названии из своей руки, или вернуть карту на руку. */

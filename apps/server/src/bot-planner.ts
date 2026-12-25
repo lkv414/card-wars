@@ -14,6 +14,7 @@ import { cards as catalogCards } from '@card-wars/content';
 import type { Command, PlayerView } from '@card-wars/protocol';
 import {
   HELLBENT_MECHANICS,
+  buildingBoardValue,
   creaturePassiveThreat,
   decideBotCandidates,
   type BotDeps,
@@ -31,9 +32,9 @@ import {
 // Always masks hidden decks and opponents' hands before any simulation.
 
 const BEAM_WIDTH = 4;
-const MAX_DEPTH = 4;
-const MAX_BRANCHES = 6;
-const MAX_EVALS = 40;
+const MAX_DEPTH = 5;
+const MAX_BRANCHES = 8;
+const MAX_EVALS = 56;
 const TIME_BUDGET_MS = 20;
 const MASKED_RNG_SEED = 0x51f15e;
 
@@ -244,6 +245,21 @@ function projectCombatAndCounterattack(
     return cached;
   };
 
+  const nextTurnState: MatchState = {
+    ...state,
+    turnBuffs: state.turnBuffs.filter((b) => b.untilTurn !== undefined && b.untilTurn > state.turn),
+    turnPlayedCardIds: [],
+  };
+  const nextEffCache = new Map<string, { attack: number; defense: number }>();
+  const getNextEff = (instId: string): { attack: number; defense: number } => {
+    let cached = nextEffCache.get(instId);
+    if (!cached) {
+      cached = computeEff(nextTurnState, deps, instId);
+      nextEffCache.set(instId, cached);
+    }
+    return cached;
+  };
+
   const oppLifeDelta = new Map<string, number>();
   const deadIds = new Set<string>();
   const extraDmg = new Map<string, number>();
@@ -396,7 +412,7 @@ function projectCombatAndCounterattack(
         if (oppInst.flipped) continue;
       }
 
-      const oppEff = getEff(oppCid);
+      const oppEff = getNextEff(oppCid);
       const landObj = opp.lands[oz];
       const landType = landObj && !landObj.flipped ? landObj.type : null;
       const mult = ownZoneMultiplier(deps, oppInst.cardId, landType);
@@ -429,14 +445,14 @@ function projectCombatAndCounterattack(
       } else {
         const myInst = state.instances[myCid];
         if (!myInst) continue;
-        const myEff = getEff(myCid);
+        const myEff = getNextEff(myCid);
         const myRemDef = Math.max(0, myEff.defense - (myInst.damage + (extraDmg.get(myCid) ?? 0)));
         const effIncoming = Math.max(0, oppAtk - myInst.shield);
-        if (effIncoming >= myRemDef) {
+        if (isLethalDamage(state, effIncoming, myRemDef)) {
           myDeadInReply.add(myCid);
         }
         const effRet = Math.max(0, myEff.attack - oppInst.shield);
-        if (effRet >= oppRemDef) {
+        if (isLethalDamage(state, effRet, oppRemDef)) {
           oppDeadInReply.add(oppCid);
         }
       }
@@ -457,7 +473,7 @@ function projectCombatAndCounterattack(
     incomingHeroReach,
     myDeadInReply,
     oppDeadInReply,
-    effCache,
+    effCache: nextEffCache,
   };
 }
 
@@ -557,14 +573,22 @@ export function evaluateStateForBot(
       if (zone.creature && !proj.deadIds.has(zone.creature)) {
         const inst = state.instances[zone.creature];
         if (inst) {
-          const cached = proj.effCache.get(zone.creature) ?? computeEff(state, deps, zone.creature);
+          const cached = proj.effCache.get(zone.creature) ?? computeEff(
+            {
+              ...state,
+              turnBuffs: state.turnBuffs.filter((b) => b.untilTurn !== undefined && b.untilTurn > state.turn),
+              turnPlayedCardIds: [],
+            },
+            deps,
+            zone.creature,
+          );
           const extra = proj.extraDmg.get(zone.creature) ?? 0;
           const remDef = Math.max(0, cached.defense - (inst.damage + extra));
           const burns = inst.burnTokens ?? 0;
           const landObj = p.lands[z];
           const landType = landObj && !landObj.flipped ? landObj.type : null;
           const engineThreat = creaturePassiveThreat(deps, inst.cardId, landType, isAlly);
-          const learnedThreat = learnedBoardThreat(inst.cardId);
+          const learnedThreat = Math.max(0, learnedBoardThreat(inst.cardId));
 
           if (isAlly) {
             survivingAllyCardIds.push(inst.cardId);
@@ -576,7 +600,7 @@ export function evaluateStateForBot(
               inst.shield * 3 +
               engineThreat * w.allyEngineMult +
               learnedThreat * 0.5 +
-              learnedHeroCardSynergy(me.heroId, inst.cardId) * 0.4;
+              Math.max(0, learnedHeroCardSynergy(me.heroId, inst.cardId)) * 0.4;
             if (proj.myDeadInReply.has(zone.creature)) val *= 0.4;
             boardScore += val;
           } else {
@@ -594,14 +618,15 @@ export function evaluateStateForBot(
       const buildings = zone.buildings?.length ? zone.buildings : (zone.building ? [zone.building] : []);
       for (const bId of buildings) {
         if (!bId) continue;
+        const bInst = state.instances[bId];
+        if (!bInst) continue;
+        const hasCreature = Boolean(zone.creature && !proj.deadIds.has(zone.creature));
         if (isAlly) {
-          const bInst = state.instances[bId];
-          if (bInst) survivingAllyCardIds.push(bInst.cardId);
-          boardScore += zone.creature && !proj.deadIds.has(zone.creature)
-            ? w.buildingWithCreature
-            : w.buildingEmpty;
+          survivingAllyCardIds.push(bInst.cardId);
+          boardScore += buildingBoardValue(deps, bInst.cardId, hasCreature, myLives);
         } else {
-          boardScore -= w.buildingEmpty;
+          const pLives = p.teamId && state.teams?.[p.teamId] ? state.teams[p.teamId]!.lives : p.lives;
+          boardScore -= buildingBoardValue(deps, bInst.cardId, hasCreature, pLives) * 0.85;
         }
       }
     }
@@ -620,15 +645,17 @@ export function evaluateStateForBot(
   }
   score += oppFrozenTotal * w.frozenLand;
 
-  // Cards drawn & hand state.
+  // Cards drawn & diminishing hand value (avoid double-counting draw + handCard).
   if (initialDeckCount !== undefined) {
     const cardsDrawn = Math.max(0, initialDeckCount - me.deck.length);
-    score += cardsDrawn * w.cardDraw;
+    score += cardsDrawn * (w.cardDraw * 0.45);
   }
   if (hasHellbentOnState(state, botId, deps) && me.hand.length <= 1) {
     score += w.hellbentBonus;
   } else {
-    score += Math.min(me.hand.length, 6) * w.handCard;
+    const fullCards = Math.min(me.hand.length, 4);
+    const extraCards = Math.max(0, Math.min(me.hand.length, 6) - 4);
+    score += fullCards * w.handCard + extraCards * (w.handCard * 0.4);
   }
   score -= oppHandTotal * w.oppHandDisruption;
 
@@ -845,7 +872,22 @@ export function planBotCandidates(
   }
 
   beam.sort((a, b) => b.score - a.score);
-  beam = beam.slice(0, BEAM_WIDTH);
+  // Keep beam diverse across distinct cards/actions so 4 identical zones of one creature don't crowd out action-ramp openers.
+  const diversified: BeamNode[] = [];
+  const usedByActionKey = new Map<string, number>();
+  for (const node of beam) {
+    if (diversified.length >= BEAM_WIDTH) break;
+    const ak = `${node.firstCmd.type}:${'instanceId' in node.firstCmd ? node.firstCmd.instanceId : ''}`;
+    const cnt = usedByActionKey.get(ak) ?? 0;
+    if (cnt >= 1) continue;
+    usedByActionKey.set(ak, cnt + 1);
+    diversified.push(node);
+  }
+  for (const node of beam) {
+    if (diversified.length >= BEAM_WIDTH) break;
+    if (!diversified.includes(node)) diversified.push(node);
+  }
+  beam = diversified;
 
   for (let depth = 2; depth <= MAX_DEPTH && beam.length > 0; depth++) {
     if (evals >= MAX_EVALS || foundTerminalWin || performance.now() - startMs >= TIME_BUDGET_MS) break;

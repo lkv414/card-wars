@@ -894,4 +894,86 @@ describe('Audited Mechanics Unit Tests', () => {
     expect(s.instances['opp-2']!.damage).toBe(1);
     expect(s.players[P2]!.lives).toBe(25);
   });
+
+  it('black-hole-necklace: grants +X ATK this_turn for distinct unflipped opponent land types without drawing cards', () => {
+    const necklaceCard: CardData = {
+      id: 'black-hole-necklace-71216c4',
+      name: 'Ожерелье чёрной дыры',
+      type: 'spell',
+      landType: 'rainbow',
+      cost: 0,
+      abilities: [
+        {
+          kind: 'passive',
+          trigger: 'on_cast',
+          effect: {
+            op: 'stat_buff',
+            target: { kind: 'choice', index: 0 },
+            stat: 'attack',
+            amount: { kind: 'per_opponent_distinct_lands', amount: 1 },
+            duration: 'this_turn',
+          },
+          targets: [{ kind: 'any_creature' }],
+          text: 'test',
+        },
+      ],
+    };
+    const dummyCreature: CardData = {
+      id: 'test-bhn-dummy',
+      name: 'Dummy',
+      type: 'creature',
+      landType: 'corn',
+      cost: 1,
+      attack: 2,
+      defense: 6,
+    };
+    const extra: Record<string, CardData> = {
+      [necklaceCard.id]: necklaceCard,
+      [dummyCreature.id]: dummyCreature,
+    };
+    const testCatalog = {
+      ...catalog,
+      getCard: (id: string) => extra[id] ?? catalog.getCard(id),
+    };
+    const testDeps = { config: defaultConfig, catalog: testCatalog };
+
+    let s = createMatch(testDeps, makeSetup()).state;
+    const k1 = applyCommand(s, { type: 'keep_hand', player: P1 }, testDeps);
+    if (!k1.ok) throw new Error(k1.rejected.message);
+    const k2 = applyCommand(k1.state, { type: 'keep_hand', player: P2 }, testDeps);
+    if (!k2.ok) throw new Error(k2.rejected.message);
+    s = produce(k2.state, (d) => {
+      // Opponent has 3 distinct unflipped land types (corn, sand, lava) + 1 flipped blue (excluded).
+      d.players[P2]!.lands[0] = { type: 'corn', flipped: false, frozen: false, iceTokens: 0 };
+      d.players[P2]!.lands[1] = { type: 'sand', flipped: false, frozen: false, iceTokens: 0 };
+      d.players[P2]!.lands[2] = { type: 'lava', flipped: false, frozen: false, iceTokens: 0 };
+      d.players[P2]!.lands[3] = { type: 'blue', flipped: true, frozen: false, iceTokens: 0 };
+      d.instances['bhn-target'] = makeInstance('bhn-target', dummyCreature.id, P1, 0);
+      d.players[P1]!.zones[0]!.creature = 'bhn-target';
+      const neck = makeInstance('bhn-spell', necklaceCard.id, P1, null, null);
+      neck.location = 'hand';
+      d.instances['bhn-spell'] = neck;
+      d.players[P1]!.hand.push('bhn-spell');
+    });
+
+    const handBefore = s.players[P1]!.hand.length;
+    const played = applyCommand(
+      s,
+      { type: 'play_card', player: P1, instanceId: 'bhn-spell', targets: [{ kind: 'creature', instanceId: 'bhn-target' }] },
+      testDeps,
+    );
+    expect(played.ok).toBe(true);
+    if (!played.ok) throw new Error(played.rejected.message);
+    s = played.state;
+
+    // Hand lost only the cast spell (no card drawn); ATK is 2 + 3 = 5.
+    expect(s.players[P1]!.hand.length).toBe(handBefore - 1);
+    expect(computeEff(s, testDeps, 'bhn-target').attack).toBe(5);
+
+    // Resets at end of turn.
+    const ended = applyCommand(s, { type: 'go_battle', player: P1 }, testDeps);
+    expect(ended.ok).toBe(true);
+    if (!ended.ok) throw new Error(ended.rejected.message);
+    expect(computeEff(ended.state, testDeps, 'bhn-target').attack).toBe(2);
+  });
 });

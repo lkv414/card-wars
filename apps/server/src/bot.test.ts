@@ -1346,4 +1346,114 @@ describe('продвинутый бот и планировщик (bot-planner)'
       expect(planned[0].instanceId).toBe(presId);
     }
   });
+
+  it('не флюпает Велорыцаря ради дебафа -10 АТК «в этот ход» без карты разворота', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['blue', 'blue', 'blue', 'blue'],
+      [...rep('uni-knight-a1de00a', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 2;
+    const knightId = putCardOnField(state, 'p1', 'uni-knight-a1de00a', 0, 'creature');
+    putCardOnField(state, 'p2', 'rock-drifter-46312d6', 3, 'creature');
+    setHand(state, 'p1', []);
+
+    const view = viewFor(deps, state, 'p1');
+    const cands = decideBotCandidates(view, deps);
+    expect(cands.some((c) => c.type === 'floop' && c.instanceId === knightId)).toBe(false);
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type).not.toBe('floop');
+  });
+
+  it('не жертвует здорового Ска-рпиона или Слабомумию через Смог, который смог ради +1 карты', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['swamp', 'sand', 'good', 'blue'],
+      [...rep('smog-kotoryy-smog-9593bde', 3), ...rep('ska-rpion-184a6fe', 3), ...rep('dumb-mummy-86c7b27', 3), ...rep('cool-baby-4b8e6d3', 31)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 0;
+    const smogId = putCardOnField(state, 'p1', 'smog-kotoryy-smog-9593bde', 0, 'creature');
+    putCardOnField(state, 'p1', 'ska-rpion-184a6fe', 1, 'creature');
+    putCardOnField(state, 'p1', 'dumb-mummy-86c7b27', 2, 'creature');
+    setHand(state, 'p1', []);
+
+    const view = viewFor(deps, state, 'p1');
+    const cands = decideBotCandidates(view, deps);
+    expect(cands.some((c) => c.type === 'floop' && c.instanceId === smogId)).toBe(false);
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type === 'floop' && planned[0].instanceId === smogId).toBe(false);
+  });
+
+  it('не флюпает Школу в пустой зоне', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['blue', 'blue', 'blue', 'blue'],
+      [...rep('school-702ed40', 3), ...rep('dumb-mummy-86c7b27', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 0;
+    const schoolId = putCardOnField(state, 'p1', 'school-702ed40', 0, 'building');
+    putCardInDiscard(state, 'p1', 'dumb-mummy-86c7b27');
+    setHand(state, 'p1', []);
+
+    const view = viewFor(deps, state, 'p1');
+    const cands = decideBotCandidates(view, deps);
+    expect(cands.some((c) => c.type === 'floop' && c.instanceId === schoolId)).toBe(false);
+  });
+
+  it('не играет баф атаки «в этот ход» на флюпнутое существо и предпочитает готовое', () => {
+    const stateFlipped = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['swamp', 'sand', 'good', 'blue'],
+      [...rep('pants-power-9079d1d', 3), ...rep('osharashennyy-pen-e0cf909', 3), ...rep('cool-baby-4b8e6d3', 34)],
+      'jake-e93a01c',
+      ['corn', 'swamp', 'corn', 'swamp'],
+    );
+    stateFlipped.round = 3;
+    stateFlipped.turn = 5;
+    stateFlipped.players.p1!.actions = 0;
+    putCardOnField(stateFlipped, 'p1', 'osharashennyy-pen-e0cf909', 0, 'creature', { flipped: true });
+    const [buffId] = setHand(stateFlipped, 'p1', ['pants-power-9079d1d']);
+
+    const viewFlipped = viewFor(deps, stateFlipped, 'p1');
+    expect(decideBotCandidates(viewFlipped, deps).some((c) => c.type === 'play_card' && c.instanceId === buffId)).toBe(false);
+
+    // With one flipped and one ready swamp creature, Сила труселей must target the ready creature.
+    const readyId = putCardOnField(stateFlipped, 'p1', 'osharashennyy-pen-e0cf909', 1, 'creature', { flipped: false });
+    const viewBoth = viewFor(deps, stateFlipped, 'p1');
+    const play = decideBotCandidates(viewBoth, deps).find((c) => c.type === 'play_card' && c.instanceId === buffId);
+    expect(play).toBeDefined();
+    if (play && play.type === 'play_card') {
+      expect(play.targets?.[0]).toEqual({ kind: 'creature', instanceId: readyId });
+    }
+  });
+
+  it('evaluateStateForBot не считает временный дебаф -10 АТК «в этот ход» действующим на ответном ходу соперника', () => {
+    const base = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['blue', 'blue', 'blue', 'blue'],
+      [...rep('cool-baby-4b8e6d3', 40)],
+    );
+    base.round = 3;
+    base.turn = 5;
+    base.players.p1!.lives = 10;
+    base.players.p2!.lives = 20;
+    const enemyId = putCardOnField(base, 'p2', 'rock-drifter-46312d6', 0, 'creature');
+    const debuffed = structuredClone(base);
+    debuffed.turnBuffs.push({
+      instanceId: enemyId,
+      stat: 'attack',
+      amount: -10,
+      grantedOnTurn: debuffed.turn,
+    });
+
+    const baseScore = evaluateStateForBot(base, 'p1', deps);
+    const debuffedScore = evaluateStateForBot(debuffed, 'p1', deps);
+    expect(debuffedScore).toBe(baseScore);
+  });
 });

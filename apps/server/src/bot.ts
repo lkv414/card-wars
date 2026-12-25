@@ -899,9 +899,17 @@ function scoreCreatureTarget(
     if (hasHeal && card.damage === 0 && effs.every((e) => e.op === 'heal')) return -100;
     if (hasUnflip && !card.flipped && effs.every((e) => e.op === 'unflip' || e.op === 'ready_creature')) return -100;
     let score = card.effAttack * 2 + remDef + (hasHeal ? card.damage * 4 : 0);
+    const hasPositiveThisTurnAtkBuff = effs.some(
+      (e) =>
+        e.op === 'stat_buff' &&
+        e.stat === 'attack' &&
+        e.duration === 'this_turn' &&
+        (typeof e.amount !== 'number' || e.amount > 0),
+    );
     if (isAbilityGrantingAttackBuff(ability)) {
       score += creatureAttackMultiplierBonus(view, deps, pid, zone, card);
       if (!oppCreature) score += 12;
+      if (hasPositiveThisTurnAtkBuff && card.flipped) score -= 120;
     }
     if (hasUnflip && card.flipped) score += 25;
     if (!card.flipped) score += 4;
@@ -911,7 +919,7 @@ function scoreCreatureTarget(
   if (isMine) return -1000;
   let score = card.effAttack * 3 + remDef;
   score += creaturePassiveThreat(deps, card.cardId, view.players[pid]?.lands[zone]?.type ?? null, false);
-  score += learnedBoardThreat(card.cardId) * 0.6;
+  score += Math.max(0, learnedBoardThreat(card.cardId)) * 0.6;
   if (facingMine) score += 10;
   if (remDef <= 2) score += 6;
   if (card.damage > 0) score += 3;
@@ -1675,14 +1683,24 @@ function buildAdditionalCostPicks(
   const usedBoard = new Set<string>();
   if (cost.destroyOwnCreature && cost.destroyOwnCreature > 0) {
     const ownCreatures = me.zones
-      .map((z) => z.creature)
-      .filter((c): c is CardView => c !== null && c.instanceId !== sourceInstanceId)
+      .map((z, idx) => (z.creature ? { c: z.creature, zone: idx } : null))
+      .filter((x): x is { c: CardView; zone: number } => x !== null && x.c.instanceId !== sourceInstanceId)
       .sort((a, b) => {
-        const payA = creatureHasOnDeathPayoff(deps, a.cardId) ? 1 : 0;
-        const payB = creatureHasOnDeathPayoff(deps, b.cardId) ? 1 : 0;
-        if (payA !== payB) return payB - payA;
-        return (a.effAttack * 2 + Math.max(1, a.effDefense - a.damage)) - (b.effAttack * 2 + Math.max(1, b.effDefense - b.damage));
-      });
+        const landA = me.lands[a.zone] && !me.lands[a.zone]!.flipped ? me.lands[a.zone]!.type : null;
+        const landB = me.lands[b.zone] && !me.lands[b.zone]!.flipped ? me.lands[b.zone]!.type : null;
+        const valA =
+          a.c.effAttack * 3 +
+          Math.max(1, a.c.effDefense - a.c.damage) * 2 +
+          creaturePassiveThreat(deps, a.c.cardId, landA, true) -
+          (creatureHasOnDeathPayoff(deps, a.c.cardId) ? 14 : 0);
+        const valB =
+          b.c.effAttack * 3 +
+          Math.max(1, b.c.effDefense - b.c.damage) * 2 +
+          creaturePassiveThreat(deps, b.c.cardId, landB, true) -
+          (creatureHasOnDeathPayoff(deps, b.c.cardId) ? 14 : 0);
+        return valA - valB;
+      })
+      .map((x) => x.c);
     if (ownCreatures.length < cost.destroyOwnCreature) return null;
     for (let i = 0; i < cost.destroyOwnCreature; i++) {
       const c = ownCreatures[i]!;
@@ -1885,6 +1903,78 @@ function resolvePendingCandidatesForBot(view: PlayerView, deps: BotDeps): Comman
   }));
 }
 
+/** Structural multi-turn valuation of a building card (zero hardcoded card IDs). */
+export function buildingBoardValue(
+  deps: BotDeps,
+  cardId: string,
+  hasLivingAllyCreature: boolean,
+  myLives: number,
+): number {
+  const meta = cardOf(deps, cardId);
+  if (!meta || meta.type !== 'building') return 0;
+  let value = 0;
+  for (const ab of meta.abilities ?? []) {
+    const mech = ab.mechanic ?? '';
+    if (mech === 'bounce_house_intercept_player_damage') {
+      value = Math.max(value, myLives <= 12 ? 20 : 12);
+      continue;
+    }
+    if (mech === 'grant_random_discard_active') {
+      value = Math.max(value, hasLivingAllyCreature ? 9 : 5);
+      continue;
+    }
+    if (ab.kind === 'active') {
+      const effs = allEffectsOf(ab);
+      if (effs.some((e) => e.op === 'gain_actions')) {
+        value = Math.max(value, 16);
+      } else if (
+        effs.some(
+          (e) =>
+            e.op === 'draw_cards' ||
+            e.op === 'return_from_discard' ||
+            e.op === 'play_from_discard' ||
+            e.op === 'freeze_land' ||
+            e.op === 'move_creature' ||
+            e.op === 'move_building',
+        ) ||
+        mech === 'move_lane_creature_to_adjacent' ||
+        mech === 'heal_or_damage_lane'
+      ) {
+        value = Math.max(value, 11);
+      }
+      continue;
+    }
+    if (ab.kind === 'passive' && !ab.trigger) {
+      const effs = allEffectsOf(ab);
+      if (effs.some((e) => e.op === 'stat_buff' && (e.stat === 'attack' || e.stat === 'defense'))) {
+        value = Math.max(value, hasLivingAllyCreature ? 14 : 8);
+      } else {
+        value = Math.max(value, hasLivingAllyCreature ? 11 : 8);
+      }
+      continue;
+    }
+    if (ab.trigger === 'on_enters_play' || ab.trigger === 'start_of_turn') {
+      value = Math.max(value, hasLivingAllyCreature ? 11 : 8);
+    }
+  }
+  return value > 0 ? value : (hasLivingAllyCreature ? 10 : 6);
+}
+
+function handHasPlayableUntap(view: PlayerView, deps: BotDeps, remainingActions: number): boolean {
+  const freeIds = new Set((view as PlayerView & { playableFreeIds?: string[] }).playableFreeIds ?? []);
+  return view.myHand.some((hc) => {
+    const cm = cardOf(deps, hc.cardId);
+    if (!cm) return false;
+    const cost = freeIds.has(hc.instanceId) ? 0 : (hc.effectiveCost ?? cm.cost);
+    if (cost > remainingActions) return false;
+    return Boolean(
+      cm.abilities?.some((ab) =>
+        allEffectsOf(ab).some((e) => e.op === 'ready_creature' || e.op === 'unflip'),
+      ),
+    );
+  });
+}
+
 function evaluateFloopScore(
   view: PlayerView,
   deps: BotDeps,
@@ -1893,11 +1983,42 @@ function evaluateFloopScore(
   card: CardView,
   ability: AbilitySpec,
   targets: TargetChoice[],
+  costPicks: TargetChoice[] = [],
 ): number {
   const effs = allEffectsOf(ability);
   const me = view.players[view.me]!;
   const maxOppHand = maxOpponentHandCount(view);
-  let value = 12;
+  const mech = ability.mechanic ?? '';
+
+  // Never floop Школа (grant_random_discard_active) on an empty lane or with no active creature in discard.
+  if (mech === 'grant_random_discard_active') {
+    if (!me.zones[zone]?.creature) return -100;
+    const hasActiveInDiscard = me.discard.some((d) => {
+      const dm = cardOf(deps, d.cardId);
+      return dm?.type === 'creature' && Boolean(dm.abilities?.some((a) => a.kind === 'active'));
+    });
+    if (!hasActiveInDiscard) return -100;
+  }
+
+  // Never self-flip an attacker just to apply a negative `this_turn` ATK debuff unless we can untap it this turn.
+  if (
+    slot === 'creature' &&
+    ability.maxUsesPerTurn === undefined &&
+    effs.length > 0 &&
+    effs.every(
+      (e) =>
+        e.op === 'stat_buff' &&
+        e.stat === 'attack' &&
+        typeof e.amount === 'number' &&
+        e.amount < 0 &&
+        e.duration === 'this_turn',
+    )
+  ) {
+    const remainingActions = me.actions - (ability.cost ?? 0);
+    if (!handHasPlayableUntap(view, deps, remainingActions)) return -100;
+  }
+
+  let value = ability.additionalCost?.destroyOwnCreature ? 0 : 12;
   let hasDestroySelfPayoff = false;
 
   for (const eff of effs) {
@@ -1954,16 +2075,16 @@ function evaluateFloopScore(
       else value += 10;
     }
   }
-  const mech = ability.mechanic ?? '';
-  if (mech && BURN_APPLY_MECHANICS.has(mech)) {
+  const mechName = mech;
+  if (mechName && BURN_APPLY_MECHANICS.has(mechName)) {
     value += 12;
-    if (mech === 'burn_creature_and_lava_opponent' && !me.lands[zone]?.flipped && me.lands[zone]?.type === 'lava') {
+    if (mechName === 'burn_creature_and_lava_opponent' && !me.lands[zone]?.flipped && me.lands[zone]?.type === 'lava') {
       value += 10;
     }
   }
-  if (mech && BURN_SCALING_MECHANICS.has(mech)) {
+  if (mechName && BURN_SCALING_MECHANICS.has(mechName)) {
     const totalBurns = totalBurnTokensInView(view);
-    if (totalBurns === 0 && (mech === 'lava_canals_damage_burn' || mech === 'flamingo_fire_keeper_burn_drain')) {
+    if (totalBurns === 0 && (mechName === 'lava_canals_damage_burn' || mechName === 'flamingo_fire_keeper_burn_drain')) {
       return -10;
     }
     value += totalBurns * 3;
@@ -1983,7 +2104,25 @@ function evaluateFloopScore(
     if (hellbentTriggers) value += 12;
     else value -= ability.additionalCost.discardFromHand * 8;
   }
-  if (ability.additionalCost?.destroyOwnCreature) value -= 14;
+  if (ability.additionalCost?.destroyOwnCreature) {
+    let sacCost = 0;
+    let counted = 0;
+    for (const pick of costPicks) {
+      if (pick.kind !== 'creature') continue;
+      const loc = findCreatureInView(view, pick.instanceId);
+      if (!loc || loc.pid !== view.me) continue;
+      const vLand = me.lands[loc.zone] && !me.lands[loc.zone]!.flipped ? me.lands[loc.zone]!.type : null;
+      let victimVal =
+        loc.card.effAttack * 3.5 +
+        Math.max(1, loc.card.effDefense - loc.card.damage) * 2 +
+        creaturePassiveThreat(deps, loc.card.cardId, vLand, true) * 0.8;
+      if (creatureHasOnDeathPayoff(deps, loc.card.cardId)) victimVal -= 10;
+      sacCost += victimVal;
+      counted += 1;
+      if (counted >= ability.additionalCost.destroyOwnCreature) break;
+    }
+    value -= counted > 0 ? sacCost : 18;
+  }
 
   // Creatures lose their combat attack when flooped!
   if (slot === 'creature' && canAttackThisTurn(view) && ability.maxUsesPerTurn === undefined) {
@@ -2026,7 +2165,7 @@ function floopCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
       : buildTargetsList(view, deps, active.targets, zone, active, slot);
     if (abilityTargets === null) return;
 
-    const score = evaluateFloopScore(view, deps, slot, zone, card, active, abilityTargets);
+    const score = evaluateFloopScore(view, deps, slot, zone, card, active, abilityTargets, costPicks);
     if (score <= 0) return;
 
     const allTargets = [...costPicks, ...abilityTargets];
@@ -2341,8 +2480,14 @@ function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, cast
       const anyDamaged = me.zones.some((z) => z.creature && z.creature.damage > 0);
       if (!anyDamaged && effs.every((e) => e.op === 'heal')) return -100;
       bonus += 8;
-    } else if (eff.op === 'stat_buff' && eff.duration === 'this_turn' && !canAttackThisTurn(view)) {
-      return -100;
+    } else if (eff.op === 'stat_buff' && eff.duration === 'this_turn') {
+      if (!canAttackThisTurn(view)) return -100;
+      const isPositiveAtkBuff =
+        eff.stat === 'attack' && (typeof eff.amount !== 'number' || eff.amount > 0);
+      if (isPositiveAtkBuff && !me.zones.some((z) => z.creature && !z.creature.flipped)) {
+        return -100;
+      }
+      bonus += 8;
     } else if (eff.op === 'return_from_discard' || eff.op === 'play_from_discard') {
       if (!hasMatchingDiscardTarget(view, deps, castAbility, eff)) {
         if (!hasUnconditionalPayoff) return -100;
@@ -2448,23 +2593,39 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
       if (baseEffective > me.actions) continue;
       const reqLands = baseEffective === 0 ? 0 : (meta.landType === 'rainbow' ? baseEffective : Math.max(deps.config.landRequirementPerCard, baseEffective));
       if (!view.anyLand && !landRequirementMet(view, deps, meta.landType, reqLands)) continue;
-      const isFriendlyBuff = meta.abilities?.some(
+      const allAbs = meta.abilities ?? [];
+      const isFriendlyAtkBuff = allAbs.some(
         (ab) =>
           (ab.mechanic && FRIENDLY_LANE_BUFF_BUILDING_MECHANICS.has(ab.mechanic)) ||
           (ab.kind === 'passive' && !ab.trigger && allEffectsOf(ab).some((e) => e.op === 'stat_buff' && e.stat === 'attack')),
       );
-      const isEnemyLane = meta.abilities?.some(
+      const isFriendlyDefBuff = allAbs.some(
+        (ab) => ab.kind === 'passive' && !ab.trigger && allEffectsOf(ab).some((e) => e.op === 'stat_buff' && e.stat === 'defense'),
+      );
+      const isEngineBuilding = allAbs.some(
+        (ab) =>
+          ab.mechanic === 'bounce_house_intercept_player_damage' ||
+          allEffectsOf(ab).some(
+            (e) =>
+              e.op === 'gain_actions' ||
+              e.op === 'draw_cards' ||
+              e.op === 'return_from_discard' ||
+              e.op === 'play_from_discard',
+          ),
+      );
+      const isEnemyLane = allAbs.some(
         (ab) =>
           (ab.mechanic && ENEMY_LANE_BUILDING_MECHANICS.has(ab.mechanic)) ||
           (ab.kind === 'passive' && ab.trigger === 'on_leave_play'),
       );
+      const buildingLearnedBonus = Math.max(-3, learnedBonusFor(meta.id));
       for (let z = 0; z < me.zones.length; z++) {
         if (me.zones[z]!.building !== null) continue;
         const myCreature = me.zones[z]!.creature;
         const opp = opponentZoneForView(view, view.me, z);
         const oppCreature = opp ? view.players[opp.player]?.zones[opp.zone]?.creature : null;
-        let score = 10 + meta.cost * 6;
-        if (isFriendlyBuff) {
+        let score = buildingBoardValue(deps, meta.id, Boolean(myCreature), me.lives) * 1.4 + meta.cost * 5;
+        if (isFriendlyAtkBuff) {
           if (myCreature) {
             const hasMult =
               creatureAttackMultiplierBonus(view, deps, view.me, z, myCreature) > 0 ||
@@ -2473,9 +2634,17 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
                   (ab) => ab.mechanic === 'smoldering_tyrant_double_attack' || ab.mechanic === 'raging_phoenix_burn_attack',
                 ),
               );
-            score += myCreature.effAttack * 4 + (hasMult ? 14 : 6);
-          } else {
+            score += myCreature.effAttack * 4 + (hasMult ? 14 : 6) + (!myCreature.flipped ? 4 : 0) + (!oppCreature ? 6 : 0);
+          } else if (!isEngineBuilding) {
             score -= 6;
+          }
+        } else if (isFriendlyDefBuff) {
+          if (myCreature) {
+            const remDef = myCreature.effDefense - myCreature.damage;
+            const savesCreature = Boolean(oppCreature && oppCreature.effAttack >= remDef);
+            score += savesCreature ? 18 : 6;
+          } else if (!isEngineBuilding) {
+            score -= 4;
           }
         } else if (isEnemyLane) {
           if (oppCreature) {
@@ -2483,11 +2652,11 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
           } else {
             score -= 4;
           }
-        } else if (myCreature) {
+        } else if (myCreature && !isEngineBuilding) {
           score += 4;
         }
         out.push({
-          score: score + learnedBonusFor(meta.id),
+          score: score + buildingLearnedBonus,
           command: { type: 'play_card', player: view.me, instanceId: card.instanceId, zone: z },
         });
       }

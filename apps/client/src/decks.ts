@@ -22,9 +22,18 @@ export interface SavedDeck {
   lands: LandType[];
   landIds?: (string | null)[];
   cards: string[];
+  locked?: boolean;
+  chestId?: string | null;
+}
+
+export interface DeckChest {
+  id: string;
+  name: string;
+  locked?: boolean;
 }
 
 const DECKS_KEY = 'cw-decks-v1';
+const CHESTS_KEY = 'cw-deck-chests-v1';
 const FAVORITES_KEY = 'cw-favorites-v1';
 const SELECTED_KEY = 'cw-selected-deck';
 
@@ -61,6 +70,9 @@ function normalizeDeck(raw: unknown): SavedDeck | null {
   const lands: LandType[] = candidate.lands.map((l) => (l === 'rainbow' ? 'blue' : (l as LandType)));
   const landIds = normalizeLandIds(lands, candidate.landIds);
 
+  const locked = candidate.locked === true ? true : undefined;
+  const chestId = typeof candidate.chestId === 'string' && candidate.chestId.trim() ? candidate.chestId : undefined;
+
   return {
     id: candidate.id,
     name: candidate.name,
@@ -68,7 +80,153 @@ function normalizeDeck(raw: unknown): SavedDeck | null {
     lands,
     ...(landIds ? { landIds } : {}),
     cards: [...candidate.cards],
+    ...(locked ? { locked: true } : {}),
+    ...(chestId ? { chestId } : {}),
   };
+}
+
+function normalizeChest(raw: unknown): DeckChest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<DeckChest>;
+  if (typeof candidate.id !== 'string' || !candidate.id.trim()) return null;
+  if (typeof candidate.name !== 'string' || !candidate.name.trim()) return null;
+  return {
+    id: candidate.id,
+    name: candidate.name.trim(),
+    ...(candidate.locked === true ? { locked: true } : {}),
+  };
+}
+
+export function loadChests(): DeckChest[] {
+  try {
+    const raw = localStorage.getItem(CHESTS_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map(normalizeChest)
+          .filter((c): c is DeckChest => c !== null);
+      }
+    }
+  } catch {
+    // return empty
+  }
+  return [];
+}
+
+export function saveChests(chests: DeckChest[]): void {
+  try {
+    localStorage.setItem(CHESTS_KEY, JSON.stringify(chests));
+  } catch {
+    // storage may be unavailable; the session still works in memory
+  }
+}
+
+export function newChest(name: string): DeckChest {
+  return {
+    id: `chest-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+    name: name.trim() || 'Новый сундук',
+  };
+}
+
+export function toggleDeckLocked(decks: readonly SavedDeck[], deckId: string): SavedDeck[] {
+  return decks.map((deck) =>
+    deck.id === deckId ? { ...deck, locked: !deck.locked } : deck,
+  );
+}
+
+export function toggleChestLocked(chests: readonly DeckChest[], chestId: string): DeckChest[] {
+  return chests.map((chest) =>
+    chest.id === chestId ? { ...chest, locked: !chest.locked } : chest,
+  );
+}
+
+export function moveDecksToChest(
+  decks: readonly SavedDeck[],
+  deckIds: ReadonlySet<string>,
+  targetChestId: string | null,
+): { next: SavedDeck[]; movedCount: number; skippedLockedCount: number } {
+  let movedCount = 0;
+  let skippedLockedCount = 0;
+  const normalizedTarget = targetChestId && targetChestId.trim() ? targetChestId : null;
+  const next = decks.map((deck) => {
+    if (!deckIds.has(deck.id)) return deck;
+    if (deck.locked) {
+      skippedLockedCount += 1;
+      return deck;
+    }
+    const currentChestId = deck.chestId ?? null;
+    if (currentChestId === normalizedTarget) return deck;
+    movedCount += 1;
+    if (normalizedTarget) {
+      return { ...deck, chestId: normalizedTarget };
+    }
+    const { chestId: _removed, ...rest } = deck;
+    return rest;
+  });
+  return { next, movedCount, skippedLockedCount };
+}
+
+export function deleteUnlockedDecks(
+  decks: readonly SavedDeck[],
+  deckIds: ReadonlySet<string>,
+): { next: SavedDeck[]; deletedCount: number; skippedLockedCount: number } {
+  let deletedCount = 0;
+  let skippedLockedCount = 0;
+  const next: SavedDeck[] = [];
+  for (const deck of decks) {
+    if (!deckIds.has(deck.id)) {
+      next.push(deck);
+      continue;
+    }
+    if (deck.locked) {
+      skippedLockedCount += 1;
+      next.push(deck);
+      continue;
+    }
+    deletedCount += 1;
+  }
+  return { next, deletedCount, skippedLockedCount };
+}
+
+export function deleteUnlockedChests(
+  chests: readonly DeckChest[],
+  decks: readonly SavedDeck[],
+  chestIds: ReadonlySet<string>,
+): {
+  nextChests: DeckChest[];
+  nextDecks: SavedDeck[];
+  deletedCount: number;
+  skippedLockedCount: number;
+} {
+  const removedIds = new Set<string>();
+  let deletedCount = 0;
+  let skippedLockedCount = 0;
+  const nextChests: DeckChest[] = [];
+  for (const chest of chests) {
+    if (!chestIds.has(chest.id)) {
+      nextChests.push(chest);
+      continue;
+    }
+    if (chest.locked) {
+      skippedLockedCount += 1;
+      nextChests.push(chest);
+      continue;
+    }
+    removedIds.add(chest.id);
+    deletedCount += 1;
+  }
+  const nextDecks =
+    removedIds.size === 0
+      ? [...decks]
+      : decks.map((deck) => {
+          if (deck.chestId && removedIds.has(deck.chestId)) {
+            const { chestId: _removed, ...rest } = deck;
+            return rest;
+          }
+          return deck;
+        });
+  return { nextChests, nextDecks, deletedCount, skippedLockedCount };
 }
 
 export function loadDecks(): SavedDeck[] {

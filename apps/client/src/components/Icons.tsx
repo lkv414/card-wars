@@ -413,6 +413,43 @@ export function IconTrash(props: IconProps) {
   );
 }
 
+export function IconLock(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </BaseIcon>
+  );
+}
+
+export function IconUnlock(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
+    </BaseIcon>
+  );
+}
+
+export function IconChest(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3 9a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" />
+      <line x1="3" y1="11" x2="21" y2="11" />
+      <rect x="10" y="10" width="4" height="4" rx="0.8" />
+    </BaseIcon>
+  );
+}
+
+export function IconEdit(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" />
+    </BaseIcon>
+  );
+}
+
 export function IconLandscapeDot({ color, size = 12 }: { color: string; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true">

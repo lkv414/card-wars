@@ -4,14 +4,21 @@ import { FIVE_SETS_CARD_POOL, cards, lands as catalogLands, type LandType } from
 import {
   OFFICIAL_SAVED_DECKS,
   decodeDeckCode,
+  deleteUnlockedChests,
+  deleteUnlockedDecks,
   encodeDeckCode,
   generateRandomDeck,
   getEffectiveCopyLimit,
   isOfficialDeckId,
+  moveDecksToChest,
+  newChest,
   newDeck,
+  toggleChestLocked,
+  toggleDeckLocked,
   trimCardsToPool,
   validateDeckAgainstPool,
   validateSavedDeck,
+  type DeckChest,
   type SavedDeck,
 } from './decks';
 
@@ -460,5 +467,72 @@ describe('official decks and 5-sets pool limits', () => {
       counts.set(cardId, next);
     }
     expect(validateDeckAgainstPool(deck, FIVE_SETS_CARD_POOL).errors).toEqual([]);
+  });
+});
+
+describe('chests, locks, and multi-select helpers', () => {
+  it('toggles locked flag on decks and chests without mutating inputs', () => {
+    const d1: SavedDeck = { ...sampleDeck(), id: 'd1' };
+    const d2: SavedDeck = { ...sampleDeck(), id: 'd2', locked: true };
+    const afterLock = toggleDeckLocked([d1, d2], 'd1');
+    expect(afterLock[0]?.locked).toBe(true);
+    expect(afterLock[1]?.locked).toBe(true);
+    expect(d1.locked).toBeUndefined();
+
+    const afterUnlock = toggleDeckLocked(afterLock, 'd2');
+    expect(afterUnlock[1]?.locked).toBe(false);
+
+    const c1: DeckChest = newChest('Турнирные');
+    const cLocked = toggleChestLocked([c1], c1.id);
+    expect(cLocked[0]?.locked).toBe(true);
+    expect(c1.locked).toBeUndefined();
+    expect(toggleChestLocked(cLocked, c1.id)[0]?.locked).toBe(false);
+  });
+
+  it('moves only unlocked decks between chests and unassigned pool', () => {
+    const d1: SavedDeck = { ...sampleDeck(), id: 'd1' };
+    const d2: SavedDeck = { ...sampleDeck(), id: 'd2', locked: true, chestId: 'c1' };
+    const d3: SavedDeck = { ...sampleDeck(), id: 'd3', chestId: 'c1' };
+
+    const movedToChest = moveDecksToChest([d1, d2, d3], new Set(['d1', 'd2', 'd3']), 'c2');
+    expect(movedToChest.movedCount).toBe(2);
+    expect(movedToChest.skippedLockedCount).toBe(1);
+    expect(movedToChest.next.find((d) => d.id === 'd1')?.chestId).toBe('c2');
+    expect(movedToChest.next.find((d) => d.id === 'd2')?.chestId).toBe('c1');
+    expect(movedToChest.next.find((d) => d.id === 'd3')?.chestId).toBe('c2');
+
+    const movedBack = moveDecksToChest(movedToChest.next, new Set(['d1', 'd2']), null);
+    expect(movedBack.movedCount).toBe(1);
+    expect(movedBack.skippedLockedCount).toBe(1);
+    expect(movedBack.next.find((d) => d.id === 'd1')?.chestId).toBeUndefined();
+    expect(movedBack.next.find((d) => d.id === 'd2')?.chestId).toBe('c1');
+  });
+
+  it('deletes only unlocked decks during bulk delete', () => {
+    const d1: SavedDeck = { ...sampleDeck(), id: 'd1' };
+    const d2: SavedDeck = { ...sampleDeck(), id: 'd2', locked: true };
+    const d3: SavedDeck = { ...sampleDeck(), id: 'd3' };
+
+    const res = deleteUnlockedDecks([d1, d2, d3], new Set(['d1', 'd2']));
+    expect(res.deletedCount).toBe(1);
+    expect(res.skippedLockedCount).toBe(1);
+    expect(res.next.map((d) => d.id)).toEqual(['d2', 'd3']);
+  });
+
+  it('deletes only unlocked chests and safely unassigns decks inside them', () => {
+    const c1: DeckChest = { id: 'c1', name: 'Открытый' };
+    const c2: DeckChest = { id: 'c2', name: 'Закрытый', locked: true };
+    const d1: SavedDeck = { ...sampleDeck(), id: 'd1', chestId: 'c1', locked: true };
+    const d2: SavedDeck = { ...sampleDeck(), id: 'd2', chestId: 'c2' };
+    const d3: SavedDeck = { ...sampleDeck(), id: 'd3', chestId: 'c1' };
+
+    const res = deleteUnlockedChests([c1, c2], [d1, d2, d3], new Set(['c1', 'c2']));
+    expect(res.deletedCount).toBe(1);
+    expect(res.skippedLockedCount).toBe(1);
+    expect(res.nextChests.map((c) => c.id)).toEqual(['c2']);
+    expect(res.nextDecks.find((d) => d.id === 'd1')?.chestId).toBeUndefined();
+    expect(res.nextDecks.find((d) => d.id === 'd1')?.locked).toBe(true);
+    expect(res.nextDecks.find((d) => d.id === 'd2')?.chestId).toBe('c2');
+    expect(res.nextDecks.find((d) => d.id === 'd3')?.chestId).toBeUndefined();
   });
 });

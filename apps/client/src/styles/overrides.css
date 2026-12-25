@@ -906,6 +906,60 @@
     }
   }
 
+  @media (max-width: 899px) {
+    .ui-v2 .decks-workspace {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    .ui-v2 .decks-chests-sidebar {
+      padding: 8px 10px;
+      gap: 6px;
+      max-height: 152px;
+    }
+
+    .ui-v2 .decks-chests-list {
+      flex-direction: row;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 2px;
+    }
+
+    .ui-v2 .decks-chests-divider {
+      width: 1px;
+      height: 22px;
+      margin: 0 2px;
+      border-top: 0;
+      border-left: 1.5px dashed rgba(207, 224, 200, 0.35);
+    }
+
+    .ui-v2 .decks-chest-item {
+      width: auto;
+      padding: 5px 10px;
+    }
+
+    .ui-v2 .decks-chest-row {
+      padding: 2px 4px 2px 8px;
+    }
+
+    .ui-v2 .decks-chest-item-name {
+      max-width: 130px;
+    }
+
+    .ui-v2 .decks-chests-empty-hint {
+      display: none;
+    }
+
+    .ui-v2 .decks-bulk-bar {
+      padding: 6px 8px;
+      gap: 6px;
+    }
+  }
+
   @media (max-width: 520px) {
     .ui-v2 .decks-header {
       flex-wrap: wrap;
@@ -1129,6 +1183,47 @@
     .ui-v2 .decks-grid {
       grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
       gap: 10px;
+    }
+
+    .ui-v2 .decks-workspace {
+      grid-template-columns: 204px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    .ui-v2 .decks-chests-sidebar {
+      padding: 8px;
+      gap: 6px;
+      max-height: none;
+    }
+
+    .ui-v2 .decks-chests-list {
+      flex-direction: column;
+      overflow-x: hidden;
+      overflow-y: auto;
+      align-items: stretch;
+      gap: 4px;
+    }
+
+    .ui-v2 .decks-chests-divider {
+      width: auto;
+      height: 1px;
+      margin: 3px 2px;
+      border-left: 0;
+      border-top: 1.5px dashed rgba(207, 224, 200, 0.35);
+    }
+
+    .ui-v2 .decks-chest-item {
+      width: 100%;
+    }
+
+    .ui-v2 .decks-list-toolbar {
+      gap: 6px;
+    }
+
+    .ui-v2 .decks-bulk-bar {
+      padding: 6px 8px;
+      gap: 6px;
     }
 
     .ui-v2.lobby-room {

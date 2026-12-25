@@ -1,4 +1,4 @@
-import { produce } from 'immer';
+import type { Draft } from 'immer';
 import type { ApplyResult, Command, DomainDeps } from '../commands';
 import { afterEffects, eliminatePlayer, eliminateTeam } from '../deaths';
 import { drawCards } from '../draw';
@@ -18,10 +18,136 @@ import { isMuted } from '../mechanics/modifiers';
 import { resetInstanceState } from '../damage';
 import { unfreezeLand } from '../mechanics/primitives';
 import { emit, instance, moveId, player } from '../util';
-import type { Draft } from 'immer';
 import type { Ctx } from '../util';
 import type { AbilitySpec, QueuedAbility } from '../mechanics/types';
-import type { MatchState, PlayerId } from '../types';
+import type { CardInstance, MatchState, PlayerId, PlayerState, TeamState, ZoneState } from '../types';
+
+function cloneZone(z: ZoneState): ZoneState {
+  if (z.buildings) {
+    return { creature: z.creature, building: z.building, buildings: z.buildings.slice() };
+  }
+  return { creature: z.creature, building: z.building };
+}
+
+function clonePlayer(p: PlayerState): PlayerState {
+  const out: PlayerState = {
+    ...p,
+    deck: p.deck.slice(),
+    hand: p.hand.slice(),
+    discard: p.discard.slice(),
+    lands: p.lands.map((l) => ({ ...l })),
+    zones: p.zones.map(cloneZone),
+  };
+  if (p.earmarkedActions) {
+    out.earmarkedActions = p.earmarkedActions.map((e) => ({ ...e }));
+  }
+  if (p.researchNotes) {
+    out.researchNotes = p.researchNotes.slice();
+  }
+  return out;
+}
+
+function cloneInstance(inst: CardInstance): CardInstance {
+  const out: CardInstance = { ...inst };
+  if (inst.attached) out.attached = inst.attached.slice();
+  if (inst.absorbed) out.absorbed = inst.absorbed.slice();
+  if (inst.linkedLand) out.linkedLand = { ...inst.linkedLand };
+  return out;
+}
+
+function cloneRecordOfArrays(rec: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const k in rec) {
+    out[k] = rec[k]!.slice();
+  }
+  return out;
+}
+
+/**
+ * Pure, unfrozen plain-object deep clone of MatchState for atomic transitions.
+ * Avoids Immer Proxy read-trap overhead during heavy aura/mute scans while keeping
+ * input states (including deep-frozen Immer states in tests) completely untouched.
+ */
+function cloneMatchState(state: MatchState): MatchState {
+  let teams: Record<string, TeamState> | null = null;
+  if (state.teams) {
+    teams = {};
+    for (const k in state.teams) {
+      const t = state.teams[k]!;
+      teams[k] = { ...t, playerIds: t.playerIds.slice() };
+    }
+  }
+
+  const players: Record<PlayerId, PlayerState> = {};
+  for (const pid in state.players) {
+    players[pid] = clonePlayer(state.players[pid]!);
+  }
+
+  const instances: Record<string, CardInstance> = {};
+  for (const id in state.instances) {
+    instances[id] = cloneInstance(state.instances[id]!);
+  }
+
+  const out: MatchState = {
+    ...state,
+    teams,
+    players,
+    instances,
+    order: state.order.slice(),
+    activePlayers: state.activePlayers.slice(),
+    rng: { s: state.rng.s },
+    castSpells: state.castSpells.slice(),
+    pending: state.pending ? structuredClone(state.pending) : null,
+    turnBuffs: state.turnBuffs.length > 0 ? state.turnBuffs.map((b) => ({ ...b })) : [],
+    turnCounters: { ...state.turnCounters },
+    turnModifiers: state.turnModifiers.length > 0 ? structuredClone(state.turnModifiers) : [],
+    lastHits: { ...state.lastHits },
+    turnPlayedCardIds: state.turnPlayedCardIds.slice(),
+    protections: state.protections.length > 0 ? state.protections.map((p) => ({ ...p })) : [],
+    discounts: state.discounts.length > 0 ? state.discounts.map((d) => ({ ...d })) : [],
+    spellBansArmed: state.spellBansArmed.slice(),
+    spellBansActive: state.spellBansActive.length > 0 ? state.spellBansActive.map((b) => ({ ...b })) : [],
+    landFlipEffects: state.landFlipEffects.length > 0 ? state.landFlipEffects.map((f) => ({ ...f })) : [],
+    revealed: cloneRecordOfArrays(state.revealed),
+    peeks: cloneRecordOfArrays(state.peeks),
+    abilityUses: { ...state.abilityUses },
+    abilityUseCounts: { ...state.abilityUseCounts },
+    chosenWord: { ...state.chosenWord },
+    armedFreePlays: state.armedFreePlays.length > 0 ? state.armedFreePlays.map((f) => ({ ...f })) : [],
+    armedDamageEcho: state.armedDamageEcho.length > 0 ? state.armedDamageEcho.map((e) => ({ ...e })) : [],
+    armedReplacements: state.armedReplacements.length > 0 ? state.armedReplacements.map((r) => ({ ...r })) : [],
+    borrowedCreatures: state.borrowedCreatures.length > 0 ? state.borrowedCreatures.map((b) => ({ ...b })) : [],
+    zoneEntersThisTurn: { ...state.zoneEntersThisTurn },
+    mulliganDecisions: { ...state.mulliganDecisions },
+    winners: state.winners ? state.winners.slice() : null,
+  };
+
+  if (state.combatAttackOrder) {
+    const cao: Record<PlayerId, number[]> = {};
+    for (const pid in state.combatAttackOrder) {
+      cao[pid] = state.combatAttackOrder[pid]!.slice();
+    }
+    out.combatAttackOrder = cao;
+  }
+  if (state.combatCursor) {
+    out.combatCursor = state.combatCursor.zoneOrder
+      ? { ...state.combatCursor, zoneOrder: state.combatCursor.zoneOrder.slice() }
+      : { ...state.combatCursor };
+  }
+  if (state.startTurnCursor) {
+    out.startTurnCursor = {
+      ...state.startTurnCursor,
+      remaining: state.startTurnCursor.remaining.slice(),
+    };
+  }
+  if (state.armedCombatSaves) {
+    out.armedCombatSaves = state.armedCombatSaves.map((s) => ({ ...s }));
+  }
+  if (state.rainbowHandCardIds) {
+    out.rainbowHandCardIds = state.rainbowHandCardIds.map((r) => ({ ...r }));
+  }
+  return out;
+}
 
 /**
  * The only way the match state transitions (docs/ARCHITECTURE.md):
@@ -36,30 +162,29 @@ export function applyCommand(
   const events: Ctx['events'] = [];
   const ctx: Ctx = { config: deps.config, catalog: deps.catalog, events, frame: { queue: [], steps: 0 } };
   try {
-    const next = produce(state, (draft) => {
-      handle(draft, ctx, command);
-      if (draft.status === 'running' && !draft.pending) {
-        if (draft.startTurnCursor) {
-          startTurn(draft, ctx);
-        } else if (draft.endingTurn) {
-          endTurn(draft, ctx);
-        } else if (draft.phase === 'combat') {
-          if (draft.combatCursor) {
-            resolveCombat(draft, ctx);
-          }
-          if ((draft as MatchState).status === 'running' && draft.phase === 'combat' && !draft.pending && !draft.combatCursor) {
-            endTurn(draft, ctx);
-          }
-        } else if (
-          draft.activePlayers.length > 0 &&
-          draft.activePlayers.every((pid) => draft.players[pid]!.eliminated)
-        ) {
-          // Active player died mid-main (e.g. pay_life / self-damage) in FFA 3-4 -> advance turn cleanly.
+    const draft = cloneMatchState(state);
+    handle(draft, ctx, command);
+    if (draft.status === 'running' && !draft.pending) {
+      if (draft.startTurnCursor) {
+        startTurn(draft, ctx);
+      } else if (draft.endingTurn) {
+        endTurn(draft, ctx);
+      } else if (draft.phase === 'combat') {
+        if (draft.combatCursor) {
+          resolveCombat(draft, ctx);
+        }
+        if ((draft as MatchState).status === 'running' && draft.phase === 'combat' && !draft.pending && !draft.combatCursor) {
           endTurn(draft, ctx);
         }
+      } else if (
+        draft.activePlayers.length > 0 &&
+        draft.activePlayers.every((pid) => draft.players[pid]!.eliminated)
+      ) {
+        // Active player died mid-main (e.g. pay_life / self-damage) in FFA 3-4 -> advance turn cleanly.
+        endTurn(draft, ctx);
       }
-    });
-    return { ok: true, state: next, events };
+    }
+    return { ok: true, state: draft, events };
   } catch (error) {
     if (error instanceof DomainError) {
       return { ok: false, rejected: { code: error.code, message: error.message } };
@@ -82,29 +207,28 @@ export function runSandboxAbility(
   const events: Ctx['events'] = [];
   const ctx: Ctx = { config: deps.config, catalog: deps.catalog, events, frame: { queue: [], steps: 0 } };
   try {
-    const next = produce(state, (draft) => {
-      requireRunning(draft);
-      if (!draft.players[playerId]) {
-        throw new DomainError('unknown_player', `unknown player ${playerId}`);
-      }
-      // Reset prior transient prompts so switching sandbox scenarios never deadlocks.
-      draft.pending = null;
-      delete draft.peeks[playerId];
-      delete draft.revealed[playerId];
-      const qa: QueuedAbility = {
-        player: playerId,
-        beneficiary: playerId,
-        instanceId: options?.sourceInstanceId ?? null,
-        cardId: null,
-        abilityIndex: 0,
-        syntheticAbility: ability,
-        ...(options?.title ? { syntheticTitle: options.title } : {}),
-      };
-      ctx.frame.queue.push(qa);
-      drainTriggers(draft, ctx);
-      if (!draft.pending) afterEffects(draft, ctx);
-    });
-    return { ok: true, state: next, events };
+    const draft = cloneMatchState(state);
+    requireRunning(draft);
+    if (!draft.players[playerId]) {
+      throw new DomainError('unknown_player', `unknown player ${playerId}`);
+    }
+    // Reset prior transient prompts so switching sandbox scenarios never deadlocks.
+    draft.pending = null;
+    delete draft.peeks[playerId];
+    delete draft.revealed[playerId];
+    const qa: QueuedAbility = {
+      player: playerId,
+      beneficiary: playerId,
+      instanceId: options?.sourceInstanceId ?? null,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticAbility: ability,
+      ...(options?.title ? { syntheticTitle: options.title } : {}),
+    };
+    ctx.frame.queue.push(qa);
+    drainTriggers(draft, ctx);
+    if (!draft.pending) afterEffects(draft, ctx);
+    return { ok: true, state: draft, events };
   } catch (error) {
     if (error instanceof DomainError) {
       return { ok: false, rejected: { code: error.code, message: error.message } };

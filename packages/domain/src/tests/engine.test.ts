@@ -104,4 +104,29 @@ describe('ход', () => {
     expect(s.turn).toBe(3);
     expect(s.round).toBe(2);
   });
+
+  it('applyCommand не мутирует глубоко замороженное входное состояние', () => {
+    const deepFreeze = <T>(val: T): T => {
+      if (val && typeof val === 'object') {
+        Object.freeze(val);
+        for (const k of Object.keys(val as Record<string, unknown>)) {
+          deepFreeze((val as Record<string, unknown>)[k]);
+        }
+      }
+      return val;
+    };
+    const base = deepFreeze(startedMatch());
+    const snapBefore = JSON.stringify(base);
+
+    const rejected = applyCommand(base, { type: 'go_battle', player: P2 }, deps);
+    expect(rejected.ok).toBe(false);
+    expect(JSON.stringify(base)).toBe(snapBefore);
+
+    const ok = applyCommand(base, { type: 'go_battle', player: P1 }, deps);
+    expect(ok.ok).toBe(true);
+    expect(JSON.stringify(base)).toBe(snapBefore);
+    if (ok.ok) {
+      expect(ok.state.activePlayer).toBe(P2);
+    }
+  });
 });

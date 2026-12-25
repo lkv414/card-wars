@@ -35,6 +35,7 @@ export interface BotTrainedData {
   boardThreat: Record<string, number>;
   cardPlayValue: Record<string, number>;
   pairSynergies: Record<string, number>;
+  heroCardSynergies: Record<string, number>;
 }
 
 export const DEFAULT_EVAL_WEIGHTS: BotEvalWeights = {
@@ -83,6 +84,7 @@ export const ACTIVE_BOT_DATA: BotTrainedData = {
   boardThreat: parsed.boardThreat ?? {},
   cardPlayValue: parsed.cardPlayValue ?? {},
   pairSynergies: parsed.pairSynergies ?? {},
+  heroCardSynergies: parsed.heroCardSynergies ?? {},
 };
 
 export function getBotEvalWeights(override?: Partial<BotEvalWeights>): BotEvalWeights {
@@ -105,4 +107,12 @@ export function pairSynergyKey(cardIdA: string, cardIdB: string): string {
 export function learnedPairSynergy(cardIdA: string, cardIdB: string): number {
   if (cardIdA === cardIdB) return 0;
   return ACTIVE_BOT_DATA.pairSynergies[pairSynergyKey(cardIdA, cardIdB)] ?? 0;
+}
+
+export function heroCardSynergyKey(heroId: string, cardId: string): string {
+  return `${heroId}|${cardId}`;
+}
+
+export function learnedHeroCardSynergy(heroId: string, cardId: string): number {
+  return ACTIVE_BOT_DATA.heroCardSynergies[heroCardSynergyKey(heroId, cardId)] ?? 0;
 }

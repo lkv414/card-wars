@@ -217,38 +217,159 @@ export function forEachInheritedBuildingAbility(
     carrierIsCreature: boolean,
   ) => void,
 ): void {
-  const muted = mutedInstanceIds(draft, ctx);
-  for (const pid of alivePlayerIds(draft)) {
+  const muted = computeMutedIds(draft, ctx);
+  const checkCarrier = (pid: PlayerId, z: number, hid: string) => {
+    if (muted?.has(hid)) return;
+    const hInst = draft.instances[hid]!;
+    const hCard = ctx.catalog.getCard(hInst.cardId);
+    const hAbs = hCard?.abilities;
+    if (!hAbs) return;
+    let inherits = false;
+    for (let i = 0; i < hAbs.length; i++) {
+      const a = hAbs[i]!;
+      if (a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings') {
+        inherits = true;
+        break;
+      }
+    }
+    if (!inherits) return;
     const p = draft.players[pid]!;
-    for (let z = 0; z < p.zones.length; z++) {
-      const slots = [p.zones[z]!.creature, ...zoneBuildings(p.zones[z]!)];
-      for (const hid of slots) {
-        if (!hid || muted.has(hid)) continue;
-        const hInst = draft.instances[hid]!;
-        const hCard = ctx.catalog.getCard(hInst.cardId);
-        if (!hCard?.abilities?.some(
-          (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
-        )) continue;
-        const carrierSource: EffectSource = { player: pid, instanceId: hid };
-        const carrierIsCreature = hInst.slot === 'creature';
-        for (const nz of [z - 1, z + 1]) {
-          if (nz < 0 || nz >= p.zones.length) continue;
-          for (const bid of zoneBuildings(p.zones[nz]!)) {
-            if (muted.has(bid)) continue;
-            const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
-            if (!bCard?.abilities) continue;
-            if (bCard.abilities.some(
-              (a) => a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings',
-            )) continue;
-            const donorSource: EffectSource = { player: pid, instanceId: bid };
-            bCard.abilities.forEach((a, abilityIndex) => {
-              fn(carrierSource, donorSource, a, abilityIndex, carrierIsCreature);
-            });
+    const carrierSource: EffectSource = { player: pid, instanceId: hid };
+    const carrierIsCreature = hInst.slot === 'creature';
+    for (let step = -1; step <= 1; step += 2) {
+      const nz = z + step;
+      if (nz < 0 || nz >= p.zones.length) continue;
+      const nZone = p.zones[nz]!;
+      const nbList = nZone.buildings;
+      const nCount = nbList && nbList.length > 0 ? nbList.length : (nZone.building ? 1 : 0);
+      for (let bi = 0; bi < nCount; bi++) {
+        const bid = nbList && nbList.length > 0 ? nbList[bi]! : nZone.building!;
+        if (muted?.has(bid)) continue;
+        const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
+        const bAbs = bCard?.abilities;
+        if (!bAbs) continue;
+        let donorInherits = false;
+        for (let i = 0; i < bAbs.length; i++) {
+          const a = bAbs[i]!;
+          if (a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings') {
+            donorInherits = true;
+            break;
           }
+        }
+        if (donorInherits) continue;
+        const donorSource: EffectSource = { player: pid, instanceId: bid };
+        for (let abilityIndex = 0; abilityIndex < bAbs.length; abilityIndex++) {
+          fn(carrierSource, donorSource, bAbs[abilityIndex]!, abilityIndex, carrierIsCreature);
+        }
+      }
+    }
+  };
+
+  const order = draft.order;
+  for (let oi = 0; oi < order.length; oi++) {
+    const pid = order[oi]!;
+    const p = draft.players[pid];
+    if (!p || p.eliminated) continue;
+    const zones = p.zones;
+    for (let z = 0; z < zones.length; z++) {
+      const zone = zones[z]!;
+      if (zone.creature) checkCarrier(pid, z, zone.creature);
+      const bList = zone.buildings;
+      if (bList && bList.length > 0) {
+        for (let bi = 0; bi < bList.length; bi++) {
+          checkCarrier(pid, z, bList[bi]!);
+        }
+      } else if (zone.building) {
+        checkCarrier(pid, z, zone.building);
+      }
+    }
+  }
+}
+
+/**
+ * Fast-path scan for suppress-all («без текста») instances. Returns `null` when
+ * no active suppress-all source exists anywhere on the board (the common case),
+ * avoiding Set/closure allocation on every modifier scan.
+ */
+function computeMutedIds(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+): Set<string> | null {
+  let out: Set<string> | null = null;
+  const applySuppress = (source: EffectSource, ability: AbilitySpec) => {
+    if (ability.kind !== 'passive' || ability.trigger !== undefined) return;
+    const effect = ability.effect;
+    if (!effect || Array.isArray(effect) || effect.op !== 'suppress' || !effect.all) return;
+    if (!conditionsHold(draft, ctx, source, ability.conditions, undefined)) return;
+    const targets = resolveTarget(draft, ctx, effect.target, source, undefined);
+    for (let ti = 0; ti < targets.length; ti++) {
+      const target = targets[ti]!;
+      if (target.kind === 'creature' || target.kind === 'building') {
+        if (!out) out = new Set<string>();
+        out.add(target.instanceId);
+      }
+    }
+  };
+  const checkInstance = (pid: PlayerId, id: string) => {
+    const inst = draft.instances[id];
+    if (!inst) return;
+    const card = ctx.catalog.getCard(inst.cardId);
+    const abs = card?.abilities;
+    if (!abs) return;
+    for (let i = 0; i < abs.length; i++) {
+      const ability = abs[i]!;
+      if (ability.kind !== 'passive' || ability.trigger !== undefined) continue;
+      const effect = ability.effect;
+      if (!effect || Array.isArray(effect) || effect.op !== 'suppress' || !effect.all) continue;
+      applySuppress({ player: pid, instanceId: id }, ability);
+    }
+  };
+
+  const order = draft.order;
+  for (let oi = 0; oi < order.length; oi++) {
+    const pid = order[oi]!;
+    const p = draft.players[pid];
+    if (!p || p.eliminated) continue;
+    const zones = p.zones;
+    for (let zi = 0; zi < zones.length; zi++) {
+      const zone = zones[zi]!;
+      if (zone.creature) checkInstance(pid, zone.creature);
+      const bList = zone.buildings;
+      if (bList && bList.length > 0) {
+        for (let bi = 0; bi < bList.length; bi++) checkInstance(pid, bList[bi]!);
+      } else if (zone.building) {
+        checkInstance(pid, zone.building);
+      }
+    }
+    if (p.companion) checkInstance(pid, p.companion);
+    const hero = ctx.catalog.getHero(p.heroId);
+    if (hero?.ability) {
+      const ab = hero.ability;
+      if (ab.kind === 'passive' && ab.trigger === undefined && !Array.isArray(ab.effect) && ab.effect?.op === 'suppress' && ab.effect.all) {
+        applySuppress({ player: pid, instanceId: null }, ab);
+      }
+    }
+    const hAbs = hero?.abilities;
+    if (hAbs) {
+      for (let i = 0; i < hAbs.length; i++) {
+        const ab = hAbs[i]!;
+        if (ab.kind === 'passive' && ab.trigger === undefined && !Array.isArray(ab.effect) && ab.effect?.op === 'suppress' && ab.effect.all) {
+          applySuppress({ player: pid, instanceId: null }, ab);
         }
       }
     }
   }
+  const mods = draft.turnModifiers;
+  for (let mi = 0; mi < mods.length; mi++) {
+    const granted = mods[mi]!;
+    const effect = granted.effect;
+    if (!effect || Array.isArray(effect) || effect.op !== 'suppress' || !effect.all) continue;
+    const inst = draft.instances[granted.instanceId];
+    if (!inst || draft.players[inst.controller]?.eliminated) continue;
+    if (granted.duration === 'while_flipped' && (!inst.flipped || inst.location !== 'field')) continue;
+    applySuppress({ player: inst.controller, instanceId: granted.instanceId }, { kind: 'passive', effect, text: '' });
+  }
+  return out;
 }
 
 /**
@@ -260,18 +381,7 @@ export function mutedInstanceIds(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
 ): Set<string> {
-  const out = new Set<string>();
-  forSourceRaw(draft, ctx, (source, ability) => {
-    if (ability.kind !== 'passive' || ability.trigger !== undefined) return;
-    const effect = ability.effect;
-    if (!effect || Array.isArray(effect) || effect.op !== 'suppress' || !effect.all) return;
-    if (!conditionsHold(draft, ctx, source, ability.conditions, undefined)) return;
-    const targets = resolveTarget(draft, ctx, effect.target, source, undefined);
-    for (const target of targets) {
-      if (target.kind === 'creature' || target.kind === 'building') out.add(target.instanceId);
-    }
-  });
-  return out;
+  return computeMutedIds(draft, ctx) ?? new Set<string>();
 }
 
 export function isMuted(
@@ -279,7 +389,8 @@ export function isMuted(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   instanceId: string,
 ): boolean {
-  return mutedInstanceIds(draft, ctx).has(instanceId);
+  const muted = computeMutedIds(draft, ctx);
+  return muted !== null && muted.has(instanceId);
 }
 
 /** Run `fn` for every ability of every live source (field instances + heroes). */
@@ -288,7 +399,11 @@ export function forSource(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   fn: (source: EffectSource, ability: AbilitySpec, abilityIndex: number) => void,
 ): void {
-  const muted = mutedInstanceIds(draft, ctx);
+  const muted = computeMutedIds(draft, ctx);
+  if (muted === null) {
+    forSourceRaw(draft, ctx, fn);
+    return;
+  }
   forSourceRaw(draft, ctx, (source, ability, abilityIndex) => {
     // «Без текста»: the muted instance contributes nothing (auras, cost mods,
     // triggers, granted modifiers — docs/MECHANICS-V2.md §3, A6).
@@ -297,41 +412,62 @@ export function forSource(
   });
 }
 
+function visitInstanceAbilities(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  pid: PlayerId,
+  id: string,
+  fn: (source: EffectSource, ability: AbilitySpec, abilityIndex: number) => void,
+): void {
+  const inst = instance(draft, id);
+  const card = ctx.catalog.getCard(inst.cardId);
+  const abs = card?.abilities;
+  if (!abs || abs.length === 0) return;
+  const source: EffectSource = { player: pid, instanceId: id };
+  for (let i = 0; i < abs.length; i++) {
+    fn(source, abs[i]!, i);
+  }
+}
+
 function forSourceRaw(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
   fn: (source: EffectSource, ability: AbilitySpec, abilityIndex: number) => void,
 ): void {
-  for (const pid of alivePlayerIds(draft)) {
-    const p = draft.players[pid]!;
-    for (const zone of p.zones) {
-      for (const id of [zone.creature, ...zoneBuildings(zone)]) {
-        if (!id) continue;
-        const inst = instance(draft, id);
-        const card = ctx.catalog.getCard(inst.cardId);
-        if (!card?.abilities) continue;
-        const source: EffectSource = { player: pid, instanceId: id };
-        card.abilities.forEach((ability, abilityIndex) => fn(source, ability, abilityIndex));
+  const order = draft.order;
+  for (let oi = 0; oi < order.length; oi++) {
+    const pid = order[oi]!;
+    const p = draft.players[pid];
+    if (!p || p.eliminated) continue;
+    const zones = p.zones;
+    for (let zi = 0; zi < zones.length; zi++) {
+      const zone = zones[zi]!;
+      if (zone.creature) visitInstanceAbilities(draft, ctx, pid, zone.creature, fn);
+      const bList = zone.buildings;
+      if (bList && bList.length > 0) {
+        for (let bi = 0; bi < bList.length; bi++) {
+          visitInstanceAbilities(draft, ctx, pid, bList[bi]!, fn);
+        }
+      } else if (zone.building) {
+        visitInstanceAbilities(draft, ctx, pid, zone.building, fn);
       }
     }
-    if (p.companion) {
-      const inst = instance(draft, p.companion);
-      const card = ctx.catalog.getCard(inst.cardId);
-      if (card?.abilities) {
-        const source: EffectSource = { player: pid, instanceId: p.companion };
-        card.abilities.forEach((ability, abilityIndex) => fn(source, ability, abilityIndex));
-      }
-    }
+    if (p.companion) visitInstanceAbilities(draft, ctx, pid, p.companion, fn);
     const hero = ctx.catalog.getHero(p.heroId);
     if (hero?.ability) {
       fn({ player: pid, instanceId: null }, hero.ability, 0);
     }
-    if (hero?.abilities) {
-      hero.abilities.forEach((ab, idx) => fn({ player: pid, instanceId: null }, ab, idx + 1));
+    const hAbs = hero?.abilities;
+    if (hAbs) {
+      for (let idx = 0; idx < hAbs.length; idx++) {
+        fn({ player: pid, instanceId: null }, hAbs[idx]!, idx + 1);
+      }
     }
   }
   // Modifiers granted mid-turn by abilities act as pseudo-abilities in scans.
-  for (const granted of draft.turnModifiers) {
+  const mods = draft.turnModifiers;
+  for (let mi = 0; mi < mods.length; mi++) {
+    const granted = mods[mi]!;
     const inst = draft.instances[granted.instanceId];
     if (!inst || draft.players[inst.controller]?.eliminated) continue;
     if (granted.duration === 'while_flipped' && (!inst.flipped || inst.location !== 'field')) continue;

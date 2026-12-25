@@ -20,6 +20,7 @@ import {
 import {
   getBotEvalWeights,
   learnedBoardThreat,
+  learnedHeroCardSynergy,
   learnedPairSynergy,
 } from './bot-weights';
 
@@ -30,8 +31,8 @@ import {
 
 const BEAM_WIDTH = 4;
 const MAX_DEPTH = 4;
-const MAX_BRANCHES = 5;
-const MAX_EVALS = 28;
+const MAX_BRANCHES = 6;
+const MAX_EVALS = 40;
 const TIME_BUDGET_MS = 20;
 const MASKED_RNG_SEED = 0x51f15e;
 
@@ -58,6 +59,7 @@ function resolvePlaceholderCardId(state: MatchState): string {
 export interface MaskedStateResult {
   masked: MatchState;
   initialHandIds: Set<string>;
+  maskedDeckInstanceIds: Set<string>;
   initialDeckCount: number;
 }
 
@@ -108,6 +110,7 @@ export function maskStateForBot(
   return {
     masked,
     initialHandIds: new Set(botPlayer.hand),
+    maskedDeckInstanceIds: new Set(botPlayer.deck),
     initialDeckCount: botPlayer.deck.length,
   };
 }
@@ -571,7 +574,8 @@ export function evaluateStateForBot(
               burns * w.myCreatureBurn +
               inst.shield * 3 +
               engineThreat * w.allyEngineMult +
-              learnedThreat * 0.5;
+              learnedThreat * 0.5 +
+              learnedHeroCardSynergy(me.heroId, inst.cardId) * 0.4;
             if (proj.myDeadInReply.has(zone.creature)) val *= 0.4;
             boardScore += val;
           } else {
@@ -786,7 +790,7 @@ export function planBotCandidates(
     return heuristic;
   }
 
-  const { masked, initialHandIds, initialDeckCount } = maskStateForBot(state, botId, deps);
+  const { masked, maskedDeckInstanceIds, initialDeckCount } = maskStateForBot(state, botId, deps);
   const stopCmd: Command = { type: 'go_battle', player: botId };
   const baselineScore = evaluateStateForBot(masked, botId, deps, initialDeckCount);
   let evals = 0;
@@ -804,7 +808,9 @@ export function planBotCandidates(
 
   const isLegalForMaskedHand = (cmd: Command): boolean => {
     if (cmd.type === 'play_card') {
-      return initialHandIds.has(cmd.instanceId);
+      // Allow playing cards known from hand OR returned mid-turn from public discard/field;
+      // only block cards that originated inside the masked deck.
+      return !maskedDeckInstanceIds.has(cmd.instanceId);
     }
     return true;
   };

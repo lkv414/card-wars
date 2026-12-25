@@ -21,6 +21,8 @@ export interface ViewOptions {
   connected?: Record<PlayerId, boolean>;
   /** Optional catalog land art IDs chosen by each player during deck building. */
   landIds?: Record<PlayerId, (string | null)[]>;
+  /** Skip combat forecast calculation (e.g. fast headless bot training). */
+  skipCombatForecast?: boolean;
 }
 
 function cardView(
@@ -176,12 +178,15 @@ export function viewFor(
           ...(artId ? { artId } : {}),
         };
       }),
-      zones: p.zones.map((zone, zoneIdx) => ({
-        creature: zone.creature ? cardView(deps, state, zone.creature, muted, me) : null,
-        building: zone.building ? cardView(deps, state, zone.building, muted, me) : null,
-        buildings: zoneBuildings(zone).map((bid) => cardView(deps, state, bid, muted, me)),
-        facing: opponentZoneFor(state, pid, zoneIdx),
-      })),
+      zones: p.zones.map((zone, zoneIdx) => {
+        const buildings = zoneBuildings(zone).map((bid) => cardView(deps, state, bid, muted, me));
+        return {
+          creature: zone.creature ? cardView(deps, state, zone.creature, muted, me) : null,
+          building: buildings[0] ?? null,
+          buildings,
+          facing: opponentZoneFor(state, pid, zoneIdx),
+        };
+      }),
       deckCount: p.deck.length,
       handCount: p.hand.length,
       discard: p.discard.map((id) => ({ instanceId: id, cardId: state.instances[id]!.cardId })),
@@ -251,7 +256,7 @@ export function viewFor(
     simplifiedDiscard: Boolean(state.simplifiedDiscard),
     firstRoundRestricted,
     canAttackThisTurn: !firstRoundRestricted,
-    combatForecast: computeCombatForecast(state, deps, me),
+    combatForecast: options.skipCombatForecast ? [] : computeCombatForecast(state, deps, me),
     teams,
     turn: state.turn,
     round: state.round,

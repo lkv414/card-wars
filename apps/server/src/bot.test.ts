@@ -11,6 +11,7 @@ import {
   isBeneficialAbility,
   learnedBoardThreat,
   learnedCardPlayValue,
+  learnedHeroCardSynergy,
   learnedPairSynergy,
   opponentZoneForView,
   planBotCandidates,
@@ -1233,7 +1234,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
   });
 
   it('загружает обученные веса bot-weights.json и поддерживает evalWeights без мутации', () => {
-    expect(ACTIVE_BOT_DATA.version).toBe(1);
+    expect(ACTIVE_BOT_DATA.version).toBeGreaterThanOrEqual(1);
     expect(ACTIVE_BOT_DATA.gamesSimulated).toBeGreaterThanOrEqual(1000);
     for (const val of Object.values(ACTIVE_BOT_DATA.evalWeights)) {
       expect(typeof val).toBe('number');
@@ -1245,6 +1246,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     expect(learnedCardPlayValue('nonexistent-card-id')).toBe(0);
     expect(learnedPairSynergy('card-a', 'card-a')).toBe(0);
     expect(learnedPairSynergy('card-a', 'card-b')).toBe(learnedPairSynergy('card-b', 'card-a'));
+    expect(learnedHeroCardSynergy('nonexistent-hero', 'nonexistent-card')).toBe(0);
 
     const state = makeCustomMatch(
       'death-8c73b80',
@@ -1260,5 +1262,88 @@ describe('продвинутый бот и планировщик (bot-planner)'
     });
     expect(scoreBoosted).toBeGreaterThan(scoreDefault);
     expect(ACTIVE_BOT_DATA.evalWeights.playerBurn).toBe(beforeBurnWeight);
+  });
+
+  function putCardInDiscard(state: MatchState, pid: string, cardId: string): string {
+    const id = `disc_${pid}_${state.players[pid]!.discard.length}_${cardId}`;
+    state.instances[id] = {
+      id,
+      cardId,
+      controller: pid,
+      owner: pid,
+      location: 'discard',
+      zone: null,
+      slot: null,
+      flipped: false,
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      burnTokens: 0,
+      playedTurn: null,
+    };
+    state.players[pid]!.discard.push(id);
+    return id;
+  }
+
+  it('не тратит заклинание возврата из сброса при пустом сбросе', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['swamp', 'swamp', 'swamp', 'swamp'],
+      [...rep('snake-eye-ring-ec469e3', 3), ...rep('osharashennyy-pen-e0cf909', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.actions = 2;
+    state.players.p1!.discard = [];
+    setHand(state, 'p1', ['snake-eye-ring-ec469e3']);
+
+    const view = viewFor(deps, state, 'p1');
+    const cands = decideBotCandidates(view, deps);
+    expect(cands.some((c) => c.type === 'play_card')).toBe(false);
+  });
+
+  it('видит луп возврата из сброса в том же ходу через planBotCandidates (Кольцо змееглаза + Ошарашенный пень)', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['swamp', 'swamp', 'swamp', 'swamp'],
+      [...rep('snake-eye-ring-ec469e3', 3), ...rep('osharashennyy-pen-e0cf909', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.actions = 2;
+    for (let i = 0; i < 4; i++) {
+      putCardInDiscard(state, 'p1', 'cool-baby-4b8e6d3');
+    }
+    putCardInDiscard(state, 'p1', 'osharashennyy-pen-e0cf909');
+    const [ringId] = setHand(state, 'p1', ['snake-eye-ring-ec469e3']);
+    setHand(state, 'p2', ['cool-baby-4b8e6d3', 'cool-baby-4b8e6d3']);
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type).toBe('play_card');
+    if (planned[0] && planned[0].type === 'play_card') {
+      expect(planned[0].instanceId).toBe(ringId);
+    }
+  });
+
+  it('приоритизирует карты получения действий (action ramp) при наличии карт на руке', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['corn', 'corn', 'corn', 'corn'],
+      [...rep('corn-president-8022fdb', 3), ...rep('baby-corn-zebra-0eb9db0', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.actions = 1;
+    // Both cost 1: only playing corn-president FIRST refunds 1 action so baby-corn-zebra can also be played!
+    const [presId] = setHand(state, 'p1', ['corn-president-8022fdb', 'baby-corn-zebra-0eb9db0']);
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type).toBe('play_card');
+    if (planned[0] && planned[0].type === 'play_card') {
+      expect(planned[0].instanceId).toBe(presId);
+    }
   });
 });

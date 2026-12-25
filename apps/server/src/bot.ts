@@ -12,6 +12,7 @@ import type { CardView, Command, HandCardView, PlayerView, TargetChoice } from '
 import {
   learnedBoardThreat,
   learnedCardPlayValue,
+  learnedHeroCardSynergy,
   learnedPairSynergy,
   type BotEvalWeights,
 } from './bot-weights';
@@ -586,6 +587,142 @@ function isEffectBeneficial(eff: EffectSpec | undefined): boolean {
   if (BENEFICIAL_OPS.has(eff.op)) return true;
   if (eff.op === 'stat_buff') return isPositiveStatAmount(eff.amount);
   return false;
+}
+
+function maxOpponentHandCount(view: PlayerView): number {
+  let max = 0;
+  for (const pid of opponentsOfView(view)) {
+    const hc = view.players[pid]?.handCount ?? 0;
+    if (hc > max) max = hc;
+  }
+  return max;
+}
+
+function cardMatchesDiscardEffectFilter(
+  deps: BotDeps,
+  cardId: string,
+  ability: AbilitySpec,
+  eff: EffectSpec,
+): boolean {
+  const meta = cardOf(deps, cardId);
+  if (!meta) return false;
+  if (eff.op === 'return_from_discard' && eff.filter) {
+    const f = eff.filter;
+    if (f.type && meta.type !== f.type) return false;
+    if (f.landType && meta.landType !== f.landType) return false;
+    if (f.cost !== undefined && meta.cost !== f.cost) return false;
+  }
+  if (eff.op === 'play_from_discard' && eff.match) {
+    const m = eff.match;
+    if (m.type && meta.type !== m.type) return false;
+    if (m.maxCost !== undefined && meta.cost > m.maxCost) return false;
+    if (m.cardIds && !m.cardIds.includes(cardId)) return false;
+  }
+  if (ability.targets) {
+    for (const ask of ability.targets) {
+      if (ask.kind !== 'own_discard_card' && ask.kind !== 'any_discard_card') continue;
+      if (!isDiscardCardPassable(deps, cardId, ask.filter)) return false;
+    }
+  }
+  return true;
+}
+
+function hasMatchingDiscardTarget(
+  view: PlayerView,
+  deps: BotDeps,
+  ability: AbilitySpec,
+  eff: EffectSpec,
+): boolean {
+  const me = view.players[view.me]!;
+  if (me.discard.length === 0) {
+    if (eff.op === 'play_from_discard' && eff.from === 'any') {
+      return opponentsOfView(view).some((pid) =>
+        view.players[pid]!.discard.some((d) => cardMatchesDiscardEffectFilter(deps, d.cardId, ability, eff)),
+      );
+    }
+    return false;
+  }
+  if (me.discard.some((d) => cardMatchesDiscardEffectFilter(deps, d.cardId, ability, eff))) return true;
+  if (eff.op === 'play_from_discard' && eff.from === 'any') {
+    return opponentsOfView(view).some((pid) =>
+      view.players[pid]!.discard.some((d) => cardMatchesDiscardEffectFilter(deps, d.cardId, ability, eff)),
+    );
+  }
+  return false;
+}
+
+function discardContainsLoopPiece(view: PlayerView, deps: BotDeps, ability: AbilitySpec, eff: EffectSpec): boolean {
+  const me = view.players[view.me]!;
+  const maxOppHand = maxOpponentHandCount(view);
+  return me.discard.some((d) => {
+    if (!cardMatchesDiscardEffectFilter(deps, d.cardId, ability, eff)) return false;
+    const meta = cardOf(deps, d.cardId);
+    if (!meta) return false;
+    if (meta.cost === 0) return true;
+    for (const ab of meta.abilities ?? []) {
+      for (const e of allEffectsOf(ab)) {
+        if (e.op === 'gain_actions') return true;
+        if (e.op === 'opponent_discards' && maxOppHand > 0) return true;
+        if (e.op === 'return_from_discard' || e.op === 'play_from_discard') return true;
+      }
+    }
+    return false;
+  });
+}
+
+function scoreDiscardTarget(
+  view: PlayerView,
+  deps: BotDeps,
+  cardId: string,
+  isPlayFromDiscard: boolean,
+): number {
+  const meta = cardOf(deps, cardId);
+  if (!meta) return 0;
+  const me = view.players[view.me]!;
+  const maxOppHand = maxOpponentHandCount(view);
+  let score =
+    meta.cost * 3 +
+    (meta.attack ?? 0) +
+    (meta.defense ?? 0) +
+    learnedCardPlayValue(cardId) * 0.6 +
+    learnedHeroCardSynergy(me.heroId, cardId) * 0.5;
+
+  const reqLands = meta.cost === 0
+    ? 0
+    : (meta.landType === 'rainbow' ? meta.cost : Math.max(deps.config.landRequirementPerCard, meta.cost));
+  const playableNow =
+    isPlayFromDiscard ||
+    (meta.cost <= me.actions && (view.anyLand || landRequirementMet(view, deps, meta.landType, reqLands)));
+  if (playableNow) score += 14;
+  if (meta.cost === 0) score += 10;
+
+  let hasGainActions = false;
+  let hasRecursion = false;
+  let hasOppDiscard = false;
+  let hasDraw = false;
+  let hasDestroySelfDiscardPayoff = false;
+
+  for (const ab of meta.abilities ?? []) {
+    const abEffs = allEffectsOf(ab);
+    for (const e of abEffs) {
+      if (e.op === 'gain_actions') hasGainActions = true;
+      if (e.op === 'return_from_discard' || e.op === 'play_from_discard') hasRecursion = true;
+      if (e.op === 'opponent_discards' && maxOppHand > 0) {
+        hasOppDiscard = true;
+        if (ab.additionalCost?.destroySelf && me.discard.length >= 5) {
+          hasDestroySelfDiscardPayoff = true;
+        }
+      }
+      if (e.op === 'draw_cards') hasDraw = true;
+    }
+  }
+
+  if (hasGainActions) score += 16;
+  if (hasRecursion) score += 14;
+  if (hasOppDiscard) score += 14;
+  if (hasDraw) score += 10;
+  if (hasDestroySelfDiscardPayoff) score += 10;
+  return score;
 }
 
 function isDiscardCardPassable(
@@ -1401,6 +1538,7 @@ function pickTargetCandidatesForAsk(
 
   if (ask.kind === 'own_discard_card' || ask.kind === 'any_discard_card' || ask.kind === 'visible_card') {
     const isBanish = effs.some((e) => e.op === 'banish_card') || ability?.mechanic === 'starchy_banish_draw';
+    const isPlayFromDiscard = effs.some((e) => e.op === 'play_from_discard');
     const opponentPool = opponentsOfView(view).flatMap((pid) =>
       view.players[pid]!.discard.map((d) => ({ pid, card: d })),
     );
@@ -1418,9 +1556,15 @@ function pickTargetCandidatesForAsk(
           !pickedIds.has(card.instanceId) && isDiscardCardPassable(deps, card.cardId, ask.filter),
       )
       .sort((a, b) => {
-        const ca = cardOf(deps, a.card.cardId)?.cost ?? 0;
-        const cb = cardOf(deps, b.card.cardId)?.cost ?? 0;
-        return cb - ca;
+        if (isBanish) {
+          const ca = cardOf(deps, a.card.cardId)?.cost ?? 0;
+          const cb = cardOf(deps, b.card.cardId)?.cost ?? 0;
+          return cb - ca;
+        }
+        return (
+          scoreDiscardTarget(view, deps, b.card.cardId, isPlayFromDiscard) -
+          scoreDiscardTarget(view, deps, a.card.cardId, isPlayFromDiscard)
+        );
       });
     const out: TargetChoice[] = matchingDiscard.map(({ card }) => ({
       kind: 'card',
@@ -1752,13 +1896,47 @@ function evaluateFloopScore(
 ): number {
   const effs = allEffectsOf(ability);
   const me = view.players[view.me]!;
+  const maxOppHand = maxOpponentHandCount(view);
   let value = 12;
+  let hasDestroySelfPayoff = false;
+
   for (const eff of effs) {
-    if (eff.op === 'gain_actions') value += eff.amount * 15;
-    else if (eff.op === 'draw_cards') value += 16;
-    else if (eff.op === 'deal_damage') value += 12;
-    else if (eff.op === 'destroy') value += 22;
-    else if (eff.op === 'grant_discount') {
+    if (eff.op === 'gain_actions') {
+      value += eff.amount * (view.myHand.length > 0 ? 22 : 12);
+      hasDestroySelfPayoff = true;
+    } else if (eff.op === 'draw_cards') {
+      value += 16;
+      hasDestroySelfPayoff = true;
+    } else if (eff.op === 'deal_damage') {
+      value += 12;
+    } else if (eff.op === 'destroy') {
+      value += 22;
+    } else if (eff.op === 'return_from_discard' || eff.op === 'play_from_discard') {
+      if (!hasMatchingDiscardTarget(view, deps, ability, eff)) {
+        if (effs.every((e) => e.op === 'return_from_discard' || e.op === 'play_from_discard')) {
+          return -100;
+        }
+        value -= 20;
+      } else {
+        value += eff.op === 'play_from_discard' ? 28 : 22;
+        if (discardContainsLoopPiece(view, deps, ability, eff)) value += 8;
+        hasDestroySelfPayoff = true;
+      }
+    } else if (eff.op === 'opponent_discards') {
+      if (maxOppHand === 0) {
+        if (effs.every((e) => e.op === 'opponent_discards')) return -100;
+        continue;
+      }
+      hasDestroySelfPayoff = true;
+      if (typeof eff.count === 'object' && eff.count !== null && eff.count.kind === 'per_discard') {
+        const every = Math.max(1, eff.count.every);
+        const batches = Math.floor(me.discard.length / every);
+        if (batches <= 0 && ability.additionalCost?.destroySelf) return -50;
+        value += 16 + Math.min(3, batches) * 12;
+      } else {
+        value += 16 + Math.min(maxOppHand, 3) * 6;
+      }
+    } else if (eff.op === 'grant_discount') {
       const targetType = eff.cardType;
       const hasDiscountTarget = view.myHand.some((hc) => {
         const meta = cardOf(deps, hc.cardId);
@@ -1790,7 +1968,13 @@ function evaluateFloopScore(
     }
     value += totalBurns * 3;
   }
-  if (ability.additionalCost?.destroySelf) value -= card.effAttack * 2 + card.effDefense;
+  if (ability.additionalCost?.destroySelf) {
+    if (hasDestroySelfPayoff) {
+      value -= card.effAttack + card.effDefense * 0.5;
+    } else {
+      value -= card.effAttack * 2 + card.effDefense;
+    }
+  }
   if (ability.additionalCost?.discardFromHand) {
     const hellbentTriggers =
       hasHellbentSynergyOnBoard(view, deps) &&
@@ -2150,6 +2334,8 @@ function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, cast
   }
 
   let bonus = 0;
+  const maxOppHand = maxOpponentHandCount(view);
+  const hasUnconditionalPayoff = effs.some((e) => e.op === 'draw_cards' || (e.op === 'opponent_discards' && maxOppHand > 0));
   for (const eff of effs) {
     if (eff.op === 'heal') {
       const anyDamaged = me.zones.some((z) => z.creature && z.creature.damage > 0);
@@ -2157,6 +2343,15 @@ function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, cast
       bonus += 8;
     } else if (eff.op === 'stat_buff' && eff.duration === 'this_turn' && !canAttackThisTurn(view)) {
       return -100;
+    } else if (eff.op === 'return_from_discard' || eff.op === 'play_from_discard') {
+      if (!hasMatchingDiscardTarget(view, deps, castAbility, eff)) {
+        if (!hasUnconditionalPayoff) return -100;
+        continue;
+      }
+      bonus += (eff.op === 'play_from_discard' ? 28 : 22) + (meta.cost === 0 ? 10 : 0);
+      if (discardContainsLoopPiece(view, deps, castAbility, eff)) bonus += 8;
+    } else if (eff.op === 'gain_actions' && selfDamage === 0) {
+      bonus += view.myHand.length >= 2 ? 24 : 14;
     } else if (eff.op === 'grant_discount') {
       const targetType = eff.cardType;
       const hasMatching = view.myHand.some((hc) => {
@@ -2166,8 +2361,13 @@ function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, cast
       if (!hasMatching) return -100;
       bonus += 16;
     } else if (eff.op === 'opponent_discards') {
-      const maxOppHand = Math.max(0, ...opponentsOfView(view).map((pid) => view.players[pid]!.handCount));
-      bonus += maxOppHand * 4;
+      const hasValidRecursion = effs.some(
+        (e) => (e.op === 'return_from_discard' || e.op === 'play_from_discard') && hasMatchingDiscardTarget(view, deps, castAbility, e),
+      );
+      if (maxOppHand === 0 && !hasValidRecursion && !effs.some((e) => e.op === 'draw_cards')) {
+        return -100;
+      }
+      bonus += maxOppHand > 0 ? 10 + Math.min(maxOppHand, 4) * 5 : 0;
     } else if (eff.op === 'draw_cards' || eff.op === 'destroy' || eff.op === 'deal_damage') {
       bonus += 10;
     } else if (eff.op === 'redistribute_damage') {
@@ -2191,7 +2391,7 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
     for (const b of zoneBuildings(z)) myBoardCardIds.push(b.cardId);
   }
   const learnedBonusFor = (cardId: string): number => {
-    let bonus = learnedCardPlayValue(cardId) * 0.2;
+    let bonus = learnedCardPlayValue(cardId) * 0.2 + learnedHeroCardSynergy(me.heroId, cardId) * 0.4;
     for (const boardCid of myBoardCardIds) {
       bonus += learnedPairSynergy(cardId, boardCid) * 0.6;
     }
@@ -2425,6 +2625,7 @@ export {
   learnedBoardThreat,
   learnedCardPlayValue,
   learnedPairSynergy,
+  learnedHeroCardSynergy,
   type BotEvalWeights,
   type BotTrainedData,
 } from './bot-weights';

@@ -35,7 +35,7 @@ import {
   stoppedTimer,
   type TurnTimerState,
 } from './timer';
-import { decideBotCandidates } from './bot';
+import { decideBotCandidates, planBotCandidates } from './bot';
 import { presetDeck, validateDeck, type DeckSetup } from './deck';
 
 // Room Durable Object: one instance per room code (docs/TECH.md «Сервер»).
@@ -1424,7 +1424,7 @@ export class Room extends DurableObject {
           journal: state.journal,
           connected: this.connectedMap(state),
         });
-        candidates = decideBotCandidates(view, { catalog, config }) as DomainCommand[];
+        candidates = planBotCandidates(match, botId, view, { catalog, config }) as DomainCommand[];
         fallback = { type: 'time_expired', player: botId };
       } else {
         const wordBot = state.sessions.find((s) => {
@@ -1448,7 +1448,7 @@ export class Room extends DurableObject {
               journal: state.journal,
               connected: this.connectedMap(state),
             });
-            candidates = decideBotCandidates(view, { catalog, config }) as DomainCommand[];
+            candidates = planBotCandidates(match, pid, view, { catalog, config }) as DomainCommand[];
             fallback = { type: 'go_battle', player: pid };
             break;
           }

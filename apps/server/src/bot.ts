@@ -109,6 +109,349 @@ const SUMMON_LANDSCAPE_MECHANICS = new Set([
   'glacier_drift_move',
 ]);
 
+export const BURN_APPLY_MECHANICS = new Set([
+  'burn_creature_and_lava_opponent',
+  'basalt_colossus_burn',
+  'lava_eels_burn',
+  'lava_gate_burn_lane',
+  'torch_temple_burn',
+  'flamingo_fire_weaver_burn_zone',
+  'feeling_flame_burn',
+  'flaming_bolt_burn_and_damage',
+  'molten_potion_burn_damage',
+  'flame_princess_mass_burn',
+  'hunson_sacrifice_burn',
+  'flame_wheel_reveal_burn',
+  'flaming_dilo_burn_by_atk',
+  'trash_bonfire_burn_discard',
+]);
+
+export const BURN_SCALING_MECHANICS = new Set([
+  'fire_dog_burn_damage',
+  'basalt_colossus_burn',
+  'lava_canals_damage_burn',
+  'conflagration_burn_damage_draw',
+  'volcanic_awakening_double_burn',
+  'raging_phoenix_burn_attack',
+  'flamingo_chief_burn',
+  'volcano_head_burn',
+  'flamingo_fire_keeper_burn_drain',
+  'fiery_crater_remove_burn_damage',
+]);
+
+export const HELLBENT_MECHANICS = new Set([
+  'smoldering_tyrant_double_attack',
+  'geyser_cannon_double_attack',
+  'erupting_colossus_double_damage',
+  'ash_construct_damage_reduction',
+  'phoenix_fire_storm_burn',
+]);
+
+const ENEMY_LANE_BUILDING_MECHANICS = new Set([
+  'prizrachnaya_pechnaya_burn',
+  'lava_canals_damage_burn',
+  'lava_gate_burn_lane',
+  'torch_temple_burn',
+  'fiery_crater_remove_burn_damage',
+]);
+
+const FRIENDLY_LANE_BUFF_BUILDING_MECHANICS = new Set([
+  'geyser_cannon_double_attack',
+  'spicy_palace_lane_buff',
+  'cotton_fort_lane_buff',
+]);
+
+function targetChoiceKey(c: TargetChoice): string {
+  switch (c.kind) {
+    case 'creature':
+      return `creature:${c.instanceId}`;
+    case 'card':
+      return `card:${c.instanceId}`;
+    case 'player':
+      return `player:${c.playerId}`;
+    case 'landscape':
+      return `landscape:${c.player}:${c.zone}`;
+    case 'option':
+      return `option:${c.option}`;
+    case 'mode':
+      return `mode:${c.mode}`;
+    case 'amount':
+      return `amount:${c.value}`;
+    default:
+      return JSON.stringify(c);
+  }
+}
+
+function cardBurnTokens(card: CardView | null | undefined): number {
+  if (!card) return 0;
+  return (card as CardView & { burnTokens?: number }).burnTokens ?? 0;
+}
+
+function totalBurnTokensInView(view: PlayerView): number {
+  let total = 0;
+  for (const pid of aliveOrderOfView(view)) {
+    for (const z of view.players[pid]!.zones) {
+      total += cardBurnTokens(z.creature);
+    }
+  }
+  return total;
+}
+
+function enemyCreatureBurnTokensInView(view: PlayerView): number {
+  let total = 0;
+  for (const pid of opponentsOfView(view)) {
+    for (const z of view.players[pid]!.zones) {
+      total += cardBurnTokens(z.creature);
+    }
+  }
+  return total;
+}
+
+export function hasHellbentSynergyOnBoard(view: PlayerView, deps: BotDeps): boolean {
+  const me = view.players[view.me];
+  if (!me) return false;
+  for (const z of me.zones) {
+    const cardsToCheck: CardView[] = [];
+    if (z.creature) cardsToCheck.push(z.creature);
+    cardsToCheck.push(...zoneBuildings(z));
+    for (const c of cardsToCheck) {
+      const meta = cardOf(deps, c.cardId);
+      if (meta?.abilities?.some((ab) => ab.mechanic && HELLBENT_MECHANICS.has(ab.mechanic))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function creatureHasOnDeathPayoff(deps: BotDeps, cardId: string): boolean {
+  const meta = cardOf(deps, cardId);
+  if (!meta?.abilities) return false;
+  return meta.abilities.some((ab) => {
+    if (ab.kind !== 'passive') return false;
+    if (ab.trigger !== 'on_death' && ab.trigger !== 'on_leave_play') return false;
+    // Exclude global board-death watchers (which trigger on ANY ally dying, not just self)
+    if (ab.conditions?.some((c) => c.kind === 'if_payload_player_self')) return false;
+    if (ab.mechanic === 'demonolopendara_burn') return false;
+    const effs = allEffectsOf(ab);
+    if (effs.some((e) => e.op === 'draw_cards' || e.op === 'deal_damage' || e.op === 'burn_creature' || e.op === 'gain_actions')) {
+      return true;
+    }
+    return Boolean(ab.mechanic);
+  });
+}
+
+function hasBoardAllyDeathPayoff(view: PlayerView, deps: BotDeps): boolean {
+  const me = view.players[view.me];
+  if (!me) return false;
+  for (const z of me.zones) {
+    const cardsToCheck: CardView[] = [];
+    if (z.creature) cardsToCheck.push(z.creature);
+    cardsToCheck.push(...zoneBuildings(z));
+    for (const c of cardsToCheck) {
+      const meta = cardOf(deps, c.cardId);
+      if (
+        meta?.abilities?.some(
+          (ab) =>
+            ab.kind === 'passive' &&
+            ab.trigger === 'on_death' &&
+            (ab.conditions?.some((cond) => cond.kind === 'if_payload_player_self') ||
+              ab.mechanic === 'demonolopendara_burn' ||
+              ab.mechanic === 'marshall_lee_death_ping'),
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const PASSIVE_THREAT_ENGINE_MECHANICS = new Set([
+  'raging_phoenix_burn_attack',
+  'volcano_head_burn',
+  'flamingo_chief_burn',
+  'demonolopendara_burn',
+  'marshall_lee_death_ping',
+]);
+
+/**
+ * Generic metadata-driven threat score for a creature on the board (zero hardcoded card IDs/names).
+ * Used both for targeting priority and for 1.5-ply board evaluation.
+ */
+export function creaturePassiveThreat(
+  deps: BotDeps,
+  cardId: string,
+  onLandType?: string | null,
+  _isOwn?: boolean,
+): number {
+  const meta = cardOf(deps, cardId);
+  if (!meta?.abilities?.length) return 0;
+  let threat = 0;
+
+  for (const ab of meta.abilities) {
+    const mech = ab.mechanic ?? '';
+    const effs = allEffectsOf(ab);
+
+    if (ab.kind === 'passive') {
+      if (ab.trigger === 'start_of_turn') {
+        threat += 12;
+      } else if (
+        ab.trigger === 'on_death' &&
+        (ab.conditions?.some((c) => c.kind === 'if_payload_player_self') ||
+          mech === 'demonolopendara_burn' ||
+          mech === 'marshall_lee_death_ping')
+      ) {
+        threat += 14;
+      } else if (ab.trigger === 'on_burn' || ab.trigger === 'on_card_played' || ab.trigger === 'on_draw') {
+        threat += 10;
+      }
+
+      if (mech && (HELLBENT_MECHANICS.has(mech) || PASSIVE_THREAT_ENGINE_MECHANICS.has(mech))) {
+        threat += 10;
+      }
+
+      for (const eff of effs) {
+        if (eff.op === 'attack_mod' && eff.multiplier && eff.multiplier > 1) {
+          threat += !eff.landType || onLandType === eff.landType ? 14 : 5;
+        }
+      }
+    } else if (ab.kind === 'active' && (ab.cost ?? 0) <= 1) {
+      if (
+        effs.some(
+          (e) =>
+            e.op === 'grant_discount' ||
+            e.op === 'draw_cards' ||
+            e.op === 'gain_actions' ||
+            e.op === 'destroy',
+        )
+      ) {
+        threat += 12;
+      }
+      if (mech && (BURN_APPLY_MECHANICS.has(mech) || BURN_SCALING_MECHANICS.has(mech))) {
+        threat += 10;
+      }
+    }
+  }
+
+  return Math.min(32, threat);
+}
+
+function allConditionsOfAbility(ab: AbilitySpec): NonNullable<AbilitySpec['conditions']> {
+  const out: NonNullable<AbilitySpec['conditions']> = [...(ab.conditions ?? [])];
+  for (const eff of allEffectsOf(ab)) {
+    const effConds = (eff as { conditions?: AbilitySpec['conditions'] }).conditions;
+    if (Array.isArray(effConds)) out.push(...effConds);
+  }
+  return out;
+}
+
+function creatureAttackMultiplierBonus(
+  view: PlayerView,
+  deps: BotDeps,
+  pid: string,
+  zone: number,
+  card: CardView,
+): number {
+  const p = view.players[pid];
+  const land = p?.lands[zone];
+  const zState = p?.zones[zone];
+  if (!p || !land || !zState) return 0;
+
+  let mult = 1;
+  const meta = cardOf(deps, card.cardId);
+  for (const ab of meta?.abilities ?? []) {
+    if (ab.kind !== 'passive') continue;
+    if (ab.mechanic === 'smoldering_tyrant_double_attack' && pid === view.me && view.myHand.length <= 1) {
+      mult *= 2;
+    }
+    for (const eff of allEffectsOf(ab)) {
+      if (eff.op === 'attack_mod' && eff.multiplier && eff.multiplier > 1) {
+        if (eff.vs === 'ownZone' && (!eff.landType || land.type === eff.landType)) {
+          mult *= eff.multiplier;
+        }
+      } else if (eff.op === 'stat_buff' && eff.stat === 'attack' && eff.multiplier && eff.multiplier > 1) {
+        const conds = allConditionsOfAbility(ab);
+        const landCond = conds.find((c) => c.kind === 'while_on_land_type');
+        if (!landCond || landCond.landType === land.type) mult *= eff.multiplier;
+      }
+    }
+  }
+
+  for (const b of zoneBuildings(zState)) {
+    const bMeta = cardOf(deps, b.cardId);
+    if (
+      pid === view.me &&
+      view.myHand.length <= 1 &&
+      bMeta?.abilities?.some((ab) => ab.mechanic === 'geyser_cannon_double_attack')
+    ) {
+      mult *= 2;
+    }
+  }
+
+  return mult > 1 ? Math.min(40, (mult - 1) * 15) : 0;
+}
+
+function laneHasEnemyLeaveBurnBuilding(view: PlayerView, deps: BotDeps, enemyPid: string, enemyZone: number): boolean {
+  const opp = opponentZoneForView(view, enemyPid, enemyZone);
+  if (!opp || opp.player !== view.me) return false;
+  const myZone = view.players[view.me]?.zones[opp.zone];
+  if (!myZone) return false;
+  for (const b of zoneBuildings(myZone)) {
+    const meta = cardOf(deps, b.cardId);
+    if (
+      meta?.abilities?.some(
+        (ab) =>
+          ab.kind === 'passive' &&
+          ab.trigger === 'on_leave_play' &&
+          (ab.mechanic === 'prizrachnaya_pechnaya_burn' ||
+            allEffectsOf(ab).some((e) => (e as { op?: string }).op === 'burn_player' || e.op === 'burn_creature')),
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isAbilityGrantingAttackBuff(ability: AbilitySpec | undefined): boolean {
+  if (!ability) return false;
+  if (ability.mechanic === 'baby_finn_and_jake_buff' || ability.mechanic === 'muscle_princess_buff_or_move') {
+    return true;
+  }
+  return allEffectsOf(ability).some((e) => e.op === 'stat_buff' && e.stat === 'attack' && isPositiveStatAmount(e.amount));
+}
+
+function isAbilityApplyingBurn(ability: AbilitySpec | undefined): boolean {
+  if (!ability) return false;
+  if (ability.mechanic && BURN_APPLY_MECHANICS.has(ability.mechanic)) return true;
+  return allEffectsOf(ability).some((e) => e.op === 'burn_creature');
+}
+
+function cardRequiredLandType(meta: CardData | undefined): LandType | null {
+  if (!meta || meta.cost <= 0 || meta.landType === 'rainbow') return null;
+  return meta.landType;
+}
+
+function handDemandByLand(view: PlayerView, deps: BotDeps): Map<string, number> {
+  const demand = new Map<string, number>();
+  for (const hc of view.myHand) {
+    const lt = cardRequiredLandType(cardOf(deps, hc.cardId));
+    if (lt) demand.set(lt, (demand.get(lt) ?? 0) + 1);
+  }
+  return demand;
+}
+
+function unflippedLandCounts(view: PlayerView): Map<string, number> {
+  const counts = new Map<string, number>();
+  const me = view.players[view.me];
+  if (!me) return counts;
+  for (const l of me.lands) {
+    if (!l.flipped) counts.set(l.type, (counts.get(l.type) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function cardOf(deps: BotDeps, cardId: string): CardData | undefined {
   return deps.catalog.getCard(cardId);
 }
@@ -379,6 +722,7 @@ function rankOpponents(
 
 function scoreCreatureTarget(
   view: PlayerView,
+  deps: BotDeps,
   pid: string,
   zone: number,
   card: CardView,
@@ -392,12 +736,29 @@ function scoreCreatureTarget(
   const hasUnflip = effs.some((e) => e.op === 'unflip' || e.op === 'ready_creature');
   const oppFacing = opponentZoneForView(view, pid, zone);
   const facingMine = oppFacing?.player === view.me;
+  const oppCreature = oppFacing ? view.players[oppFacing.player]?.zones[oppFacing.zone]?.creature : null;
+
+  if (ability?.mechanic === 'hunson_sacrifice_burn') {
+    if (!isMine) return -1000;
+    const deathBonus = creatureHasOnDeathPayoff(deps, card.cardId) ? 40 : 0;
+    const ownLand = view.players[pid]?.lands[zone]?.type ?? null;
+    const keepValue =
+      card.effAttack * 3 +
+      remDef +
+      creatureAttackMultiplierBonus(view, deps, pid, zone, card) +
+      creaturePassiveThreat(deps, card.cardId, ownLand, true);
+    return deathBonus + (card.flipped ? 12 : 0) - keepValue;
+  }
 
   if (beneficial) {
     if (!isMine) return -1000;
     if (hasHeal && card.damage === 0 && effs.every((e) => e.op === 'heal')) return -100;
     if (hasUnflip && !card.flipped && effs.every((e) => e.op === 'unflip' || e.op === 'ready_creature')) return -100;
     let score = card.effAttack * 2 + remDef + (hasHeal ? card.damage * 4 : 0);
+    if (isAbilityGrantingAttackBuff(ability)) {
+      score += creatureAttackMultiplierBonus(view, deps, pid, zone, card);
+      if (!oppCreature) score += 12;
+    }
     if (hasUnflip && card.flipped) score += 25;
     if (!card.flipped) score += 4;
     return score;
@@ -405,9 +766,18 @@ function scoreCreatureTarget(
 
   if (isMine) return -1000;
   let score = card.effAttack * 3 + remDef;
+  score += creaturePassiveThreat(deps, card.cardId, view.players[pid]?.lands[zone]?.type ?? null, false);
   if (facingMine) score += 10;
   if (remDef <= 2) score += 6;
   if (card.damage > 0) score += 3;
+  const burns = cardBurnTokens(card);
+  if (burns > 0 && laneHasEnemyLeaveBurnBuilding(view, deps, pid, zone)) {
+    score += 18;
+  }
+  if (isAbilityApplyingBurn(ability)) {
+    if (remDef >= 3) score += 8;
+    if (burns === 0) score += 4;
+  }
   return score;
 }
 
@@ -642,7 +1012,7 @@ function pickTargetCandidatesForAsk(
           !isVisiblyProtectedFrom(view, deps, pid, z, abilityKind)
         ) {
           out.push({
-            score: scoreCreatureTarget(view, pid, z, c, beneficial, ability),
+            score: scoreCreatureTarget(view, deps, pid, z, c, beneficial, ability),
             choice: { kind: 'creature', instanceId: c.instanceId },
           });
         }
@@ -668,7 +1038,7 @@ function pickTargetCandidatesForAsk(
       ) {
         seen.add(oppC.instanceId);
         candidates.push({
-          score: 1000 + scoreCreatureTarget(view, opp.player, opp.zone, oppC, beneficial, ability),
+          score: 1000 + scoreCreatureTarget(view, deps, opp.player, opp.zone, oppC, beneficial, ability),
           choice: { kind: 'creature', instanceId: oppC.instanceId },
         });
       }
@@ -677,7 +1047,7 @@ function pickTargetCandidatesForAsk(
         if (c && !pickedIds.has(c.instanceId) && !seen.has(c.instanceId) && cardPassesAskFilter(view, deps, view.me, z, c, ask.filter)) {
           seen.add(c.instanceId);
           candidates.push({
-            score: 500 + scoreCreatureTarget(view, view.me, z, c, beneficial, ability),
+            score: 500 + scoreCreatureTarget(view, deps, view.me, z, c, beneficial, ability),
             choice: { kind: 'creature', instanceId: c.instanceId },
           });
         }
@@ -694,7 +1064,7 @@ function pickTargetCandidatesForAsk(
         ) {
           seen.add(c.instanceId);
           candidates.push({
-            score: scoreCreatureTarget(view, pid, z, c, beneficial, ability),
+            score: scoreCreatureTarget(view, deps, pid, z, c, beneficial, ability),
             choice: { kind: 'creature', instanceId: c.instanceId },
           });
         }
@@ -712,7 +1082,7 @@ function pickTargetCandidatesForAsk(
         const c = me.zones[z]!.creature;
         if (c && !pickedIds.has(c.instanceId) && cardPassesAskFilter(view, deps, view.me, z, c, ask.filter)) {
           candidates.push({
-            score: scoreCreatureTarget(view, view.me, z, c, beneficial, ability),
+            score: scoreCreatureTarget(view, deps, view.me, z, c, beneficial, ability),
             choice: { kind: 'creature', instanceId: c.instanceId },
           });
         }
@@ -727,7 +1097,7 @@ function pickTargetCandidatesForAsk(
             !isVisiblyProtectedFrom(view, deps, opp.player, opp.zone, abilityKind)
           ) {
             candidates.push({
-              score: scoreCreatureTarget(view, opp.player, opp.zone, oppC, beneficial, ability),
+              score: scoreCreatureTarget(view, deps, opp.player, opp.zone, oppC, beneficial, ability),
               choice: { kind: 'creature', instanceId: oppC.instanceId },
             });
           }
@@ -755,13 +1125,13 @@ function pickTargetCandidatesForAsk(
         if (!c || pickedIds.has(c.instanceId)) continue;
         if (!cardPassesAskFilter(view, deps, pid, z, c, ask.filter)) continue;
         if (pid !== view.me && isVisiblyProtectedFrom(view, deps, pid, z, abilityKind)) continue;
-        const score = scoreCreatureTarget(view, pid, z, c, beneficial, ability);
+        const score = scoreCreatureTarget(view, deps, pid, z, c, beneficial, ability);
         candidates.push({ score, choice: { kind: 'creature', instanceId: c.instanceId } });
       }
     }
     // Never target own creatures with harmful effects unless no opponent exists and it's mandatory
     const sorted = candidates.sort((a, b) => b.score - a.score);
-    if (ask.kind === 'any_creature' && !beneficial) {
+    if (ask.kind === 'any_creature' && !beneficial && ability?.mechanic !== 'hunson_sacrifice_burn') {
       const onlyEnemy = sorted.filter((x) => x.score > -500);
       if (onlyEnemy.length > 0) return onlyEnemy.map((x) => x.choice);
     }
@@ -831,6 +1201,8 @@ function pickTargetCandidatesForAsk(
     const flipUp = effs.some((e) => e.op === 'flip_land' && !e.down);
     const unfreeze = effs.some((e) => e.op === 'freeze_land' && !e.frozen);
     const removeToken = effs.some((e) => e.op === 'remove_token');
+    const handDemand = flipDown ? handDemandByLand(view, deps) : new Map<string, number>();
+    const openCounts = flipDown ? unflippedLandCounts(view) : new Map<string, number>();
     const candidates: Array<{ score: number; choice: TargetChoice }> = [];
     for (let z = 0; z < me.lands.length; z++) {
       const land = me.lands[z]!;
@@ -845,7 +1217,17 @@ function pickTargetCandidatesForAsk(
         else if (me.zones[z]!.creature!.flipped) score -= 50;
         if (!land.frozen) score += 10;
       } else if (flipDown) {
-        score += land.flipped ? -20 : 15;
+        if (land.flipped) {
+          score -= 40;
+        } else {
+          score += 15;
+          const demand = handDemand.get(land.type) ?? 0;
+          const open = openCounts.get(land.type) ?? 0;
+          if (demand === 0) score += 20;
+          else if (open > demand) score += 8;
+          else if (open <= 1) score -= 18;
+          else score -= 6;
+        }
         if (me.zones[z]!.creature === null) score += 5;
       } else if (flipUp) {
         score += land.flipped ? 20 : -10;
@@ -1142,7 +1524,12 @@ function buildAdditionalCostPicks(
     const ownCreatures = me.zones
       .map((z) => z.creature)
       .filter((c): c is CardView => c !== null && c.instanceId !== sourceInstanceId)
-      .sort((a, b) => (a.effAttack + a.effDefense - a.damage) - (b.effAttack + b.effDefense - b.damage));
+      .sort((a, b) => {
+        const payA = creatureHasOnDeathPayoff(deps, a.cardId) ? 1 : 0;
+        const payB = creatureHasOnDeathPayoff(deps, b.cardId) ? 1 : 0;
+        if (payA !== payB) return payB - payA;
+        return (a.effAttack * 2 + Math.max(1, a.effDefense - a.damage)) - (b.effAttack * 2 + Math.max(1, b.effDefense - b.damage));
+      });
     if (ownCreatures.length < cost.destroyOwnCreature) return null;
     for (let i = 0; i < cost.destroyOwnCreature; i++) {
       const c = ownCreatures[i]!;
@@ -1202,7 +1589,7 @@ function shouldProceedOptional(
     if (first.kind === 'creature') {
       const loc = findCreatureInView(view, first.instanceId);
       if (loc) {
-        const s = scoreCreatureTarget(view, loc.pid, loc.zone, loc.card, beneficial, ability);
+        const s = scoreCreatureTarget(view, deps, loc.pid, loc.zone, loc.card, beneficial, ability);
         if (s <= -50) return false;
       }
     }
@@ -1323,10 +1710,21 @@ function resolvePendingCandidatesForBot(view: PlayerView, deps: BotDeps): Comman
         }
       : undefined);
   if (!ask) return [];
-  const candidates =
-    pending.validTargets && pending.validTargets.length > 0
-      ? pending.validTargets
-      : pickTargetCandidatesForAsk(view, deps, ask, sourceZone, ability, [], abilityKind);
+  const ranked = pickTargetCandidatesForAsk(view, deps, ask, sourceZone, ability, [], abilityKind);
+  let candidates: TargetChoice[];
+  if (pending.validTargets && pending.validTargets.length > 0) {
+    const rankIndex = new Map<string, number>();
+    for (let i = 0; i < ranked.length; i++) {
+      rankIndex.set(targetChoiceKey(ranked[i]!), i);
+    }
+    candidates = [...pending.validTargets].sort((a, b) => {
+      const ra = rankIndex.get(targetChoiceKey(a)) ?? Number.MAX_SAFE_INTEGER;
+      const rb = rankIndex.get(targetChoiceKey(b)) ?? Number.MAX_SAFE_INTEGER;
+      return ra - rb;
+    });
+  } else {
+    candidates = ranked;
+  }
   return candidates.map((choice) => ({
     type: 'resolve_choice',
     player: view.me,
@@ -1336,7 +1734,7 @@ function resolvePendingCandidatesForBot(view: PlayerView, deps: BotDeps): Comman
 
 function evaluateFloopScore(
   view: PlayerView,
-  _deps: BotDeps,
+  deps: BotDeps,
   slot: CardSlot,
   zone: number,
   card: CardView,
@@ -1344,13 +1742,22 @@ function evaluateFloopScore(
   targets: TargetChoice[],
 ): number {
   const effs = allEffectsOf(ability);
+  const me = view.players[view.me]!;
   let value = 12;
   for (const eff of effs) {
     if (eff.op === 'gain_actions') value += eff.amount * 15;
     else if (eff.op === 'draw_cards') value += 16;
     else if (eff.op === 'deal_damage') value += 12;
     else if (eff.op === 'destroy') value += 22;
-    else if (eff.op === 'heal') {
+    else if (eff.op === 'grant_discount') {
+      const targetType = eff.cardType;
+      const hasDiscountTarget = view.myHand.some((hc) => {
+        const meta = cardOf(deps, hc.cardId);
+        return meta && meta.type === targetType && (hc.effectiveCost ?? meta.cost) >= 2;
+      });
+      if (hasDiscountTarget) value += 20;
+      else value -= 18;
+    } else if (eff.op === 'heal') {
       const targetChoice = targets.find((t) => t.kind === 'creature');
       const targetLoc = targetChoice && targetChoice.kind === 'creature' ? findCreatureInView(view, targetChoice.instanceId) : null;
       if (targetLoc && targetLoc.card.damage === 0) value -= 15;
@@ -1360,8 +1767,29 @@ function evaluateFloopScore(
       else value += 10;
     }
   }
+  const mech = ability.mechanic ?? '';
+  if (mech && BURN_APPLY_MECHANICS.has(mech)) {
+    value += 12;
+    if (mech === 'burn_creature_and_lava_opponent' && !me.lands[zone]?.flipped && me.lands[zone]?.type === 'lava') {
+      value += 10;
+    }
+  }
+  if (mech && BURN_SCALING_MECHANICS.has(mech)) {
+    const totalBurns = totalBurnTokensInView(view);
+    if (totalBurns === 0 && (mech === 'lava_canals_damage_burn' || mech === 'flamingo_fire_keeper_burn_drain')) {
+      return -10;
+    }
+    value += totalBurns * 3;
+  }
   if (ability.additionalCost?.destroySelf) value -= card.effAttack * 2 + card.effDefense;
-  if (ability.additionalCost?.discardFromHand) value -= ability.additionalCost.discardFromHand * 8;
+  if (ability.additionalCost?.discardFromHand) {
+    const hellbentTriggers =
+      hasHellbentSynergyOnBoard(view, deps) &&
+      view.myHand.length <= 3 &&
+      view.myHand.length - ability.additionalCost.discardFromHand <= 1;
+    if (hellbentTriggers) value += 12;
+    else value -= ability.additionalCost.discardFromHand * 8;
+  }
   if (ability.additionalCost?.destroyOwnCreature) value -= 14;
 
   // Creatures lose their combat attack when flooped!
@@ -1454,17 +1882,47 @@ function heroAbilityCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[]
   if (abilityTargets === null) return [];
 
   let score = 18 - cost * 6;
-  if (active.additionalCost?.discardFromHand) {
-    // Only discard to hero ability (e.g. BMO 1 dmg) if we have spare cards or finish a kill
-    const targetCreature = abilityTargets.find((t) => t.kind === 'creature');
-    const loc = targetCreature && targetCreature.kind === 'creature' ? findCreatureInView(view, targetCreature.instanceId) : null;
-    if (loc && loc.pid === view.me) return [];
-    const kills = loc ? (loc.card.effDefense - loc.card.damage <= 1) : false;
-    if (!kills && view.myHand.length <= active.additionalCost.discardFromHand) return [];
-    score = kills ? 28 : 8;
-  }
-  if (active.additionalCost?.destroyOwnCreature) {
-    score -= 12;
+  const heroMech = active.mechanic ?? '';
+  if (heroMech === 'death_flip_land_burn') {
+    const hasUnflipped = me.lands.some((l) => !l.flipped);
+    if (!hasUnflipped) return [];
+    score = 28;
+  } else if (heroMech === 'hunson_sacrifice_burn') {
+    const creaturePick = abilityTargets.find((t) => t.kind === 'creature');
+    const loc = creaturePick && creaturePick.kind === 'creature' ? findCreatureInView(view, creaturePick.instanceId) : null;
+    if (!loc || loc.pid !== view.me) return [];
+    if (hasBoardAllyDeathPayoff(view, deps) || creatureHasOnDeathPayoff(deps, loc.card.cardId)) {
+      score = 28;
+    } else if (loc.card.effAttack <= 2) {
+      score = 14;
+    } else {
+      return [];
+    }
+  } else if (heroMech === 'flame_princess_mass_burn') {
+    let unburnedEnemy = 0;
+    let minOppLives = Infinity;
+    for (const pid of opponentsOfView(view)) {
+      const op = view.players[pid]!;
+      minOppLives = Math.min(minOppLives, op.lives);
+      for (const z of op.zones) {
+        if (z.creature && cardBurnTokens(z.creature) === 0) unburnedEnemy++;
+      }
+    }
+    if (unburnedEnemy < 2 && minOppLives > 6) return [];
+    score = unburnedEnemy * 10;
+  } else {
+    if (active.additionalCost?.discardFromHand) {
+      // Only discard to hero ability (e.g. BMO 1 dmg) if we have spare cards or finish a kill
+      const targetCreature = abilityTargets.find((t) => t.kind === 'creature');
+      const loc = targetCreature && targetCreature.kind === 'creature' ? findCreatureInView(view, targetCreature.instanceId) : null;
+      if (loc && loc.pid === view.me) return [];
+      const kills = loc ? (loc.card.effDefense - loc.card.damage <= 1) : false;
+      if (!kills && view.myHand.length <= active.additionalCost.discardFromHand) return [];
+      score = kills ? 28 : 8;
+    }
+    if (active.additionalCost?.destroyOwnCreature) {
+      score -= 12;
+    }
   }
   if (score <= 0) return [];
 
@@ -1571,17 +2029,64 @@ function scoreZoneForCreature(
     else if (atk < oppRemDef && oppAtk >= def) score -= 8; // Unfavorable lane
   }
 
-  // Land synergy
-  if (
-    meta.abilities?.some((a) =>
-      a.conditions?.some((c) => c.kind === 'while_on_land_type' && c.landType === land.type),
-    )
-  ) {
-    score += 6;
+  // Land synergy (including cross-land attack_mod multipliers like corn/swamp ×3)
+  let landMatchBonus = 0;
+  let emptyLanePref = 0;
+  for (const ab of meta.abilities ?? []) {
+    for (const eff of allEffectsOf(ab)) {
+      if (eff.op === 'attack_mod' && eff.vs === 'ownZone' && eff.landType) {
+        if (land.type === eff.landType) {
+          landMatchBonus = Math.max(landMatchBonus, 26);
+        } else {
+          const hasMatchingEmpty = me.zones.some(
+            (otherZ, idx) =>
+              idx !== zone &&
+              otherZ.creature === null &&
+              me.lands[idx]?.type === eff.landType &&
+              (!me.lands[idx]!.frozen || card.frozenBypassZones?.includes(idx)),
+          );
+          if (hasMatchingEmpty) landMatchBonus = Math.min(landMatchBonus, -22);
+        }
+      }
+    }
+    for (const cond of allConditionsOfAbility(ab)) {
+      if (cond.kind === 'while_on_land_type') {
+        if (cond.landType === land.type) {
+          landMatchBonus = Math.max(landMatchBonus, 26);
+        } else {
+          const hasMatchingEmpty = me.zones.some(
+            (otherZ, idx) =>
+              idx !== zone &&
+              otherZ.creature === null &&
+              me.lands[idx]?.type === cond.landType &&
+              (!me.lands[idx]!.frozen || card.frozenBypassZones?.includes(idx)),
+          );
+          if (hasMatchingEmpty) landMatchBonus = Math.min(landMatchBonus, -22);
+        }
+      } else if ((cond.kind as string) === 'while_lane_empty_opponent' || (cond.kind as string) === 'while_opponent_zone_empty') {
+        if (!oppCreature) {
+          emptyLanePref = Math.max(emptyLanePref, 18);
+        } else {
+          const hasOpenEnemyEmpty = me.zones.some((otherZ, idx) => {
+            if (idx === zone || otherZ.creature !== null) return false;
+            if (me.lands[idx]!.frozen && !card.frozenBypassZones?.includes(idx)) return false;
+            const otherOpp = opponentZoneForView(view, view.me, idx);
+            return !otherOpp || !view.players[otherOpp.player]?.zones[otherOpp.zone]?.creature;
+          });
+          if (hasOpenEnemyEmpty) emptyLanePref = Math.min(emptyLanePref, -12);
+        }
+      }
+    }
   }
+  score += landMatchBonus + emptyLanePref;
+
+  if (oppCreature && oppCreature.effAttack >= def && creatureHasOnDeathPayoff(deps, meta.id)) {
+    score += 10;
+  }
+
   if (
     zoneBuildings(zState).length > 0 &&
-    meta.abilities?.some((a) => a.conditions?.some((c) => c.kind === 'while_zone_has_building'))
+    meta.abilities?.some((a) => allConditionsOfAbility(a).some((c) => c.kind === 'while_zone_has_building'))
   ) {
     score += 6;
   }
@@ -1589,29 +2094,82 @@ function scoreZoneForCreature(
   return { score, ...(unfreezeWith ? { unfreezeWith } : {}) };
 }
 
-function spellUtilityBonus(view: PlayerView, _deps: BotDeps, meta: CardData, castAbility: AbilitySpec | undefined): number {
+function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, castAbility: AbilitySpec | undefined): number {
   if (!castAbility) return 0;
+  const me = view.players[view.me]!;
+  const mech = castAbility.mechanic ?? '';
   const effs = allEffectsOf(castAbility);
-  if (effs.length === 0) return 4;
+
+  if (mech === 'volcanic_awakening_double_burn' || mech === 'conflagration_burn_damage_draw') {
+    const enemyBurns = enemyCreatureBurnTokensInView(view);
+    if (enemyBurns <= 0) return -100;
+    return 12 + enemyBurns * 5 + meta.cost * 4;
+  }
+  if (mech === 'phoenix_form_resurrect') {
+    const hasDeadCreature = me.discard.some((d) => cardOf(deps, d.cardId)?.type === 'creature');
+    if (!hasDeadCreature) return -100;
+    return 24 + meta.cost * 4;
+  }
+  if (mech === 'trial_by_fire_reveal_play') {
+    return (view.myHand.length <= 2 ? 24 : 16) + meta.cost * 4;
+  }
+
+  if (effs.length === 0) {
+    if (mech === 'discard_then_damage') {
+      const maxOppHand = Math.max(0, ...opponentsOfView(view).map((pid) => view.players[pid]!.handCount));
+      return 8 + maxOppHand * 4 + meta.cost * 4;
+    }
+    return 4;
+  }
+
+  const selfDamage = effs
+    .filter((e) => e.op === 'deal_damage' && e.target && 'kind' in e.target && e.target.kind === 'self_player' && typeof e.amount === 'number')
+    .reduce((sum, e) => sum + ((e as { amount: number }).amount), 0);
+  const gainsActions = effs.some((e) => e.op === 'gain_actions');
+  if (selfDamage > 0 && me.lives <= selfDamage) {
+    return -100;
+  }
+  if (gainsActions && selfDamage > 0) {
+    const hasCardNeedingAction = view.myHand.some((hc) => {
+      if (hc.cardId === meta.id) return false;
+      const cm = cardOf(deps, hc.cardId);
+      if (!cm) return false;
+      const ec = hc.effectiveCost ?? cm.cost;
+      return ec > me.actions && ec <= me.actions + 1;
+    });
+    if (me.lives <= 3 || !hasCardNeedingAction) return -100;
+  }
+
   let bonus = 0;
   for (const eff of effs) {
     if (eff.op === 'heal') {
-      const anyDamaged = view.players[view.me]!.zones.some((z) => z.creature && z.creature.damage > 0);
+      const anyDamaged = me.zones.some((z) => z.creature && z.creature.damage > 0);
       if (!anyDamaged && effs.every((e) => e.op === 'heal')) return -100;
       bonus += 8;
     } else if (eff.op === 'stat_buff' && eff.duration === 'this_turn' && !canAttackThisTurn(view)) {
       return -100;
+    } else if (eff.op === 'grant_discount') {
+      const targetType = eff.cardType;
+      const hasMatching = view.myHand.some((hc) => {
+        const cm = cardOf(deps, hc.cardId);
+        return cm && cm.type === targetType && (hc.effectiveCost ?? cm.cost) >= 2;
+      });
+      if (!hasMatching) return -100;
+      bonus += 16;
+    } else if (eff.op === 'opponent_discards') {
+      const maxOppHand = Math.max(0, ...opponentsOfView(view).map((pid) => view.players[pid]!.handCount));
+      bonus += maxOppHand * 4;
     } else if (eff.op === 'draw_cards' || eff.op === 'destroy' || eff.op === 'deal_damage') {
       bonus += 10;
     } else if (eff.op === 'redistribute_damage') {
-      const damagedCount = view.players[view.me]!.zones.filter((z) => z.creature && z.creature.damage > 0).length;
+      const damagedCount = me.zones.filter((z) => z.creature && z.creature.damage > 0).length;
       if (damagedCount === 0) return -100;
       bonus += 10;
     } else {
       bonus += 6;
     }
   }
-  return bonus + (meta.cost * 5);
+  return bonus + meta.cost * 5;
 }
 
 function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
@@ -1669,9 +2227,44 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
       if (baseEffective > me.actions) continue;
       const reqLands = baseEffective === 0 ? 0 : (meta.landType === 'rainbow' ? baseEffective : Math.max(deps.config.landRequirementPerCard, baseEffective));
       if (!view.anyLand && !landRequirementMet(view, deps, meta.landType, reqLands)) continue;
+      const isFriendlyBuff = meta.abilities?.some(
+        (ab) =>
+          (ab.mechanic && FRIENDLY_LANE_BUFF_BUILDING_MECHANICS.has(ab.mechanic)) ||
+          (ab.kind === 'passive' && !ab.trigger && allEffectsOf(ab).some((e) => e.op === 'stat_buff' && e.stat === 'attack')),
+      );
+      const isEnemyLane = meta.abilities?.some(
+        (ab) =>
+          (ab.mechanic && ENEMY_LANE_BUILDING_MECHANICS.has(ab.mechanic)) ||
+          (ab.kind === 'passive' && ab.trigger === 'on_leave_play'),
+      );
       for (let z = 0; z < me.zones.length; z++) {
         if (me.zones[z]!.building !== null) continue;
-        const score = 10 + meta.cost * 6 + (me.zones[z]!.creature ? 4 : 0);
+        const myCreature = me.zones[z]!.creature;
+        const opp = opponentZoneForView(view, view.me, z);
+        const oppCreature = opp ? view.players[opp.player]?.zones[opp.zone]?.creature : null;
+        let score = 10 + meta.cost * 6;
+        if (isFriendlyBuff) {
+          if (myCreature) {
+            const hasMult =
+              creatureAttackMultiplierBonus(view, deps, view.me, z, myCreature) > 0 ||
+              Boolean(
+                cardOf(deps, myCreature.cardId)?.abilities?.some(
+                  (ab) => ab.mechanic === 'smoldering_tyrant_double_attack' || ab.mechanic === 'raging_phoenix_burn_attack',
+                ),
+              );
+            score += myCreature.effAttack * 4 + (hasMult ? 14 : 6);
+          } else {
+            score -= 6;
+          }
+        } else if (isEnemyLane) {
+          if (oppCreature) {
+            score += 18 + (cardBurnTokens(oppCreature) > 0 ? 10 : 0);
+          } else {
+            score -= 4;
+          }
+        } else if (myCreature) {
+          score += 4;
+        }
         out.push({
           score,
           command: { type: 'play_card', player: view.me, instanceId: card.instanceId, zone: z },
@@ -1708,18 +2301,25 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
 }
 
 function shouldMulligan(view: PlayerView, deps: BotDeps): boolean {
-  let cheapCount = 0;
-  let playableCheapCreature = 0;
+  let playableEarly = 0;
+  let hasCreatureOrDraw = false;
   for (const card of view.myHand) {
     const meta = cardOf(deps, card.cardId);
     if (!meta) continue;
-    if (meta.cost <= 2) {
-      cheapCount++;
-      const landsOk = view.anyLand || meta.cost === 0 || landRequirementMet(view, deps, meta.landType, meta.cost);
-      if (meta.type === 'creature' && landsOk) playableCheapCreature++;
+    const reqLands = meta.cost === 0 ? 0 : (meta.landType === 'rainbow' ? meta.cost : Math.max(deps.config.landRequirementPerCard, meta.cost));
+    const landsOk = view.anyLand || landRequirementMet(view, deps, meta.landType, reqLands);
+    if (meta.cost <= 2 && landsOk) {
+      playableEarly++;
+      if (meta.type === 'creature') hasCreatureOrDraw = true;
+      if (
+        meta.type === 'spell' &&
+        meta.abilities?.some((ab) => allEffectsOf(ab).some((e) => e.op === 'draw_cards'))
+      ) {
+        hasCreatureOrDraw = true;
+      }
     }
   }
-  return cheapCount < 2 || playableCheapCreature === 0;
+  return playableEarly < 2 || !hasCreatureOrDraw;
 }
 
 function pickBestWord(view: PlayerView, deps: BotDeps, setup: { min: number; max: number }): string {
@@ -1783,7 +2383,8 @@ export function decideBotCandidates(view: PlayerView, deps: BotDeps): Command[] 
     ...floopCandidates(view, deps),
     ...heroAbilityCandidates(view, deps),
   ];
-  if (me.actions >= deps.config.extraDrawCost && me.deckCount > 5 && me.handCount < 8) {
+  const preserveHellbent = hasHellbentSynergyOnBoard(view, deps) && view.myHand.length <= 1 && canAttackThisTurn(view);
+  if (!preserveHellbent && me.actions >= deps.config.extraDrawCost && me.deckCount > 5 && me.handCount < 8) {
     scored.push({ score: 15, command: { type: 'draw_extra', player: view.me } });
   }
 
@@ -1795,3 +2396,5 @@ export function decideBotCandidates(view: PlayerView, deps: BotDeps): Command[] 
 export function decideBotCommand(view: PlayerView, deps: BotDeps): Command | null {
   return decideBotCandidates(view, deps)[0] ?? null;
 }
+
+export { planBotCandidates, maskStateForBot, evaluateStateForBot } from './bot-planner';

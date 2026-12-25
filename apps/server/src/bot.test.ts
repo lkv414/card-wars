@@ -8,6 +8,7 @@ import {
   decideBotCommand,
   isBeneficialAbility,
   opponentZoneForView,
+  planBotCandidates,
 } from './bot';
 import { config } from './config';
 
@@ -762,5 +763,467 @@ describe('бот', () => {
     if (cmd && cmd.type === 'resolve_choice') {
       expect(cmd.answer.targets?.[0]).toEqual({ kind: 'creature', instanceId: 'c_p4_z3' });
     }
+  });
+});
+
+describe('продвинутый бот и планировщик (bot-planner)', () => {
+  function buildLegalDeck(extraCards: string[]): string[] {
+    const counts = new Map<string, number>();
+    const out: string[] = [];
+    for (const cid of extraCards) {
+      const c = counts.get(cid) ?? 0;
+      if (c >= config.copyLimit) continue;
+      counts.set(cid, c + 1);
+      out.push(cid);
+    }
+    const pool = [...deckPresets[0]!.deck, ...deckPresets[1]!.deck];
+    for (const cid of pool) {
+      if (out.length >= config.deckSize) break;
+      const c = counts.get(cid) ?? 0;
+      if (c >= config.copyLimit) continue;
+      counts.set(cid, c + 1);
+      out.push(cid);
+    }
+    return out;
+  }
+
+  function makeCustomMatch(
+    p1Hero: string,
+    p1Lands: Array<'corn' | 'blue' | 'good' | 'ice' | 'sand' | 'swamp' | 'lava'>,
+    p1Cards: string[],
+    p2Hero = deckPresets[0]!.heroId,
+    p2Lands: Array<'corn' | 'blue' | 'good' | 'ice' | 'sand' | 'swamp' | 'lava'> = ['corn', 'corn', 'corn', 'corn'],
+    p2Cards?: string[],
+    seed = 777,
+  ): MatchState {
+    const fallbackP2 = deckPresets[0]!.deck;
+    const { state } = createMatch(deps, {
+      players: [
+        { id: 'p1', nickname: 'Бот', heroId: p1Hero, lands: p1Lands, deck: buildLegalDeck(p1Cards) },
+        { id: 'p2', nickname: 'Соперник', heroId: p2Hero, lands: p2Lands, deck: p2Cards ? buildLegalDeck(p2Cards) : [...fallbackP2] },
+      ],
+      seed,
+    });
+    return structuredClone(skipMulliganAll(state));
+  }
+
+  function rep(cardId: string, n: number): string[] {
+    return Array.from({ length: n }, () => cardId);
+  }
+
+  function putCardOnField(
+    state: MatchState,
+    pid: string,
+    cardId: string,
+    zone: number,
+    slot: 'creature' | 'building',
+    extra: Partial<MatchState['instances'][string]> = {},
+  ): string {
+    const id = `test_${pid}_${slot}_${zone}_${Object.keys(state.instances).length}`;
+    state.instances[id] = {
+      id,
+      cardId,
+      controller: pid,
+      owner: pid,
+      location: 'field',
+      zone,
+      slot,
+      flipped: false,
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      burnTokens: 0,
+      playedTurn: state.turn,
+      ...extra,
+    };
+    const z = state.players[pid]!.zones[zone]!;
+    if (slot === 'creature') z.creature = id;
+    else {
+      z.building = id;
+      z.buildings = [id];
+    }
+    return id;
+  }
+
+  function setHand(state: MatchState, pid: string, cardIds: string[]): string[] {
+    const p = state.players[pid]!;
+    for (const oldId of p.hand) {
+      delete state.instances[oldId];
+    }
+    p.hand = [];
+    return cardIds.map((cid, idx) => {
+      const id = `hand_${pid}_${idx}_${cid}`;
+      state.instances[id] = {
+        id,
+        cardId: cid,
+        controller: pid,
+        owner: pid,
+        location: 'hand',
+        zone: null,
+        slot: null,
+        flipped: false,
+        damage: 0,
+        shield: 0,
+        bonusAttack: 0,
+        bonusDefense: 0,
+        burnTokens: 0,
+        playedTurn: null,
+      };
+      p.hand.push(id);
+      return id;
+    });
+  }
+
+  it('сортирует pending.validTargets по оценке, а не берёт первый элемент вслепую', () => {
+    const state = makeCustomMatch(
+      'baby-finn-and-jake-0f76fdc',
+      ['swamp', 'swamp', 'corn', 'corn'],
+      rep('cool-baby-4b8e6d3', 40),
+    );
+    const weakId = putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 0, 'creature');
+    const walkerId = putCardOnField(state, 'p1', 'immortal-corn-walker-41a53c6', 2, 'creature');
+
+    const baseView = viewFor(deps, state, 'p1');
+    const pendingView: PlayerView = {
+      ...baseView,
+      pending: {
+        player: 'p1',
+        kind: 'target',
+        askIndex: 0,
+        askCount: 1,
+        instanceId: null,
+        abilityIndex: 0,
+        validTargets: [
+          { kind: 'creature', instanceId: weakId },
+          { kind: 'creature', instanceId: walkerId },
+        ],
+      },
+    };
+    const cmd = decideBotCommand(pendingView, deps);
+    expect(cmd?.type).toBe('resolve_choice');
+    if (cmd && cmd.type === 'resolve_choice') {
+      expect(cmd.answer.targets?.[0]).toEqual({ kind: 'creature', instanceId: walkerId });
+    }
+  });
+
+  it('ставит Бессмертного маисового ходока на кукурузу, а Медведя пирата на болото', () => {
+    const state = makeCustomMatch(
+      'baby-finn-and-jake-0f76fdc',
+      ['swamp', 'swamp', 'corn', 'corn'],
+      [...rep('immortal-corn-walker-41a53c6', 3), ...rep('corn-pirate-ea12ca5', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.players.p1!.actions = 2;
+    const [walkerInstId] = setHand(state, 'p1', ['immortal-corn-walker-41a53c6']);
+    const view1 = viewFor(deps, state, 'p1');
+    const cmd1 = decideBotCommand(view1, deps);
+    expect(cmd1?.type).toBe('play_card');
+    if (cmd1 && cmd1.type === 'play_card') {
+      expect(cmd1.instanceId).toBe(walkerInstId);
+      expect(state.players.p1!.lands[cmd1.zone!]!.type).toBe('corn');
+    }
+
+    const state2 = makeCustomMatch(
+      'baby-finn-and-jake-0f76fdc',
+      ['corn', 'corn', 'swamp', 'swamp'],
+      [...rep('corn-pirate-ea12ca5', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state2.players.p1!.actions = 2;
+    const [pirateInstId] = setHand(state2, 'p1', ['corn-pirate-ea12ca5']);
+    const view2 = viewFor(deps, state2, 'p1');
+    const cmd2 = decideBotCommand(view2, deps);
+    expect(cmd2?.type).toBe('play_card');
+    if (cmd2 && cmd2.type === 'play_card') {
+      expect(cmd2.instanceId).toBe(pirateInstId);
+      expect(state2.players.p1!.lands[cmd2.zone!]!.type).toBe('swamp');
+    }
+  });
+
+  it('Малыши Финн и Джейк бафают +3 на x3-существо через planBotCandidates', () => {
+    const state = makeCustomMatch(
+      'baby-finn-and-jake-0f76fdc',
+      ['swamp', 'swamp', 'corn', 'corn'],
+      rep('cool-baby-4b8e6d3', 40),
+    );
+    state.round = 2;
+    state.turn = 3;
+    const weakId = putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 0, 'creature');
+    const walkerId = putCardOnField(state, 'p1', 'immortal-corn-walker-41a53c6', 2, 'creature');
+    setHand(state, 'p1', []);
+    state.players.p1!.actions = 0;
+
+    const goRes = applyCommand(state, { type: 'go_battle', player: 'p1' }, deps);
+    expect(goRes.ok).toBe(true);
+    if (!goRes.ok) return;
+    if (goRes.state.pending?.player === 'p1') {
+      const pView = viewFor(deps, goRes.state, 'p1');
+      const planned = planBotCandidates(goRes.state, 'p1', pView, deps);
+      expect(planned[0]?.type).toBe('resolve_choice');
+      if (planned[0] && planned[0].type === 'resolve_choice') {
+        expect(planned[0].answer.targets?.[0]).toEqual({ kind: 'creature', instanceId: walkerId });
+        expect(planned[0].answer.targets?.[0]).not.toEqual({ kind: 'creature', instanceId: weakId });
+      }
+    }
+  });
+
+  it('ставит Гейзерную пушку на линию Тлеющего тирана, а не на пустую землю', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('geyser-cannon-c5841fb', 3), ...rep('smoldering-tyrant-1100d33', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    putCardOnField(state, 'p1', 'smoldering-tyrant-1100d33', 2, 'creature');
+    setHand(state, 'p1', ['geyser-cannon-c5841fb']);
+    state.players.p1!.actions = 1;
+
+    const view = viewFor(deps, state, 'p1');
+    const cmd = decideBotCommand(view, deps);
+    expect(cmd?.type).toBe('play_card');
+    if (cmd && cmd.type === 'play_card') {
+      expect(cmd.zone).toBe(2);
+    }
+  });
+
+  it('Смерть с 2 синими + 2 лавами и синим заклинанием в руке сначала переворачивает лаву', () => {
+    const state = makeCustomMatch(
+      'death-8c73b80',
+      ['blue', 'blue', 'lava', 'lava'],
+      [...rep('gnome-snot-077c28d', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    setHand(state, 'p1', ['gnome-snot-077c28d']);
+    state.players.p1!.actions = 2;
+
+    const baseView = viewFor(deps, state, 'p1');
+    const pendingView: PlayerView = {
+      ...baseView,
+      pending: {
+        player: 'p1',
+        kind: 'target',
+        askIndex: 0,
+        askCount: 1,
+        instanceId: null,
+        abilityIndex: 0,
+      },
+    };
+    const cmd = decideBotCommand(pendingView, deps);
+    expect(cmd?.type).toBe('resolve_choice');
+    if (cmd && cmd.type === 'resolve_choice') {
+      const pick = cmd.answer.targets?.[0];
+      expect(pick?.kind).toBe('landscape');
+      if (pick && pick.kind === 'landscape') {
+        expect(state.players.p1!.lands[pick.zone]!.type).toBe('lava');
+      }
+    }
+  });
+
+  it('находит летал Крепким рукопожатием, но отказывается от него при самоубийстве', () => {
+    const lethalState = makeCustomMatch(
+      'death-8c73b80',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('firm-handshake-975645a', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    lethalState.round = 2;
+    lethalState.turn = 3;
+    lethalState.players.p1!.lives = 10;
+    lethalState.players.p2!.lives = 5;
+    lethalState.players.p1!.actions = 2;
+    const [handshakeId] = setHand(lethalState, 'p1', ['firm-handshake-975645a']);
+
+    const lethalView = viewFor(deps, lethalState, 'p1');
+    const lethalPlanned = planBotCandidates(lethalState, 'p1', lethalView, deps);
+    expect(lethalPlanned[0]?.type).toBe('play_card');
+    if (lethalPlanned[0] && lethalPlanned[0].type === 'play_card') {
+      expect(lethalPlanned[0].instanceId).toBe(handshakeId);
+    }
+
+    const suicideState = structuredClone(lethalState);
+    suicideState.players.p1!.lives = 5;
+    suicideState.players.p2!.lives = 10;
+    const suicideView = viewFor(deps, suicideState, 'p1');
+    const suicidePlanned = planBotCandidates(suicideState, 'p1', suicideView, deps);
+    // Refuses the suicidal spell; picks Death's free 4-damage flip instead of wasting the turn.
+    expect(suicidePlanned[0]?.type).not.toBe('play_card');
+    expect(suicidePlanned[0]?.type).toBe('hero_ability');
+  });
+
+  it('Хансон Абадир с Демонолопендарой жертвует Козлика Сатаны, а не сильного бойца', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('demonolopendara-272c40a', 3), ...rep('kozlik-satany-e606e8e', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.actions = 0;
+    putCardOnField(state, 'p1', 'demonolopendara-272c40a', 0, 'creature');
+    const goatId = putCardOnField(state, 'p1', 'kozlik-satany-e606e8e', 1, 'creature');
+    putCardOnField(state, 'p1', 'xylophonosaurus-6a47799', 2, 'creature');
+    setHand(state, 'p1', []);
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type).toBe('hero_ability');
+    if (planned[0] && planned[0].type === 'hero_ability') {
+      expect(planned[0].targets?.[0]).toEqual({ kind: 'creature', instanceId: goatId });
+    }
+  });
+
+  it('не подглядывает в скрытую руку соперника и колоды (anti-cheating)', () => {
+    const baseState = makeCustomMatch(
+      'death-8c73b80',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('cool-baby-4b8e6d3', 20), ...rep('firm-handshake-975645a', 10), ...rep('witch-slap-15e0096', 10)],
+    );
+    baseState.round = 2;
+    baseState.turn = 3;
+    baseState.players.p1!.actions = 2;
+    setHand(baseState, 'p1', ['cool-baby-4b8e6d3', 'fantomnyy-mladenets-cf9c417', 'firm-handshake-975645a']);
+
+    const mutated = structuredClone(baseState);
+    // Swap every hidden deck card and opponent hand card to completely different cards
+    for (const pid of mutated.order) {
+      for (const instId of mutated.players[pid]!.deck) {
+        mutated.instances[instId]!.cardId = 'giant-red-salamander-cb355ff';
+      }
+    }
+    for (const instId of mutated.players.p2!.hand) {
+      mutated.instances[instId]!.cardId = 'xylophonosaurus-6a47799';
+    }
+    mutated.rng = { s: 999_999 };
+
+    const viewBase = viewFor(deps, baseState, 'p1');
+    const viewMut = viewFor(deps, mutated, 'p1');
+    const planBase = planBotCandidates(baseState, 'p1', viewBase, deps);
+    const planMut = planBotCandidates(mutated, 'p1', viewMut, deps);
+
+    expect(planMut[0]).toEqual(planBase[0]);
+  });
+
+  it('укладывается в бюджет производительности (20 вызовов planBotCandidates < 1000мс)', () => {
+    const state = makeCustomMatch(
+      'death-8c73b80',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('cool-baby-4b8e6d3', 10), ...rep('fantomnyy-mladenets-cf9c417', 10), ...rep('firm-handshake-975645a', 10), ...rep('sword-river-59e6cd9', 10)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.actions = 2;
+    putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 0, 'creature');
+    putCardOnField(state, 'p2', 'cool-baby-4b8e6d3', 1, 'creature');
+    const view = viewFor(deps, state, 'p1');
+
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) {
+      const res = planBotCandidates(state, 'p1', view, deps);
+      expect(res.length).toBeGreaterThan(0);
+    }
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it('блокирует смертельную атаку соперника на ответном ходу (1.5-ply lethal blocking)', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('kozlik-satany-e606e8e', 3), ...rep('fantomnyy-mladenets-cf9c417', 3)],
+      deckPresets[0]!.heroId,
+      ['corn', 'corn', 'corn', 'corn'],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.lives = 6;
+    state.players.p2!.lives = 20;
+    state.players.p1!.actions = 0;
+    // Enemy has Immortal Corn Walker on corn in zone 0 (= 6 lethal face damage against p1 zone 3).
+    putCardOnField(state, 'p2', 'immortal-corn-walker-41a53c6', 0, 'creature');
+    // Kozlik (1/4, cost 0) survives the 2-dmg retaliation during p1's combat and stays up to block p2's 6-dmg reply!
+    const [blockerId] = setHand(state, 'p1', ['kozlik-satany-e606e8e']);
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type).toBe('play_card');
+    if (planned[0] && planned[0].type === 'play_card') {
+      expect(planned[0].instanceId).toBe(blockerId);
+      // Must mirror p2 zone 0 → p1 zone 3 to block lethal!
+      expect(planned[0].zone).toBe(3);
+    }
+  });
+
+  it('приоритизирует снятие опасного пассивного движка вместо обычного существа с теми же статами', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('all-metal-racket-dbf0f7c', 3), ...rep('cool-baby-4b8e6d3', 3)],
+    );
+    state.round = 2;
+    state.turn = 3;
+    state.players.p1!.actions = 0;
+    // Mirror blockers so neither enemy creature has empty-lane bonus; both are effectively 1/2 remaining.
+    putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 3, 'creature');
+    putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 1, 'creature');
+    const benignId = putCardOnField(state, 'p2', 'cool-baby-4b8e6d3', 0, 'creature', { damage: 0 });
+    const engineId = putCardOnField(state, 'p2', 'demonolopendara-272c40a', 2, 'creature', { damage: 2 });
+    const [racketId] = setHand(state, 'p1', ['all-metal-racket-dbf0f7c']);
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]?.type).toBe('play_card');
+    if (planned[0] && planned[0].type === 'play_card') {
+      expect(planned[0].instanceId).toBe(racketId);
+      expect(planned[0].targets?.[0]).toEqual({ kind: 'creature', instanceId: engineId });
+      expect(planned[0].targets?.[0]).not.toEqual({ kind: 'creature', instanceId: benignId });
+    }
+  });
+
+  it('тяжёлый поздний стол (8 существ + 4 здания + ожоги): 20 вызовов planBotCandidates < 600мс', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['lava', 'lava', 'lava', 'lava'],
+      [
+        ...rep('demonolopendara-272c40a', 3),
+        ...rep('raging-phoenix-dac392a', 3),
+        ...rep('vulkanogolovyy-f1a1947', 3),
+        ...rep('fire-dog-386e256', 3),
+        ...rep('kozlik-satany-e606e8e', 3),
+        ...rep('prizrachnaya-pechnaya-84b90dc', 3),
+        ...rep('geyser-cannon-c5841fb', 3),
+      ],
+      'death-8c73b80',
+      ['lava', 'lava', 'lava', 'lava'],
+    );
+    state.round = 5;
+    state.turn = 9;
+    state.players.p1!.actions = 2;
+    state.players.p1!.lives = 16;
+    state.players.p2!.lives = 15;
+    state.players.p2!.burnTokens = 3;
+
+    // 8 creatures + 4 buildings + burn tokens across the entire board.
+    putCardOnField(state, 'p1', 'demonolopendara-272c40a', 0, 'creature', { burnTokens: 1 });
+    putCardOnField(state, 'p1', 'raging-phoenix-dac392a', 1, 'creature', { burnTokens: 1 });
+    putCardOnField(state, 'p1', 'vulkanogolovyy-f1a1947', 2, 'creature');
+    putCardOnField(state, 'p1', 'kozlik-satany-e606e8e', 3, 'creature');
+    putCardOnField(state, 'p1', 'prizrachnaya-pechnaya-84b90dc', 0, 'building');
+    putCardOnField(state, 'p1', 'geyser-cannon-c5841fb', 1, 'building');
+
+    putCardOnField(state, 'p2', 'raging-phoenix-dac392a', 0, 'creature', { burnTokens: 2 });
+    putCardOnField(state, 'p2', 'fire-dog-386e256', 1, 'creature', { burnTokens: 1 });
+    putCardOnField(state, 'p2', 'smoldering-tyrant-1100d33', 2, 'creature', { burnTokens: 2 });
+    putCardOnField(state, 'p2', 'ash-construct-ac283f6', 3, 'creature', { burnTokens: 1 });
+    putCardOnField(state, 'p2', 'flaming-huts-4c44785', 0, 'building');
+    putCardOnField(state, 'p2', 'lava-canals-eca8e1b', 2, 'building');
+
+    setHand(state, 'p1', ['fire-dog-386e256', 'pozharishche-094e6d4', 'unempty-coffin-21be9ab']);
+    const view = viewFor(deps, state, 'p1');
+
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) {
+      const res = planBotCandidates(state, 'p1', view, deps);
+      expect(res.length).toBeGreaterThan(0);
+    }
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(600);
   });
 });

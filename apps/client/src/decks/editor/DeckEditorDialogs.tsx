@@ -37,9 +37,12 @@ export function DeckEditorDialogs({
   confirmClear,
   onCloseConfirmClear,
   onConfirmClear,
-  confirmReroll,
-  onCloseConfirmReroll,
-  onConfirmReroll,
+  smartFillOpen,
+  smartFillLock,
+  smartFillBusy,
+  onToggleSmartFillLock,
+  onCloseSmartFill,
+  onConfirmSmartFill,
   onAddCard,
   onRemoveLastCopy,
 }: {
@@ -69,9 +72,12 @@ export function DeckEditorDialogs({
   confirmClear: boolean;
   onCloseConfirmClear: () => void;
   onConfirmClear: () => void;
-  confirmReroll: boolean;
-  onCloseConfirmReroll: () => void;
-  onConfirmReroll: () => void;
+  smartFillOpen: boolean;
+  smartFillLock: boolean;
+  smartFillBusy: boolean;
+  onToggleSmartFillLock: (locked: boolean) => void;
+  onCloseSmartFill: () => void;
+  onConfirmSmartFill: () => void;
   onAddCard: (card: CardData) => void;
   onRemoveLastCopy: (cardId: string) => void;
 }) {
@@ -416,31 +422,65 @@ export function DeckEditorDialogs({
       </CwDialog>
 
       <CwDialog
-        open={confirmReroll}
+        open={smartFillOpen}
         onClose={() => {
           soundEngine.playModalClose();
-          onCloseConfirmReroll();
+          onCloseSmartFill();
         }}
         onOpen={() => soundEngine.playModalOpen()}
-        title="Пересобрать колоду случайно?"
-        titleId="reroll-deck-dialog-title"
+        title="Умный подбор колоды"
+        titleId="smart-fill-dialog-title"
       >
         <div className="cw-dialog__body">
           <p className="hint">
-            В колоде уже {draft.cards.length} карт. Все текущие карты будут заменены сбалансированным случайным набором под выбранные земли.
+            {draft.cards.length === 0
+              ? 'Колода пустая — подберём готовую сильную сборку из 40 карт по данным обучения (комбо, лупы и кривая стоимости).'
+              : draft.cards.length >= CONFIG.deckSize
+                ? `В колоде уже ${draft.cards.length} карт. Пересобрать её умно с нуля по данным обучения?`
+                : `Выбрано опорных карт: ${draft.cards.length} — они останутся в колоде, а оставшиеся ${CONFIG.deckSize - draft.cards.length} слотов будут подобраны по комбо и синергиям.`}
           </p>
+          <label
+            htmlFor="smart-fill-lock-hero-lands"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginTop: '12px',
+              cursor: 'pointer',
+              minHeight: '36px',
+            }}
+          >
+            <input
+              id="smart-fill-lock-hero-lands"
+              name="lockHeroAndLands"
+              type="checkbox"
+              checked={smartFillLock}
+              onChange={(e) => onToggleSmartFillLock(e.target.checked)}
+            />
+            <span>Не менять земли и героя</span>
+          </label>
         </div>
         <div className="cw-dialog__actions">
           <button
             type="button"
             autoFocus={!isCoarsePointer}
             className="cw-btn-3d btn-dark btn-sm"
-            onClick={onCloseConfirmReroll}
+            onClick={onCloseSmartFill}
           >
             Отмена
           </button>
-          <button type="button" className="cw-btn-3d btn-orange btn-sm" onClick={onConfirmReroll}>
-            <IconDice size={14} /> Заполнить заново
+          <button
+            type="button"
+            disabled={smartFillBusy}
+            className="cw-btn-3d btn-orange btn-sm"
+            onClick={onConfirmSmartFill}
+          >
+            <IconDice size={14} />{' '}
+            {smartFillBusy
+              ? 'Подбираем…'
+              : draft.cards.length >= CONFIG.deckSize
+                ? 'Пересобрать умно'
+                : 'Сгенерировать'}
           </button>
         </div>
       </CwDialog>

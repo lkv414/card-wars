@@ -9,11 +9,11 @@ import {
 import { CONFIG } from '@card-wars/protocol';
 import { catalog, heroes, type CardData, type LandType } from '@card-wars/content';
 import {
-  generateRandomDeck,
   trimCardsToPool,
   validateSavedDeck,
   type SavedDeck,
 } from '../decks';
+import { buildSmartDeck, loadSmartDeckData } from './smartDeck';
 import { soundEngine } from '../sound/SoundEngine';
 import {
   IconArrowLeft,
@@ -193,7 +193,9 @@ export function DeckEditor({
   const [filtersModalOpen, setFiltersModalOpen] = useState(false);
   const [inspectedCard, setInspectedCard] = useState<CardData | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [confirmReroll, setConfirmReroll] = useState(false);
+  const [smartFillOpen, setSmartFillOpen] = useState(false);
+  const [smartFillLock, setSmartFillLock] = useState(false);
+  const [smartFillBusy, setSmartFillBusy] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -358,24 +360,47 @@ export function DeckEditor({
     setOpenLandSlot(index);
   }, []);
 
-  const handleRandomFill = useCallback(() => {
-    if (draft.cards.length >= CONFIG.deckSize) {
-      setConfirmReroll(true);
-      return;
-    }
-    const prevCount = draft.cards.length;
-    const newCards = generateRandomDeck(draft.heroId, draft.lands, draft.cards, activePoolLimits ?? undefined);
-    setDraft((d) => ({ ...d, cards: newCards }));
-    const added = newCards.length - prevCount;
-    showToast(added > 0 ? `Добавлено ${added} карт(ы)` : 'Колода уже полная');
-  }, [activePoolLimits, draft.cards, draft.heroId, draft.lands, showToast]);
+  const handleOpenSmartFill = useCallback(() => {
+    setSmartFillOpen(true);
+  }, []);
 
-  const handleRerollConfirmed = useCallback(() => {
-    const newCards = generateRandomDeck(draft.heroId, draft.lands, [], activePoolLimits ?? undefined);
-    setDraft((d) => ({ ...d, cards: newCards }));
-    setConfirmReroll(false);
-    showToast(`Колода пересобрана (${newCards.length} карт)`);
-  }, [activePoolLimits, draft.heroId, draft.lands, showToast]);
+  const handleConfirmSmartFill = useCallback(async () => {
+    if (smartFillBusy) return;
+    setSmartFillBusy(true);
+    try {
+      const data = await loadSmartDeckData();
+      const seedCards = draft.cards.length >= CONFIG.deckSize ? [] : draft.cards;
+      const result = buildSmartDeck({
+        seedCards,
+        heroId: draft.heroId,
+        lands: draft.lands,
+        lockHeroAndLands: smartFillLock,
+        poolLimits: activePoolLimits,
+        data,
+      });
+      setDraft((d) => ({
+        ...d,
+        heroId: result.heroId,
+        lands: result.lands,
+        landIds: result.lands.map((lt, i) => (lt === d.lands[i] ? (d.landIds?.[i] ?? null) : null)),
+        cards: result.cards,
+      }));
+      setSmartFillOpen(false);
+      soundEngine.playDeckSave();
+      const parts: string[] = [];
+      if (seedCards.length === 0) parts.push(`Собрана колода (${result.cards.length} карт)`);
+      else parts.push(`Добавлено ${result.addedCount} карт`);
+      if (result.matchedComboNames.length > 0) parts.push(`комбо: ${result.matchedComboNames[0]}`);
+      if (result.landsAdjusted) parts.push('земли подобраны');
+      if (result.heroAdjusted) parts.push('герой подобран');
+      showToast(parts.join(' · '), 2800);
+    } catch {
+      soundEngine.playError();
+      showToast('Не удалось загрузить базу умного подбора', 2200);
+    } finally {
+      setSmartFillBusy(false);
+    }
+  }, [activePoolLimits, draft.cards, draft.heroId, draft.lands, showToast, smartFillBusy, smartFillLock]);
 
   const handleTrimPool = useCallback(() => {
     if (!activePoolLimits) return;
@@ -560,7 +585,7 @@ export function DeckEditor({
         onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
         onSave={save}
         onViewModeChange={setDeckViewMode}
-        onRandomFill={handleRandomFill}
+        onSmartFill={handleOpenSmartFill}
         onConfirmClear={() => setConfirmClear(true)}
         onTrimPool={handleTrimPool}
         onAddCard={addCard}
@@ -681,9 +706,12 @@ export function DeckEditor({
           setConfirmClear(false);
           showToast('Колода очищена');
         }}
-        confirmReroll={confirmReroll}
-        onCloseConfirmReroll={() => setConfirmReroll(false)}
-        onConfirmReroll={handleRerollConfirmed}
+        smartFillOpen={smartFillOpen}
+        smartFillLock={smartFillLock}
+        smartFillBusy={smartFillBusy}
+        onToggleSmartFillLock={setSmartFillLock}
+        onCloseSmartFill={() => setSmartFillOpen(false)}
+        onConfirmSmartFill={() => { void handleConfirmSmartFill(); }}
         onAddCard={addCard}
         onRemoveLastCopy={removeLastCopyOfCard}
       />

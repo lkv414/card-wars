@@ -102,7 +102,7 @@ export function DeckEditorDeckPanel({
   onNameChange,
   onSave,
   onViewModeChange,
-  onRandomFill,
+  onSmartFill,
   onConfirmClear,
   onTrimPool,
   onAddCard,
@@ -125,7 +125,7 @@ export function DeckEditorDeckPanel({
   onNameChange: (name: string) => void;
   onSave: () => void;
   onViewModeChange: (mode: 'grid' | 'list') => void;
-  onRandomFill: () => void;
+  onSmartFill: () => void;
   onConfirmClear: () => void;
   onTrimPool: () => void;
   onAddCard: (card: CardData) => void;
@@ -237,11 +237,11 @@ export function DeckEditorDeckPanel({
           <button
             type="button"
             className="cw-random-btn cw-btn-3d btn-orange btn-sm"
-            onClick={onRandomFill}
-            title={isDeckFull ? 'Пересобрать колоду случайно' : 'Заполнить колоду случайными картами'}
-            aria-label={isDeckFull ? 'Пересобрать колоду случайно' : 'Случайный набор'}
+            onClick={onSmartFill}
+            title={isDeckFull ? 'Пересобрать колоду по комбо и синергиям' : 'Умный автодобор колоды вокруг выбранных карт'}
+            aria-label={isDeckFull ? 'Умный подбор: пересобрать колоду' : 'Умный подбор'}
           >
-            <IconDice size={14} /> <span className="cw-utility-btn-label">Случайный</span>
+            <IconDice size={14} /> <span className="cw-utility-btn-label">Умный подбор</span>
           </button>
 
           <button
@@ -295,8 +295,8 @@ export function DeckEditorDeckPanel({
             {groupedDeck.length === 0 ? (
               <div className="cw-grouped-empty">
                 <p>В колоде пока нет карт</p>
-                <button type="button" className="cw-btn-3d btn-orange btn-sm" onClick={onRandomFill}>
-                  <IconDice size={14} /> Заполнить случайно
+                <button type="button" className="cw-btn-3d btn-orange btn-sm" onClick={onSmartFill}>
+                  <IconDice size={14} /> Собрать умно
                 </button>
               </div>
             ) : (

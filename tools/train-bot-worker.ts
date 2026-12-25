@@ -56,7 +56,17 @@ const PHYSICAL_LANDS: PhysicalLand[] = ['corn', 'blue', 'good', 'ice', 'sand', '
 const MAX_STEPS_PER_GAME = 220;
 const MAX_PAIRS_CARDS_PER_PLAYER = 16;
 const MAX_TRIPLES_CARDS_PER_PLAYER = 9;
+const MAX_EXPAND_CARDS_PER_PLAYER = 12;
 const TRIPLES_PRUNE_THRESHOLD = 250_000;
+const QUADS_PRUNE_THRESHOLD = 200_000;
+const LOOPS_PRUNE_THRESHOLD = 120_000;
+
+const ALL_LAND_PAIRS: Array<[PhysicalLand, PhysicalLand]> = [];
+for (let i = 0; i < PHYSICAL_LANDS.length; i++) {
+  for (let j = i + 1; j < PHYSICAL_LANDS.length; j++) {
+    ALL_LAND_PAIRS.push([PHYSICAL_LANDS[i]!, PHYSICAL_LANDS[j]!]);
+  }
+}
 
 // Purely data-driven mechanic recipes (zero hardcoded card IDs).
 const ARCHETYPE_RECIPES: ArchetypeRecipe[] = [
@@ -128,14 +138,6 @@ type KothSeedChallengersJob = {
   cardPower?: Record<string, number>;
 };
 
-type KothGauntletJob = {
-  job: 'koth_gauntlet';
-  king: DeckSpec;
-  opponents: Array<{ label: string; deck: DeckSpec }>;
-  pairsPerOpponent: number;
-  seedOffset: number;
-};
-
 type KothEvalTask = {
   idx: number;
   vsKingPairs: number;
@@ -157,6 +159,16 @@ type KothTitleMatchJob = {
   king: DeckSpec;
   pairsCount: number;
   seedOffset: number;
+  usePlanner?: boolean;
+};
+
+type KothGauntletJob = {
+  job: 'koth_gauntlet';
+  king: DeckSpec;
+  opponents: Array<{ label: string; deck: DeckSpec }>;
+  pairsPerOpponent: number;
+  seedOffset: number;
+  usePlanner?: boolean;
 };
 
 type StatsJob = {
@@ -167,6 +179,10 @@ type StatsJob = {
   seedDecks?: DeckSpec[];
   kothDecks?: DeckSpec[];
   archetypeChampions?: DeckSpec[];
+  comboPackages?: string[][];
+  cardPower?: Record<string, number>;
+  expandTriples?: string[];
+  runtimeWeights?: Partial<BotEvalWeights>;
 };
 
 type SpsaEvalJob = {
@@ -214,7 +230,22 @@ function shuffle<T>(arr: T[], rand: () => number): T[] {
   return out;
 }
 
-// --- Data-driven Mechanic Tagging (ZERO hardcoded card IDs) ---
+function sortedPairKey(a: PhysicalLand, b: PhysicalLand): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function landMixSignature(lands: PhysicalLand[]): string {
+  const counts = new Map<PhysicalLand, number>();
+  for (const l of lands) counts.set(l, (counts.get(l) ?? 0) + 1);
+  if (counts.size === 4) return '4-distinct';
+  if (counts.size === 3) return '3-distinct';
+  return [...counts.entries()]
+    .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+    .map(([l, n]) => `${l}x${n}`)
+    .join('+');
+}
+
+// --- Data-driven Mechanic Tagging & Cross-Land Bridge Graph (ZERO hardcoded card IDs) ---
 
 function tagEffects(effs: EffectSpec[], out: Set<MechanicTag>): void {
   for (const eff of effs) {
@@ -345,9 +376,45 @@ function tagAbilities(abs: AbilitySpec[] | undefined, out: Set<MechanicTag>): vo
   }
 }
 
+function extractCrossLandRefs(abilities: AbilitySpec[] | undefined, ownLand: LandType): {
+  refs: Set<PhysicalLand>;
+  wantsDistinct: boolean;
+} {
+  const refs = new Set<PhysicalLand>();
+  let wantsDistinct = false;
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (rec.kind === 'while_distinct_lands' || rec.kind === 'per_distinct_lands') {
+      wantsDistinct = true;
+    }
+    if (rec.kind === 'per_lands' && !rec.landType) {
+      wantsDistinct = true;
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if ((k === 'landType' || k === 'zoneLandType') && typeof v === 'string' && v !== 'rainbow' && v !== 'chosen') {
+        const pl = v as PhysicalLand;
+        if (PHYSICAL_LANDS.includes(pl) && pl !== ownLand) {
+          refs.add(pl);
+        }
+      } else {
+        walk(v);
+      }
+    }
+  };
+  walk(abilities);
+  return { refs, wantsDistinct };
+}
+
 const cardTags = new Map<string, Set<MechanicTag>>();
 const cardsByLand = new Map<LandType, string[]>();
 const landTagCounts = new Map<PhysicalLand, Map<MechanicTag, number>>();
+const bridgePairs = new Map<string, string[]>();
+const distinctLandCards: string[] = [];
 
 for (const lt of PHYSICAL_LANDS) {
   landTagCounts.set(lt, new Map());
@@ -365,6 +432,34 @@ for (const c of cards) {
     tags.add('action_ramp');
   }
   cardTags.set(c.id, tags);
+
+  const { refs, wantsDistinct } = extractCrossLandRefs(c.abilities, c.landType);
+  if (wantsDistinct) {
+    distinctLandCards.push(c.id);
+    tags.add('cross_land');
+  }
+  if (refs.size > 0) {
+    tags.add('cross_land');
+    if (c.landType !== 'rainbow') {
+      for (const targetLand of refs) {
+        const pk = sortedPairKey(c.landType as PhysicalLand, targetLand);
+        const arr = bridgePairs.get(pk) ?? [];
+        arr.push(c.id);
+        bridgePairs.set(pk, arr);
+      }
+    } else {
+      // Rainbow card referencing a physical land pairs well with every other physical land.
+      for (const targetLand of refs) {
+        for (const other of PHYSICAL_LANDS) {
+          if (other === targetLand) continue;
+          const pk = sortedPairKey(targetLand, other);
+          const arr = bridgePairs.get(pk) ?? [];
+          arr.push(c.id);
+          bridgePairs.set(pk, arr);
+        }
+      }
+    }
+  }
 
   if (c.landType !== 'rainbow') {
     const lmap = landTagCounts.get(c.landType as PhysicalLand);
@@ -428,15 +523,23 @@ function chooseLandsForRecipe(
 
   const primary = ranked[rand() < 0.72 ? 0 : Math.min(2, Math.floor(rand() * 3))]!.lt;
   const rSplit = rand();
-  if (rSplit < 0.45) {
+  if (rSplit < 0.42) {
     return [primary, primary, primary, primary];
   }
   const rest = ranked.filter((x) => x.lt !== primary);
   const secondary = rest[rand() < 0.7 ? 0 : Math.floor(rand() * Math.min(4, rest.length))]!.lt;
-  if (rSplit < 0.65) {
+  if (rSplit < 0.62) {
     return [primary, primary, primary, secondary];
   }
-  return [primary, primary, secondary, secondary];
+  if (rSplit < 0.88) {
+    return [primary, primary, secondary, secondary];
+  }
+  const tertiary = rest.filter((x) => x.lt !== secondary)[Math.floor(rand() * Math.max(1, rest.length - 1))]!.lt;
+  if (rSplit < 0.95) {
+    return [primary, primary, secondary, tertiary];
+  }
+  const fourth = rest.filter((x) => x.lt !== secondary && x.lt !== tertiary)[Math.floor(rand() * Math.max(1, rest.length - 2))]!.lt;
+  return [primary, secondary, tertiary, fourth];
 }
 
 function chooseHeroForRecipe(
@@ -475,7 +578,7 @@ function buildArchetypeDeckWithOptions(
     const statScore = c.type === 'creature' ? ((c.attack ?? 0) + (c.defense ?? 0)) * 0.45 : 0;
     const curveScore = c.cost === 0 ? 3.5 : c.cost === 1 ? 3.0 : c.cost === 2 ? 2.0 : Math.max(0, 1.5 - (c.cost - 2) * 0.8);
     const countOfLand = c.landType === 'rainbow' ? 4 : lands.filter((l) => l === c.landType).length;
-    const reliability = c.cost > 0 && c.landType !== 'rainbow' && countOfLand < 2 ? -2.5 : 0;
+    const reliability = c.cost > 0 && c.landType !== 'rainbow' && countOfLand < c.cost ? -6.0 : (c.cost > 0 && c.landType !== 'rainbow' && countOfLand < 2 ? -2.0 : 0);
     const empPower = power ? (power[c.id] ?? 0) * 0.25 : 0;
     const total = tScore * 2.4 + statScore + curveScore + reliability + empPower + rand() * 4.2;
     scoredCards.push({ id: c.id, type: c.type, cost: c.cost, tagScore: tScore, score: total });
@@ -550,7 +653,107 @@ function buildArchetypeDeck(recipe: ArchetypeRecipe, rand: () => number, cardPow
   return buildArchetypeDeckWithOptions(recipe, rand, cardPower ? { cardPower } : undefined);
 }
 
-/** Build a deck centered around a discovered 2- or 3-card combo package (data-driven, zero hardcoded IDs). */
+/**
+ * Full cross-land matrix builder:
+ * - Covers ALL 21 2-land pairs (2+2 / 3+1) seeded with matching bridge cards.
+ * - Covers 3-land (2+1+1) and 4-distinct-land (1+1+1+1) mixes seeded with distinct-land payoff cards.
+ * - Respects land-cost playability (never floods unplayable cost-2+ cards into a 1-copy splash).
+ */
+function buildCrossLandDeck(rand: () => number, cardPower?: Record<string, number>): DeckSpec {
+  const mode = rand();
+  let lands: PhysicalLand[];
+  let seedIds: string[] = [];
+  let label: string;
+
+  if (mode < 0.72) {
+    // One of all 21 physical land pairs
+    const [a, b] = ALL_LAND_PAIRS[Math.floor(rand() * ALL_LAND_PAIRS.length)]!;
+    const pk = sortedPairKey(a, b);
+    const bridges = bridgePairs.get(pk) ?? [];
+    lands = rand() < 0.65 ? [a, a, b, b] : (rand() < 0.5 ? [a, a, a, b] : [b, b, b, a]);
+    seedIds = shuffle(bridges, rand).slice(0, 4);
+    label = `cross:${a}+${b}`;
+  } else if (mode < 0.88) {
+    // 3 distinct lands (2+1+1)
+    const picked = shuffle(PHYSICAL_LANDS, rand).slice(0, 3);
+    lands = [picked[0]!, picked[0]!, picked[1]!, picked[2]!];
+    seedIds = shuffle(distinctLandCards, rand).slice(0, 4);
+    label = `cross:3-distinct`;
+  } else {
+    // 4 distinct lands (1+1+1+1)
+    lands = shuffle(PHYSICAL_LANDS, rand).slice(0, 4);
+    seedIds = shuffle(distinctLandCards, rand).slice(0, 5);
+    label = `cross:4-distinct`;
+  }
+
+  const landSet = new Set<LandType>([...lands, 'rainbow']);
+  const landCounts = new Map<PhysicalLand, number>();
+  for (const l of lands) landCounts.set(l, (landCounts.get(l) ?? 0) + 1);
+
+  const heroId = heroes[Math.floor(rand() * heroes.length)]!.id;
+  const counts = new Map<string, number>();
+  const deck: string[] = [];
+
+  for (const sid of seedIds) {
+    const meta = catalog.getCard(sid);
+    if (!meta || meta.type === 'companion' || !landSet.has(meta.landType)) continue;
+    if (meta.landType !== 'rainbow' && meta.cost > (landCounts.get(meta.landType as PhysicalLand) ?? 0)) continue;
+    const copies = Math.min(config.copyLimit, rand() < 0.5 ? 2 : 3);
+    for (let k = 0; k < copies && deck.length < config.deckSize; k++) {
+      const cur = counts.get(sid) ?? 0;
+      if (cur >= config.copyLimit) break;
+      counts.set(sid, cur + 1);
+      deck.push(sid);
+    }
+  }
+
+  // Ensure every selected physical land has at least 2 playable cards so the land is truly used.
+  const scoredRest: Array<{ id: string; cost: number; land: LandType; score: number }> = [];
+  for (const c of cards) {
+    if (c.type === 'companion' || !landSet.has(c.landType) || counts.has(c.id)) continue;
+    const avail = c.landType === 'rainbow' ? 4 : (landCounts.get(c.landType as PhysicalLand) ?? 0);
+    if (c.cost > 0 && c.landType !== 'rainbow' && c.cost > avail) continue;
+    const emp = cardPower ? (cardPower[c.id] ?? 0) * 0.35 : 0;
+    const curve = c.cost === 0 ? 3.2 : c.cost === 1 ? 2.8 : c.cost === 2 ? 1.6 : 0.6;
+    const isCross = cardTags.get(c.id)?.has('cross_land') ? 2.2 : 0;
+    scoredRest.push({ id: c.id, cost: c.cost, land: c.landType, score: emp + curve + isCross + rand() * 5.0 });
+  }
+  scoredRest.sort((a, b) => b.score - a.score);
+
+  for (const lt of landCounts.keys()) {
+    const ltCards = scoredRest.filter((x) => x.land === lt);
+    let added = 0;
+    for (const entry of ltCards) {
+      if (added >= 2 || deck.length >= config.deckSize) break;
+      const copies = entry.cost <= 1 ? (rand() < 0.5 ? 2 : 1) : 1;
+      for (let k = 0; k < copies && deck.length < config.deckSize; k++) {
+        const cur = counts.get(entry.id) ?? 0;
+        if (cur >= config.copyLimit) break;
+        counts.set(entry.id, cur + 1);
+        deck.push(entry.id);
+        added++;
+      }
+    }
+  }
+
+  for (const entry of scoredRest) {
+    if (deck.length >= config.deckSize) break;
+    const r = rand();
+    const copies = entry.cost <= 2 ? (r < 0.28 ? 3 : r < 0.72 ? 2 : 1) : (r < 0.3 ? 2 : 1);
+    for (let k = 0; k < copies && deck.length < config.deckSize; k++) {
+      const cur = counts.get(entry.id) ?? 0;
+      if (cur >= config.copyLimit) break;
+      counts.set(entry.id, cur + 1);
+      deck.push(entry.id);
+    }
+  }
+
+  const candidate: DeckSpec = { heroId, lands, cards: deck, archetype: label };
+  if (validateDeckRules(candidate, { config, catalog }).length === 0) return candidate;
+  return officialSpecs[Math.floor(rand() * officialSpecs.length)]!;
+}
+
+/** Build a deck centered around a discovered 2- to 5-card combo package (data-driven, zero hardcoded IDs). */
 function buildComboPackageDeck(
   pkg: string[],
   rand: () => number,
@@ -562,7 +765,6 @@ function buildComboPackageDeck(
     .filter((c): c is NonNullable<typeof c> => Boolean(c && c.type !== 'companion'));
   if (pkgCards.length < 2) return null;
 
-  // Determine required physical lands from combo pieces
   const reqLands = new Map<PhysicalLand, number>();
   const combinedTags = new Set<MechanicTag>();
   for (const c of pkgCards) {
@@ -603,12 +805,15 @@ function buildComboPackageDeck(
   const heroId = heroScored[Math.floor(rand() * Math.min(10, heroScored.length))]!.id;
 
   const landSet = new Set<LandType>([...lands, 'rainbow']);
+  const landCounts = new Map<PhysicalLand, number>();
+  for (const l of lands) landCounts.set(l, (landCounts.get(l) ?? 0) + 1);
+
   const counts = new Map<string, number>();
   const deck: string[] = [];
 
-  // Include 2–3 copies of every combo piece first
   for (const c of pkgCards) {
     if (!landSet.has(c.landType)) return null;
+    if (c.landType !== 'rainbow' && c.cost > (landCounts.get(c.landType as PhysicalLand) ?? 0)) return null;
     const copies = Math.min(config.copyLimit, rand() < 0.65 ? 3 : 2);
     for (let k = 0; k < copies && deck.length < config.deckSize; k++) {
       const cur = counts.get(c.id) ?? 0;
@@ -618,15 +823,16 @@ function buildComboPackageDeck(
     }
   }
 
-  // Fill remainder using empirical cardPower + tag synergy + curve sanity
-  const scoredRest: Array<{ id: string; cost: number; tagScore: number; score: number }> = [];
+  const scoredRest: Array<{ id: string; cost: number; score: number }> = [];
   for (const c of cards) {
     if (c.type === 'companion' || !landSet.has(c.landType) || counts.has(c.id)) continue;
+    const avail = c.landType === 'rainbow' ? 4 : (landCounts.get(c.landType as PhysicalLand) ?? 0);
+    if (c.cost > 0 && c.landType !== 'rainbow' && c.cost > avail) continue;
     const tScore = tagOverlapScore(cardTags.get(c.id), recipeTags);
     const emp = cardPower ? (cardPower[c.id] ?? 0) * 0.45 : 0;
     const statScore = c.type === 'creature' ? ((c.attack ?? 0) + (c.defense ?? 0)) * 0.35 : 0;
     const curveScore = c.cost === 0 ? 3.0 : c.cost === 1 ? 2.8 : c.cost === 2 ? 1.8 : Math.max(0, 1.0 - (c.cost - 2) * 0.6);
-    scoredRest.push({ id: c.id, cost: c.cost, tagScore: tScore, score: tScore * 1.8 + emp + statScore + curveScore + rand() * 5.0 });
+    scoredRest.push({ id: c.id, cost: c.cost, score: tScore * 1.8 + emp + statScore + curveScore + rand() * 5.0 });
   }
   scoredRest.sort((a, b) => b.score - a.score);
 
@@ -647,7 +853,7 @@ function buildComboPackageDeck(
   return validateDeckRules(candidate, { config, catalog }).length === 0 ? candidate : null;
 }
 
-/** Cross-land / cross-mechanic explorer: tests rare cards & unusual combinations across all 853 cards. */
+/** Cross-land / cross-mechanic explorer: tests rare cards & unusual combinations across all 843 cards. */
 function buildComboExplorerDeck(rand: () => number): DeckSpec {
   const landA = PHYSICAL_LANDS[Math.floor(rand() * PHYSICAL_LANDS.length)]!;
   const landB = rand() < 0.6
@@ -668,7 +874,6 @@ function buildComboExplorerDeck(rand: () => number): DeckSpec {
     cards.filter((c) => c.type !== 'companion' && landSet.has(c.landType)),
     rand,
   );
-  // Put tagged cards slightly ahead while keeping strong randomness for full 853-card coverage.
   pool.sort((a, b) => {
     const sa = tagOverlapScore(cardTags.get(a.id), recipe.tags) + rand() * 8;
     const sb = tagOverlapScore(cardTags.get(b.id), recipe.tags) + rand() * 8;
@@ -822,7 +1027,12 @@ function mutateDeckSmart(base: DeckSpec, rand: () => number, cardPower?: Record<
       const r = rand();
       if (r < 0.35) nextLands = [main, main, main, main];
       else if (r < 0.68) nextLands = [main, main, main, sec];
-      else nextLands = [main, main, sec, sec];
+      else if (r < 0.90) nextLands = [main, main, sec, sec];
+      else {
+        const rest = PHYSICAL_LANDS.filter((l) => l !== main && l !== sec);
+        const third = rest[Math.floor(rand() * rest.length)]!;
+        nextLands = [main, main, sec, third];
+      }
     }
   }
 
@@ -856,7 +1066,6 @@ function mutateDeckSmart(base: DeckSpec, rand: () => number, cardPower?: Record<
     const src = useTagPool ? tagPool : pool;
     let replacement: string;
     if (cardPower && rand() < 0.45) {
-      // Sample 4 candidates and pick the highest empirical power score
       let bestId = src[Math.floor(rand() * src.length)]!;
       let bestPow = cardPower[bestId] ?? 0;
       for (let t = 0; t < 3; t++) {
@@ -898,9 +1107,13 @@ function runSeedPopulationJob(job: SeedPopulationJob): { decks: DeckSpec[] } {
 
   let recipeIdx = 0;
   while (decks.length < job.count) {
-    const recipe = ARCHETYPE_RECIPES[recipeIdx % ARCHETYPE_RECIPES.length]!;
-    recipeIdx++;
-    decks.push(buildArchetypeDeck(recipe, rand));
+    if (decks.length % 5 === 4) {
+      decks.push(buildCrossLandDeck(rand));
+    } else {
+      const recipe = ARCHETYPE_RECIPES[recipeIdx % ARCHETYPE_RECIPES.length]!;
+      recipeIdx++;
+      decks.push(buildArchetypeDeck(recipe, rand));
+    }
   }
   return { decks };
 }
@@ -915,7 +1128,8 @@ function runBreedPopulationJob(job: BreedPopulationJob): { decks: DeckSpec[] } {
 
   while (next.length < job.targetSize) {
     if (next.length >= immigrantStart || elites.length === 0) {
-      if (pkgs.length > 0 && rand() < 0.35) {
+      const r = rand();
+      if (pkgs.length > 0 && r < 0.35) {
         const pkg = pkgs[Math.floor(rand() * pkgs.length)]!;
         const built = buildComboPackageDeck(pkg, rand, job.cardPower);
         if (built) {
@@ -923,8 +1137,12 @@ function runBreedPopulationJob(job: BreedPopulationJob): { decks: DeckSpec[] } {
           continue;
         }
       }
-      const recipe = ARCHETYPE_RECIPES[Math.floor(rand() * ARCHETYPE_RECIPES.length)]!;
-      next.push(rand() < 0.25 ? buildComboExplorerDeck(rand) : buildArchetypeDeck(recipe, rand, job.cardPower));
+      if (r < 0.65) {
+        next.push(buildCrossLandDeck(rand, job.cardPower));
+      } else {
+        const recipe = ARCHETYPE_RECIPES[Math.floor(rand() * ARCHETYPE_RECIPES.length)]!;
+        next.push(rand() < 0.25 ? buildComboExplorerDeck(rand) : buildArchetypeDeck(recipe, rand, job.cardPower));
+      }
       continue;
     }
     const r = rand();
@@ -940,12 +1158,6 @@ function runBreedPopulationJob(job: BreedPopulationJob): { decks: DeckSpec[] } {
   return { decks: next };
 }
 
-/**
- * Global KOTH challenger seeding:
- * - Guarantees EVERY physical land (all 7!) gets >=2 dedicated challengers per round.
- * - Seeds ~25% of challengers around discovered 2-/3-card combo packages from combo-report.json.
- * - Keeps >=70% on non-King primary lands/heroes while allowing counter-tech hero pivots.
- */
 function runKothSeedChallengersJob(job: KothSeedChallengersJob): { decks: DeckSpec[] } {
   const rand = makeRng(job.seed);
   const kingLand = primaryLandOf(job.king);
@@ -953,7 +1165,6 @@ function runKothSeedChallengersJob(job: KothSeedChallengersJob): { decks: DeckSp
   const decks: DeckSpec[] = [];
   const pkgs = job.comboPackages ?? [];
 
-  // 1) Guarantee >=2 challengers for EVERY ONE of the 7 physical lands (mono + hybrid)
   let recipeIdx = 0;
   for (const lt of PHYSICAL_LANDS) {
     if (decks.length >= job.count) break;
@@ -974,7 +1185,6 @@ function runKothSeedChallengersJob(job: KothSeedChallengersJob): { decks: DeckSp
     }));
   }
 
-  // 2) ~25% discovered 2-/3-card combo package decks
   const comboTarget = Math.min(job.count, decks.length + Math.max(2, Math.floor(job.count * 0.25)));
   let comboTries = 0;
   while (decks.length < comboTarget && pkgs.length > 0 && comboTries < comboTarget * 4) {
@@ -984,17 +1194,17 @@ function runKothSeedChallengersJob(job: KothSeedChallengersJob): { decks: DeckSp
     if (built) decks.push(built);
   }
 
-  // 3) Remaining slots: Hall of Fame variants, counter-tech hero pivots, and non-King archetypes
   const hof = job.hallOfFame ?? [];
   while (decks.length < job.count) {
     const r = rand();
-    if (hof.length > 1 && r < 0.30) {
+    if (hof.length > 1 && r < 0.25) {
       const prev = hof[1 + Math.floor(rand() * (hof.length - 1))]!;
       decks.push(mutateDeckSmart(prev, rand, job.cardPower));
     } else if (r < 0.50) {
-      // Counter-tech pivot: mutate King's deck with new hero/land split/cards
+      decks.push(buildCrossLandDeck(rand, job.cardPower));
+    } else if (r < 0.68) {
       decks.push(mutateDeckSmart(job.king, rand, job.cardPower));
-    } else if (r < 0.72) {
+    } else if (r < 0.85) {
       decks.push(buildComboExplorerDeck(rand));
     } else {
       const recipe = ARCHETYPE_RECIPES[(recipeIdx++) % ARCHETYPE_RECIPES.length]!;
@@ -1020,7 +1230,7 @@ function actorOf(state: MatchState): string | null {
 }
 
 function playSingleFastGame(
-  deps: { config: typeof config; catalog: typeof catalog },
+  deps: { config: typeof config; catalog: typeof catalog; evalWeights?: Partial<BotEvalWeights> },
   d1: DeckSpec,
   d2: DeckSpec,
   seed: number,
@@ -1039,6 +1249,43 @@ function playSingleFastGame(
     if (!actor) break;
     const view = viewFor(deps, state, actor, { skipCombatForecast: true });
     const cands = decideBotCandidates(view, deps);
+    let moved = false;
+    for (const cmd of cands) {
+      const res = applyCommand(state, cmd as DomainCommand, deps);
+      if (res.ok) {
+        state = res.state;
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) break;
+  }
+
+  return { winner: state.winners?.[0] ?? null, turns: state.turn };
+}
+
+function playSinglePlannerGame(
+  deps: { config: typeof config; catalog: typeof catalog; evalWeights?: Partial<BotEvalWeights> },
+  d1: DeckSpec,
+  d2: DeckSpec,
+  seed: number,
+): { winner: string | null; turns: number } {
+  let state = createMatch(deps, {
+    players: [
+      { id: 'p1', nickname: 'A', heroId: d1.heroId, lands: d1.lands, deck: d1.cards },
+      { id: 'p2', nickname: 'B', heroId: d2.heroId, lands: d2.lands, deck: d2.cards },
+    ],
+    seed,
+  }).state;
+
+  let steps = 0;
+  while (state.status !== 'finished' && steps++ < MAX_STEPS_PER_GAME) {
+    const actor = actorOf(state);
+    if (!actor) break;
+    const view = viewFor(deps, state, actor);
+    const cands = state.status === 'running'
+      ? planBotCandidates(state, actor, view, deps)
+      : decideBotCandidates(view, deps);
     let moved = false;
     for (const cmd of cands) {
       const res = applyCommand(state, cmd as DomainCommand, deps);
@@ -1103,7 +1350,6 @@ function runKothEvalJob(job: KothEvalJob) {
     if (!chal) continue;
     const s = stats[task.idx]!;
 
-    // Mirrored pairs against reigning King
     for (let m = 0; m < task.vsKingPairs; m++) {
       const seed = ((task.seed + m * 7919) >>> 0) || 1;
       for (const cIsP1 of [true, false]) {
@@ -1121,7 +1367,6 @@ function runKothEvalJob(job: KothEvalJob) {
       }
     }
 
-    // Mirrored pairs against Hall of Fame / official field
     for (let m = 0; m < task.vsFieldPairs; m++) {
       const opp = fieldPool[(task.idx + m) % fieldPool.length]!;
       const seed = ((task.seed + 50000 + m * 104729) >>> 0) || 1;
@@ -1145,6 +1390,7 @@ function runKothEvalJob(job: KothEvalJob) {
 
 function runKothTitleMatchJob(job: KothTitleMatchJob) {
   const deps = { config, catalog };
+  const runner = job.usePlanner ? playSinglePlannerGame : playSingleFastGame;
   let winsChallenger = 0;
   let winsKing = 0;
   let draws = 0;
@@ -1155,8 +1401,8 @@ function runKothTitleMatchJob(job: KothTitleMatchJob) {
     const seed = ((job.seedOffset + i * 7919) >>> 0) || 1;
     for (const cIsP1 of [true, false]) {
       const res = cIsP1
-        ? playSingleFastGame(deps, job.challenger, job.king, seed)
-        : playSingleFastGame(deps, job.king, job.challenger, seed + 1);
+        ? runner(deps, job.challenger, job.king, seed)
+        : runner(deps, job.king, job.challenger, seed + 1);
       gamesPlayed++;
       totalTurns += res.turns;
       if (!res.winner) draws++;
@@ -1169,6 +1415,7 @@ function runKothTitleMatchJob(job: KothTitleMatchJob) {
 
 function runKothGauntletJob(job: KothGauntletJob) {
   const deps = { config, catalog };
+  const runner = job.usePlanner ? playSinglePlannerGame : playSingleFastGame;
   const results: Array<{
     label: string;
     winsKing: number;
@@ -1192,8 +1439,8 @@ function runKothGauntletJob(job: KothGauntletJob) {
       const seed = ((job.seedOffset + o * 100003 + i * 7919) >>> 0) || 1;
       for (const kIsP1 of [true, false]) {
         const res = kIsP1
-          ? playSingleFastGame(deps, job.king, opp.deck, seed)
-          : playSingleFastGame(deps, opp.deck, job.king, seed + 1);
+          ? runner(deps, job.king, opp.deck, seed)
+          : runner(deps, opp.deck, job.king, seed + 1);
         games++;
         gamesPlayed++;
         totalTurns += res.turns;
@@ -1220,29 +1467,35 @@ function pickDeckForStats(
   seedDecks?: DeckSpec[],
   kothDecks?: DeckSpec[],
   archetypeChampions?: DeckSpec[],
+  comboPackages?: string[][],
+  cardPower?: Record<string, number>,
 ): DeckSpec {
   const r = rand();
   const champs = kothDecks && kothDecks.length > 0 ? kothDecks : seedDecks;
 
-  if (r < 0.25 && champs && champs.length > 0) {
+  if (r < 0.22 && champs && champs.length > 0) {
     const base = champs[Math.floor(rand() * champs.length)]!;
-    return rand() < 0.5 ? base : mutateDeckSmart(base, rand);
+    return rand() < 0.5 ? base : mutateDeckSmart(base, rand, cardPower);
   }
-  if (r < 0.55) {
+  if (r < 0.47) {
+    if (comboPackages && comboPackages.length > 0 && rand() < 0.25) {
+      const built = buildComboPackageDeck(comboPackages[Math.floor(rand() * comboPackages.length)]!, rand, cardPower);
+      if (built) return built;
+    }
     const recipe = ARCHETYPE_RECIPES[Math.floor(rand() * ARCHETYPE_RECIPES.length)]!;
-    return buildArchetypeDeck(recipe, rand);
+    return buildArchetypeDeck(recipe, rand, cardPower);
   }
-  if (r < 0.75) {
+  if (r < 0.72) {
+    return buildCrossLandDeck(rand, cardPower);
+  }
+  if (r < 0.87) {
     return buildComboExplorerDeck(rand);
   }
-  if (r < 0.90) {
-    return officialSpecs[Math.floor(rand() * officialSpecs.length)]!;
-  }
-  if (archetypeChampions && archetypeChampions.length > 0) {
+  if (archetypeChampions && archetypeChampions.length > 0 && rand() < 0.35) {
     const base = archetypeChampions[Math.floor(rand() * archetypeChampions.length)]!;
-    return rand() < 0.5 ? base : mutateDeckSmart(base, rand);
+    return rand() < 0.5 ? base : mutateDeckSmart(base, rand, cardPower);
   }
-  return mutateDeckSmart(officialSpecs[Math.floor(rand() * officialSpecs.length)]!, rand);
+  return officialSpecs[Math.floor(rand() * officialSpecs.length)]!;
 }
 
 function bumpStat(map: Map<string, [number, number]>, key: string, won: boolean): void {
@@ -1255,9 +1508,26 @@ function bumpStat(map: Map<string, [number, number]>, key: string, won: boolean)
   }
 }
 
+function bumpLoopStat(map: Map<string, [number, number, number]>, key: string, won: boolean, triggers: number): void {
+  const entry = map.get(key);
+  if (entry) {
+    if (won) entry[0] += 1;
+    entry[1] += 1;
+    entry[2] += triggers;
+  } else {
+    map.set(key, [won ? 1 : 0, 1, triggers]);
+  }
+}
+
 function pruneSingletons(map: Map<string, [number, number]>): void {
   for (const [k, pair] of map.entries()) {
     if (pair[1] <= 1) map.delete(k);
+  }
+}
+
+function pruneLoopSingletons(map: Map<string, [number, number, number]>): void {
+  for (const [k, tri] of map.entries()) {
+    if (tri[1] <= 1) map.delete(k);
   }
 }
 
@@ -1272,20 +1542,61 @@ function serializeFiltered(
   return out;
 }
 
+function serializeLoopsFiltered(
+  map: Map<string, [number, number, number]>,
+  minGames: number,
+): Record<string, [number, number, number]> {
+  const out: Record<string, [number, number, number]> = {};
+  for (const [k, tri] of map.entries()) {
+    if (tri[1] >= minGames) out[k] = tri;
+  }
+  return out;
+}
+
+function totalBurnOnPlayer(state: MatchState, pid: string): number {
+  const p = state.players[pid]!;
+  let total = p.burnTokens ?? 0;
+  for (const z of p.zones) {
+    if (z.creature) total += state.instances[z.creature]?.burnTokens ?? 0;
+  }
+  return total;
+}
+
+function totalFrozenOnPlayer(state: MatchState, pid: string): number {
+  let total = 0;
+  for (const l of state.players[pid]!.lands) {
+    if (l.frozen || l.iceTokens > 0) total++;
+  }
+  return total;
+}
+
 function runStatsJob(job: StatsJob, reqId: number) {
   const rand = makeRng(job.seedOffset);
-  const deps = { config, catalog };
+  const deps = { config, catalog, ...(job.runtimeWeights ? { evalWeights: job.runtimeWeights } : {}) };
   const cardPlayed = new Map<string, [number, number]>();
   const cardBoard = new Map<string, [number, number]>();
   const pairs = new Map<string, [number, number]>();
   const triples = new Map<string, [number, number]>();
+  const quads = new Map<string, [number, number]>();
+  const quints = new Map<string, [number, number]>();
+  const loopSets = new Map<string, [number, number, number]>();
   const heroCard = new Map<string, [number, number]>();
+  const cardVsEnemyLand = new Map<string, [number, number]>();
+  const landMixMatchup = new Map<string, [number, number]>();
+  const archMatchup = new Map<string, [number, number]>();
+
+  // Pre-parse expandTriples into sorted 3-element tuples for fast subset matching
+  const expandSeeds = (job.expandTriples ?? [])
+    .map((k) => k.split('|'))
+    .filter((parts) => parts.length === 3)
+    .slice(0, 120);
+
   let gamesPlayed = 0;
   let errors = 0;
 
   for (let g = 0; g < job.count; g++) {
-    const d1 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions);
-    const d2 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions);
+    const d1 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions, job.comboPackages, job.cardPower);
+    const d2 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions, job.comboPackages, job.cardPower);
     const seed = ((job.seedOffset + g * 2654435761) >>> 0) || 1;
 
     let state: MatchState;
@@ -1304,13 +1615,82 @@ function runStatsJob(job: StatsJob, reqId: number) {
 
     const playedIds: Record<string, Set<string>> = { p1: new Set(), p2: new Set() };
     const survivedIds: Record<string, Set<string>> = { p1: new Set(), p2: new Set() };
+    const gameLoops: Record<string, Map<string, number>> = { p1: new Map(), p2: new Map() };
+
     let prevTurn = state.turn;
+    let turnPlayedList: string[] = [];
+    let turnPlayCostSum = 0;
+    let turnActionOps = 0;
+    let turnOppBurnStart = 0;
+    let turnOppHandStart = 0;
+    let turnDiscardedOpp = 0;
+    let turnActivePid: string | null = null;
+    let turnSawDiscardRecursion = false;
     let steps = 0;
     const isFast = job.mode === 'fast';
 
+    const flushTurnLoops = (pid: string | null, endState: MatchState) => {
+      if (!pid) return;
+      const opp = pid === 'p1' ? 'p2' : 'p1';
+      const uniq = [...new Set(turnPlayedList)].sort().slice(0, 5);
+      if (uniq.length < 2) return;
+      const keyTail = uniq.join('|');
+      const map = gameLoops[pid]!;
+
+      // 1) recursion_loop: same card played >=2 times in one turn OR returned from discard and played
+      const counts = new Map<string, number>();
+      let hasRepeat = false;
+      for (const cid of turnPlayedList) {
+        const next = (counts.get(cid) ?? 0) + 1;
+        counts.set(cid, next);
+        if (next >= 2) hasRepeat = true;
+      }
+      if (hasRepeat || turnSawDiscardRecursion) {
+        const k = `recursion_loop|${keyTail}`;
+        map.set(k, (map.get(k) ?? 0) + 1);
+      }
+      // 2) action_chain: >=3 printed action cost spent OR >=4 play/floop ops in one turn
+      if (turnPlayCostSum >= 3 || turnActionOps >= 4) {
+        const k = `action_chain|${keyTail}`;
+        map.set(k, (map.get(k) ?? 0) + 1);
+      }
+      // 3) burn_cascade: enemy gained >=3 burn tokens in one turn
+      if (totalBurnOnPlayer(endState, opp) - turnOppBurnStart >= 3) {
+        const k = `burn_cascade|${keyTail}`;
+        map.set(k, (map.get(k) ?? 0) + 1);
+      }
+      // 4) discard_lock: opponent lost >=2 cards from hand via discard effects this turn
+      if (turnDiscardedOpp >= 2 || turnOppHandStart - endState.players[opp]!.hand.length >= 2) {
+        const k = `discard_lock|${keyTail}`;
+        map.set(k, (map.get(k) ?? 0) + 1);
+      }
+      // 5) freeze_lock: opponent has >=2 frozen lands/ice tokens
+      if (totalFrozenOnPlayer(endState, opp) >= 2) {
+        const k = `freeze_lock|${keyTail}`;
+        map.set(k, (map.get(k) ?? 0) + 1);
+      }
+    };
+
+    const resetTurnTracker = (nextState: MatchState) => {
+      const nextActive = nextState.activePlayers[0] ?? null;
+      const opp = nextActive === 'p1' ? 'p2' : 'p1';
+      turnActivePid = nextActive;
+      turnPlayedList = [];
+      turnPlayCostSum = 0;
+      turnActionOps = 0;
+      turnDiscardedOpp = 0;
+      turnSawDiscardRecursion = false;
+      turnOppBurnStart = nextActive ? totalBurnOnPlayer(nextState, opp) : 0;
+      turnOppHandStart = nextActive ? nextState.players[opp]!.hand.length : 0;
+    };
+
+    resetTurnTracker(state);
+
     while (state.status !== 'finished' && steps++ < MAX_STEPS_PER_GAME) {
       if (state.turn > prevTurn) {
+        flushTurnLoops(turnActivePid, state);
         prevTurn = state.turn;
+        resetTurnTracker(state);
         for (const pid of ['p1', 'p2'] as const) {
           for (const z of state.players[pid]!.zones) {
             if (z.creature) {
@@ -1339,7 +1719,28 @@ function runStatsJob(job: StatsJob, reqId: number) {
         if (res.ok) {
           if (cmd.type === 'play_card') {
             const inst = state.instances[cmd.instanceId];
-            if (inst) playedIds[actor]!.add(inst.cardId);
+            if (inst) {
+              playedIds[actor]!.add(inst.cardId);
+              if (actor === turnActivePid) {
+                turnPlayedList.push(inst.cardId);
+                turnPlayCostSum += catalog.getCard(inst.cardId)?.cost ?? 0;
+                turnActionOps++;
+              }
+            }
+          } else if (cmd.type === 'floop' && actor === turnActivePid) {
+            turnActionOps++;
+            const inst = state.instances[cmd.instanceId];
+            if (inst) turnPlayedList.push(inst.cardId);
+          }
+          if (actor === turnActivePid) {
+            const opp = actor === 'p1' ? 'p2' : 'p1';
+            for (const ev of res.events) {
+              if (ev.type === 'card_discarded' && ev.player === opp && ev.from === 'hand') {
+                turnDiscardedOpp++;
+              } else if (ev.type === 'card_returned' && ev.player === actor) {
+                turnSawDiscardRecursion = true;
+              }
+            }
           }
           state = res.state;
           moved = true;
@@ -1349,23 +1750,42 @@ function runStatsJob(job: StatsJob, reqId: number) {
       if (!moved) break;
     }
 
+    flushTurnLoops(turnActivePid, state);
+
     gamesPlayed++;
-    if (gamesPlayed % 2000 === 0 && triples.size > TRIPLES_PRUNE_THRESHOLD) {
-      pruneSingletons(triples);
+    if (gamesPlayed % 2000 === 0) {
+      if (triples.size > TRIPLES_PRUNE_THRESHOLD) pruneSingletons(triples);
+      if (quads.size > QUADS_PRUNE_THRESHOLD) pruneSingletons(quads);
+      if (quints.size > QUADS_PRUNE_THRESHOLD) pruneSingletons(quints);
+      if (loopSets.size > LOOPS_PRUNE_THRESHOLD) pruneLoopSingletons(loopSets);
     }
-    if (parentPort && gamesPlayed % 200 === 0) {
+    if (parentPort && gamesPlayed % 500 === 0) {
       parentPort.postMessage({ reqId, type: 'progress', done: gamesPlayed, total: job.count });
     }
 
     const winner = state.winners?.[0] ?? null;
     if (winner !== 'p1' && winner !== 'p2') continue;
+
+    const pLand1 = primaryLandOf(d1);
+    const pLand2 = primaryLandOf(d2);
+    const mix1 = landMixSignature(d1.lands);
+    const mix2 = landMixSignature(d2.lands);
+    const arch1 = d1.archetype ?? 'mix';
+    const arch2 = d2.archetype ?? 'mix';
+    bumpStat(landMixMatchup, `${mix1}|${mix2}`, winner === 'p1');
+    bumpStat(landMixMatchup, `${mix2}|${mix1}`, winner === 'p2');
+    bumpStat(archMatchup, `${arch1}|${arch2}`, winner === 'p1');
+    bumpStat(archMatchup, `${arch2}|${arch1}`, winner === 'p2');
+
     for (const pid of ['p1', 'p2'] as const) {
       const won = winner === pid;
       const heroId = pid === 'p1' ? d1.heroId : d2.heroId;
+      const oppPrimaryLand = pid === 'p1' ? pLand2 : pLand1;
       const pList = [...playedIds[pid]!];
       for (const cid of pList) {
         bumpStat(cardPlayed, cid, won);
         bumpStat(heroCard, `${heroId}|${cid}`, won);
+        bumpStat(cardVsEnemyLand, `${cid}|${oppPrimaryLand}`, won);
       }
       for (const cid of survivedIds[pid]!) bumpStat(cardBoard, cid, won);
 
@@ -1383,17 +1803,53 @@ function runStatsJob(job: StatsJob, reqId: number) {
           }
         }
       }
+
+      // Apriori expansion of top triples -> 4-card (quads) & 5-card (quints)
+      if (expandSeeds.length > 0 && pList.length >= 4) {
+        const playedSet = playedIds[pid]!;
+        const extraSorted = pList.slice(0, MAX_EXPAND_CARDS_PER_PLAYER).sort();
+        for (let si = 0; si < expandSeeds.length; si++) {
+          const seed3 = expandSeeds[si]!;
+          if (!playedSet.has(seed3[0]!) || !playedSet.has(seed3[1]!) || !playedSet.has(seed3[2]!)) continue;
+          const extras: string[] = [];
+          for (let ei = 0; ei < extraSorted.length && extras.length < 4; ei++) {
+            const c = extraSorted[ei]!;
+            if (c !== seed3[0] && c !== seed3[1] && c !== seed3[2]) extras.push(c);
+          }
+          for (let a = 0; a < extras.length; a++) {
+            const q4 = [seed3[0]!, seed3[1]!, seed3[2]!, extras[a]!].sort().join('|');
+            bumpStat(quads, q4, won);
+            for (let b = a + 1; b < extras.length; b++) {
+              const q5 = [seed3[0]!, seed3[1]!, seed3[2]!, extras[a]!, extras[b]!].sort().join('|');
+              bumpStat(quints, q5, won);
+            }
+          }
+        }
+      }
+
+      for (const [lk, cnt] of gameLoops[pid]!.entries()) {
+        bumpLoopStat(loopSets, lk, won, cnt);
+      }
     }
   }
 
   const pairMin = job.count >= 5000 ? 3 : 1;
   const tripleMin = job.count >= 5000 ? 4 : 2;
+  const quadMin = job.count >= 5000 ? 4 : 1;
+  const loopMin = job.count >= 5000 ? 3 : 1;
+
   return {
     cardPlayed: Object.fromEntries(cardPlayed.entries()),
     cardBoard: Object.fromEntries(cardBoard.entries()),
     pairs: serializeFiltered(pairs, pairMin),
     triples: serializeFiltered(triples, tripleMin),
+    quads: serializeFiltered(quads, quadMin),
+    quints: serializeFiltered(quints, quadMin),
+    loopSets: serializeLoopsFiltered(loopSets, loopMin),
     heroCard: serializeFiltered(heroCard, job.count >= 5000 ? 2 : 1),
+    cardVsEnemyLand: serializeFiltered(cardVsEnemyLand, job.count >= 5000 ? 3 : 1),
+    landMixMatchup: serializeFiltered(landMixMatchup, 1),
+    archMatchup: serializeFiltered(archMatchup, 1),
     gamesPlayed,
     errors,
   };

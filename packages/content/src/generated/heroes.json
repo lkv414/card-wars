@@ -364,7 +364,10 @@
       "mechanic": "death_flip_land_burn",
       "targets": [
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "flipped": false
+          }
         },
         {
           "kind": "opponent_player"

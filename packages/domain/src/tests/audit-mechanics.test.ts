@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { runMechanic } from '../mechanics/registry';
 import { legalChoicesForAsk } from '../mechanics/resolve';
-import { createMatch, applyCommand } from '../index';
+import { createMatch, applyCommand, computeEff } from '../index';
 import { defaultConfig, catalog, makeSetup, P1, P2 } from './helpers';
 import type { EffectSource } from '../mechanics/source';
 import type { Ctx } from '../util';
-import type { CardInstance, MatchState } from '../types';
+import type { CardData, CardInstance, MatchState } from '../types';
 import type { GameEvent } from '../events';
 
 const deps = { config: defaultConfig, catalog };
@@ -686,5 +686,212 @@ describe('Audited Mechanics Unit Tests', () => {
     });
     expect(res2.players[P1]!.hand).toEqual(['pg-a']);
     expect(res2.players[P1]!.discard).toEqual(['pg-b', 'pg-c']);
+  });
+
+  it('sandworm_warrior_non_sand_buff: gains +1 ATK per non-sand card played (including spells) and resets at end of turn', () => {
+    const sandwormCard = {
+      id: 'sandworm-warrior-0d6a6d3',
+      name: 'Призмажук воин',
+      type: 'creature' as const,
+      landType: 'sand' as const,
+      cost: 1,
+      attack: 1,
+      defense: 7,
+      abilities: [{ kind: 'passive' as const, mechanic: 'sandworm_warrior_non_sand_buff', text: 'test' }],
+    };
+    const nonSandCreature = {
+      id: 'test-corn-c',
+      name: 'Corn Dude',
+      type: 'creature' as const,
+      landType: 'corn' as const,
+      cost: 0,
+      attack: 1,
+      defense: 2,
+    };
+    const nonSandSpell = {
+      id: 'test-corn-spell',
+      name: 'Corn Spell',
+      type: 'spell' as const,
+      landType: 'corn' as const,
+      cost: 0,
+      abilities: [],
+    };
+    const sandSpell = {
+      id: 'test-sand-spell',
+      name: 'Sand Spell',
+      type: 'spell' as const,
+      landType: 'sand' as const,
+      cost: 0,
+      abilities: [],
+    };
+    const extra: Record<string, CardData> = {
+      [sandwormCard.id]: sandwormCard,
+      [nonSandCreature.id]: nonSandCreature,
+      [nonSandSpell.id]: nonSandSpell,
+      [sandSpell.id]: sandSpell,
+    };
+    const testCatalog = {
+      ...catalog,
+      getCard: (id: string) => extra[id] ?? catalog.getCard(id),
+    };
+    const testDeps = { config: defaultConfig, catalog: testCatalog };
+
+    let s = createMatch(testDeps, makeSetup()).state;
+    const keptP1 = applyCommand(s, { type: 'keep_hand', player: P1 }, testDeps);
+    if (!keptP1.ok) throw new Error(keptP1.rejected.message);
+    const keptP2 = applyCommand(keptP1.state, { type: 'keep_hand', player: P2 }, testDeps);
+    if (!keptP2.ok) throw new Error(keptP2.rejected.message);
+    s = keptP2.state;
+    s = produce(s, (d) => {
+      d.players[P1]!.actions = 5;
+      d.players[P1]!.lands = d.players[P1]!.lands.map((l) => ({ ...l, type: 'sand', flipped: false, frozen: false }));
+      const addHand = (id: string, cardId: string) => {
+        const inst = makeInstance(id, cardId, P1, null, null);
+        inst.location = 'hand';
+        d.instances[id] = inst;
+        d.players[P1]!.hand.push(id);
+      };
+      addHand('sw-1', sandwormCard.id);
+      addHand('cc-1', nonSandCreature.id);
+      addHand('cs-1', nonSandSpell.id);
+      addHand('ss-1', sandSpell.id);
+    });
+
+    // 1. Play Sandworm Warrior (sand creature) -> ATK stays 1
+    let res = applyCommand(s, { type: 'play_card', player: P1, instanceId: 'sw-1', zone: 0 }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(computeEff(s, testDeps, 'sw-1').attack).toBe(1);
+
+    // 2. Play non-sand creature -> ATK becomes 2
+    res = applyCommand(s, { type: 'play_card', player: P1, instanceId: 'cc-1', zone: 1 }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(computeEff(s, testDeps, 'sw-1').attack).toBe(2);
+
+    // 3. Play non-sand spell -> ATK becomes 3
+    res = applyCommand(s, { type: 'play_card', player: P1, instanceId: 'cs-1' }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(computeEff(s, testDeps, 'sw-1').attack).toBe(3);
+
+    // 4. Play sand spell -> ATK stays 3
+    res = applyCommand(s, { type: 'play_card', player: P1, instanceId: 'ss-1' }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(computeEff(s, testDeps, 'sw-1').attack).toBe(3);
+
+    // 5. End turn via go_battle -> ATK resets back to 1
+    res = applyCommand(s, { type: 'go_battle', player: P1 }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(computeEff(s, testDeps, 'sw-1').attack).toBe(1);
+  });
+
+  it('oasis_defender_non_sand_damage: ignores sand cards and deals 1 damage to each opponent creature (not player) on non-sand spell', () => {
+    const oasisCard = {
+      id: 'oasis-defender-4d62fc4',
+      name: 'Защитник оазиса',
+      type: 'creature' as const,
+      landType: 'sand' as const,
+      cost: 1,
+      attack: 1,
+      defense: 6,
+      abilities: [
+        {
+          kind: 'passive' as const,
+          trigger: 'on_card_played' as const,
+          conditions: [{ kind: 'if_payload_player_self' as const }],
+          mechanic: 'oasis_defender_non_sand_damage',
+          text: 'test',
+        },
+      ],
+    };
+    const sandSpell = {
+      id: 'test-oasis-sand-spell',
+      name: 'Sand Spell',
+      type: 'spell' as const,
+      landType: 'sand' as const,
+      cost: 0,
+      abilities: [],
+    };
+    const nonSandSpell = {
+      id: 'test-oasis-corn-spell',
+      name: 'Corn Spell',
+      type: 'spell' as const,
+      landType: 'corn' as const,
+      cost: 0,
+      abilities: [],
+    };
+    const dummyCreature = {
+      id: 'test-oasis-dummy',
+      name: 'Dummy',
+      type: 'creature' as const,
+      landType: 'corn' as const,
+      cost: 1,
+      attack: 1,
+      defense: 5,
+    };
+    const extra: Record<string, CardData> = {
+      [oasisCard.id]: oasisCard,
+      [sandSpell.id]: sandSpell,
+      [nonSandSpell.id]: nonSandSpell,
+      [dummyCreature.id]: dummyCreature,
+    };
+    const testCatalog = {
+      ...catalog,
+      getCard: (id: string) => extra[id] ?? catalog.getCard(id),
+    };
+    const testDeps = { config: defaultConfig, catalog: testCatalog };
+
+    let s = createMatch(testDeps, makeSetup()).state;
+    const oKeep1 = applyCommand(s, { type: 'keep_hand', player: P1 }, testDeps);
+    if (!oKeep1.ok) throw new Error(oKeep1.rejected.message);
+    const oKeep2 = applyCommand(oKeep1.state, { type: 'keep_hand', player: P2 }, testDeps);
+    if (!oKeep2.ok) throw new Error(oKeep2.rejected.message);
+    s = oKeep2.state;
+    s = produce(s, (d) => {
+      d.players[P1]!.actions = 5;
+      d.players[P2]!.lives = 25;
+      d.instances['od-1'] = makeInstance('od-1', oasisCard.id, P1, 0);
+      d.players[P1]!.zones[0]!.creature = 'od-1';
+      d.instances['opp-1'] = makeInstance('opp-1', dummyCreature.id, P2, 0);
+      d.players[P2]!.zones[0]!.creature = 'opp-1';
+      d.instances['opp-2'] = makeInstance('opp-2', dummyCreature.id, P2, 2);
+      d.players[P2]!.zones[2]!.creature = 'opp-2';
+
+      const s1 = makeInstance('os-sand', sandSpell.id, P1, null, null);
+      s1.location = 'hand';
+      d.instances['os-sand'] = s1;
+      d.players[P1]!.hand.push('os-sand');
+
+      const s2 = makeInstance('os-corn', nonSandSpell.id, P1, null, null);
+      s2.location = 'hand';
+      d.instances['os-corn'] = s2;
+      d.players[P1]!.hand.push('os-corn');
+    });
+
+    // Playing a sand spell deals 0 damage to opponent creatures and player.
+    let res = applyCommand(s, { type: 'play_card', player: P1, instanceId: 'os-sand' }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(s.instances['opp-1']!.damage).toBe(0);
+    expect(s.instances['opp-2']!.damage).toBe(0);
+    expect(s.players[P2]!.lives).toBe(25);
+
+    // Playing a non-sand spell deals 1 damage to each opponent creature, 0 to player.
+    res = applyCommand(s, { type: 'play_card', player: P1, instanceId: 'os-corn' }, testDeps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    s = res.state;
+    expect(s.instances['opp-1']!.damage).toBe(1);
+    expect(s.instances['opp-2']!.damage).toBe(1);
+    expect(s.players[P2]!.lives).toBe(25);
   });
 });

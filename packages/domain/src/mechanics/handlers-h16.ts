@@ -1,6 +1,6 @@
 import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
-import { destroyInstanceWithTriggers } from '../deaths';
+import { destroyInstanceWithTriggers, isLethalDamage } from '../deaths';
 import { DomainError } from '../errors';
 import { drawCards } from '../draw';
 import { addBuildingToZone, emit, instance, player, zoneBuildings } from '../util';
@@ -188,7 +188,7 @@ export const damageThenFreezeLand: MechanicHandler = (draft, ctx, source, params
   const targetCtrl = before.controller;
   dealToCreature(draft, ctx, pick.instanceId, amount, source.instanceId);
   const inst = instance(draft, pick.instanceId);
-  const lethal = inst.location === 'discard' || inst.damage >= computeEff(draft, ctx, pick.instanceId).defense;
+  const lethal = inst.location === 'discard' || isLethalDamage(draft, inst.damage, computeEff(draft, ctx, pick.instanceId).defense);
   if (lethal && targetZone !== null) {
     freezeLand(draft, ctx, targetCtrl, targetZone);
   }

@@ -1,6 +1,6 @@
 import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../damage';
-import { afterEffects } from '../deaths';
+import { afterEffects, isLethalDamage } from '../deaths';
 import { computeEff } from '../stats';
 import { bumpCounter } from '../mechanics/effects';
 import {
@@ -138,7 +138,7 @@ export function computeCombatForecast(
     retaliation = Math.max(0, retaliation);
 
     const effRetDmg = Math.max(0, retaliation - attackerInst.shield);
-    const attackerDies = attackerInst.damage + effRetDmg >= attackerEff.defense;
+    const attackerDies = isLethalDamage(state, attackerInst.damage + effRetDmg, attackerEff.defense);
 
     if (faceDamage) {
       const curLives = currentLives(state, target.player);
@@ -156,7 +156,7 @@ export function computeCombatForecast(
       });
     } else {
       const effDmg = Math.max(0, attackPowerMod - defInst.shield);
-      const targetDies = defInst.damage + effDmg >= defEff.defense;
+      const targetDies = isLethalDamage(state, defInst.damage + effDmg, defEff.defense);
       entries.push({
         attackerInstanceId: attackerId,
         attackerZone: z,

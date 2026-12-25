@@ -25,6 +25,7 @@ function makeMockView(overrides?: Partial<PlayerView>): PlayerView {
     me: 'p0',
     anyLand: false,
     simplifiedDiscard: false,
+    lethalExceedsDefense: false,
     firstRoundRestricted: true,
     canAttackThisTurn: false,
     combatForecast: [],

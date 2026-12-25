@@ -213,6 +213,8 @@ export interface MatchState {
   anyLand?: boolean;
   /** Optional lobby rule: allow free discard from field/hand and unfreezing from field (docs/RULES.md). */
   simplifiedDiscard?: boolean;
+  /** Optional lobby rule: creatures die only when damage strictly exceeds defense (Russian PDF variant). */
+  lethalExceedsDefense?: boolean;
   /** Extension hook for manual attack-order selection in combat (default false: left-to-right). */
   manualAttackOrder?: boolean;
   /** Optional per-player attack order for the current combat phase. */

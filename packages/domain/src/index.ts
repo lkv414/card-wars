@@ -26,6 +26,7 @@ export { handCardHints, matchingLandCount, type HandCardEffectKind, type HandCar
 export { evaluateFloop, type FloopBlockReason } from './match/floop';
 export { computeCombatForecast, type CombatForecastEntry } from './match/combat';
 export { isFirstRoundRestricted } from './match/turn';
+export { isLethalDamage } from './deaths';
 export { mirrorZoneIndex } from './zones';
 export { pendingDamageDistribution, pendingTokenRemoval, type PendingDamageDistribution, type PendingTokenRemoval } from './mechanics/dispatch';
 export { legalChoicesForAsk } from './mechanics/resolve';

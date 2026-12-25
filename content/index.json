@@ -17858,6 +17858,16 @@
         "kind": "passive",
         "trigger": "on_cast",
         "mechanic": "beach_ball_pass",
+        "targets": [
+          {
+            "kind": "choose_option",
+            "options": [
+              "keep",
+              "pass"
+            ],
+            "label": "Отдать Пляжный мячик сопернику за +1 карту?"
+          }
+        ],
         "text": "Ты восстанавливаешь 4 жизни. Возьми 1 карту. Ты можешь положить эту карту на руку соперника. Если ты это сделаешь возьми дополнительную карту. (Ты можешь разыграть только 1 пляжный мячик за ход.)"
       }
     ]
@@ -30867,7 +30877,10 @@
       "mechanic": "death_flip_land_burn",
       "targets": [
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "flipped": false
+          }
         },
         {
           "kind": "opponent_player"

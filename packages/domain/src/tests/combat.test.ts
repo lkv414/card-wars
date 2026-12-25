@@ -1,6 +1,6 @@
 import { produce } from 'immer';
 import { describe, expect, it } from 'vitest';
-import { applyCommand, type Command, type MatchState } from '../index';
+import { applyCommand, computeCombatForecast, type Command, type MatchState } from '../index';
 import { catalog, defaultConfig, forceToHand, handCardId, P1, P2 } from './helpers';
 import { startedMatch } from './engine.test';
 
@@ -151,5 +151,45 @@ describe('бой', () => {
     s = deploy(s, P2, 'plain-fortress', 0); // строение, не существо
     s = ok(s, { type: 'go_battle', player: P2 }).state;
     expect(s.players[P1]!.lives).toBe(25);
+  });
+
+  it('lethalExceedsDefense: при включённой опции существо выживает при уроне == ЗАЩ и погибает только при уроне > ЗАЩ', () => {
+    let s = startedMatch();
+    s = produce(s, (d) => {
+      d.lethalExceedsDefense = true;
+      d.players[P1]!.lands[3]!.type = 'sand';
+      d.players[P2]!.lands[0]!.type = 'sand';
+    });
+    s = deploy(s, P1, 'vanilla-sand', 3); // 4/4
+    s = ok(s, { type: 'go_battle', player: P1 }).state; // round 1: P1 cannot attack
+    s = deploy(s, P2, 'vanilla-sand', 0); // 4/4 facing zone 3
+
+    // Forecast for P2: 4 damage against 4 defense is NOT lethal under `damage > defense`.
+    const forecastBefore = computeCombatForecast(s, deps, P2);
+    const entry = forecastBefore.find((e) => e.defenderInstanceId === s.players[P1]!.zones[3]!.creature);
+    expect(entry?.damage).toBe(4);
+    expect(entry?.targetDies).toBe(false);
+    expect(entry?.attackerDies).toBe(false);
+
+    // After combat both 4/4 creatures have 4 damage and BOTH survive on the board.
+    s = ok(s, { type: 'go_battle', player: P2 }).state;
+    const p1Id = s.players[P1]!.zones[3]!.creature!;
+    const p2Id = s.players[P2]!.zones[0]!.creature!;
+    expect(p1Id).toBeTruthy();
+    expect(p2Id).toBeTruthy();
+    expect(s.instances[p1Id]!.damage).toBe(4);
+    expect(s.instances[p2Id]!.damage).toBe(4);
+
+    // Next combat: damage becomes 8 > 4, forecast shows lethal and both are destroyed.
+    const forecastLethal = computeCombatForecast(s, deps, P1);
+    const entryLethal = forecastLethal.find((e) => e.defenderInstanceId === p2Id);
+    expect(entryLethal?.targetDies).toBe(true);
+    expect(entryLethal?.attackerDies).toBe(true);
+
+    const afterLethal = ok(s, { type: 'go_battle', player: P1 }).state;
+    expect(afterLethal.players[P1]!.zones[3]!.creature).toBeNull();
+    expect(afterLethal.players[P2]!.zones[0]!.creature).toBeNull();
+    expect(afterLethal.players[P1]!.discard).toContain(p1Id);
+    expect(afterLethal.players[P2]!.discard).toContain(p2Id);
   });
 });

@@ -232,6 +232,25 @@ export function Lobby({ code }: { code: string }) {
           <option value="simplified">Упрощённый (с поля и руки)</option>
         </select>
       </label>
+      <label className="lobby-mode-field">
+        <span>Гибель существ</span>
+        <select
+          id="lobby-lethal"
+          name="lobbyLethal"
+          className="cw-select"
+          value={lobby.lethalExceedsDefense ? 'gt' : 'gte'}
+          onChange={(e) => {
+            soundEngine.playButtonClick();
+            sendLobbyCommand({
+              type: 'set_lethal_rule',
+              lethalExceedsDefense: e.target.value === 'gt',
+            });
+          }}
+        >
+          <option value="gte">По правилам (урон ≥ ЗАЩ)</option>
+          <option value="gt">По рус. PDF (урон &gt; ЗАЩ)</option>
+        </select>
+      </label>
     </section>
   ) : (
     <section className="lobby-settings cw-paper-box" aria-label="Параметры матча">
@@ -247,6 +266,9 @@ export function Lobby({ code }: { code: string }) {
       </p>
       <p className="lobby-mode-summary">
         <strong>Сброс:</strong> {lobby.simplifiedDiscard ? 'упрощённый' : 'по правилам'}
+      </p>
+      <p className="lobby-mode-summary">
+        <strong>Гибель:</strong> {lobby.lethalExceedsDefense ? 'урон > ЗАЩ (рус. PDF)' : 'урон ≥ ЗАЩ (правила)'}
       </p>
     </section>
   );
@@ -828,6 +850,7 @@ export function Lobby({ code }: { code: string }) {
               <p className="lobby-mode-summary"><strong>Режим:</strong> {modeLabel}</p>
               <p className="lobby-mode-summary"><strong>Земли:</strong> {lobby.anyLand ? 'свободно' : 'по правилам'}</p>
               <p className="lobby-mode-summary"><strong>Сброс:</strong> {lobby.simplifiedDiscard ? 'упрощённый' : 'по правилам'}</p>
+              <p className="lobby-mode-summary"><strong>Гибель:</strong> {lobby.lethalExceedsDefense ? 'урон > ЗАЩ' : 'урон ≥ ЗАЩ'}</p>
               <button
                 type="button"
                 className="cw-btn-3d btn-paper btn-sm btn-block"

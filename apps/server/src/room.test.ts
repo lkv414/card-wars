@@ -521,4 +521,34 @@ describe('Room Durable Object', () => {
     expect(bot3?.deck?.heroId).toBe(manualPreset.heroId);
     expect(bot3?.deck?.cards).toEqual(manualPreset.deck);
   });
+
+  it('propagates set_lethal_rule lobby toggle into lobby view and started match view', async () => {
+    const { ctx } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const host = await joinPlayer(room, ctx, 'Host', '4321', true);
+    expect(host.lastOf('lobby')!.room.lethalExceedsDefense).toBe(false);
+
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'set_lethal_rule', lethalExceedsDefense: true } }),
+    );
+    expect(host.lastOf('lobby')!.room.lethalExceedsDefense).toBe(true);
+
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'add_bot' } }),
+    );
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }),
+    );
+    await room.webSocketMessage(
+      host as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }),
+    );
+
+    const snap = host.lastOf('snapshot');
+    expect(snap).toBeDefined();
+    expect(snap!.view.lethalExceedsDefense).toBe(true);
+  });
 });

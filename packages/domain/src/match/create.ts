@@ -32,6 +32,8 @@ export interface MatchSetup {
   anyLand?: boolean;
   /** Optional lobby rule: allow free discard from field/hand and unfreezing from field (docs/RULES.md). */
   simplifiedDiscard?: boolean;
+  /** Optional lobby rule: creatures die only when damage strictly exceeds defense (Russian PDF variant). */
+  lethalExceedsDefense?: boolean;
   /** Extension hook for manual attack-order selection (defaults to false: left-to-right). */
   manualAttackOrder?: boolean;
 }
@@ -185,6 +187,7 @@ export function createMatch(
     teamVariant,
     anyLand: Boolean(setup.anyLand),
     simplifiedDiscard: Boolean(setup.simplifiedDiscard),
+    lethalExceedsDefense: Boolean(setup.lethalExceedsDefense),
     manualAttackOrder: Boolean(setup.manualAttackOrder),
     combatCursor: null,
     startTurnCursor: null,

@@ -533,8 +533,10 @@ export function CardMesh({
 
   const effectiveBurn = Math.max(0, card.burnTokens - draftBurnRemoved);
   const effectiveShield = Math.max(0, card.shield - draftShieldRemoved);
-  const effectiveBonusAtk = card.bonusAttack - draftAtkRemoved;
-  const effectiveBonusDef = card.bonusDefense - draftDefRemoved;
+  const baseAtk = cardMeta?.attack ?? 0;
+  const baseDef = cardMeta?.defense ?? 0;
+  const effectiveBonusAtk = card.effAttack - baseAtk - draftAtkRemoved;
+  const effectiveBonusDef = card.effDefense - baseDef - draftDefRemoved;
 
   const openZoom = () => {
     setUi({
@@ -827,7 +829,7 @@ export function CardMesh({
           onUndo={() => stepTokenRemovalDraft(removalTargetRef, 'burn', -1)}
         />
       )}
-      {slot === 'creature' && effectiveBonusAtk > 0 && (
+      {slot === 'creature' && effectiveBonusAtk !== 0 && (
         <InteractiveTokenBadge
           texture={modifierTokenTexture('attack_token', effectiveBonusAtk)}
           position={[-CARD_W / 2 + 10, 7, CARD_H / 2 - 28]}
@@ -836,7 +838,7 @@ export function CardMesh({
           onUndo={() => stepTokenRemovalDraft(removalTargetRef, 'attack_token', -1)}
         />
       )}
-      {slot === 'creature' && effectiveBonusDef > 0 && (
+      {slot === 'creature' && effectiveBonusDef !== 0 && (
         <InteractiveTokenBadge
           texture={modifierTokenTexture('defense_token', effectiveBonusDef)}
           position={[CARD_W / 2 - 10, 7, CARD_H / 2 - 28]}

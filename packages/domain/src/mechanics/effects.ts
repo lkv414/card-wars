@@ -158,9 +158,11 @@ function playFreeCard(
     p.discard.push(playedId);
     emit(ctx, { type: 'spell_cast', player: source.player, instanceId: playedId, cardId: card.id });
     draft.castSpells.push(playedId);
+    draft.turnPlayedCardIds.push(card.id);
     bumpCounter(draft, 'spell_cast', source.player);
     if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', source.player);
     enqueueTrigger(draft, ctx, 'on_spell_cast', { instanceId: playedId, cardId: card.id, player: source.player });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId: playedId, cardId: card.id, player: source.player, cost: 0 });
     const casts = (card.abilities ?? []).filter((a) => a.kind === 'passive' && a.trigger === 'on_cast');
     for (const ability of casts) {
       const abilityIndex = (card.abilities ?? []).indexOf(ability);
@@ -213,8 +215,10 @@ function playFreeCard(
     inst.slot = null;
     inst.playedTurn = draft.turn;
     p.companion = playedId;
+    draft.turnPlayedCardIds.push(card.id);
     emit(ctx, { type: 'companion_played', player: source.player, instanceId: playedId, cardId: card.id, replacedInstanceId: replaced ?? null });
     enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: playedId, cardId: card.id, player: source.player, replaced: Boolean(replaced) });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId: playedId, cardId: card.id, player: source.player, cost: 0 });
     return;
   }
   // Creature or building: destination required.
@@ -253,6 +257,7 @@ function playFreeCard(
   inst.slot = slot;
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
+  draft.turnPlayedCardIds.push(card.id);
   emit(ctx, { type: 'card_played', player: source.player, instanceId: playedId, cardId: card.id, zone: dest.zone, slot, replacedInstanceId: null });
   if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', source.player);
   if (card.type === 'creature') {
@@ -260,6 +265,7 @@ function playFreeCard(
     if (card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', source.player);
   }
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: playedId, cardId: card.id, player: dest.playerId, zone: dest.zone });
+  enqueueTrigger(draft, ctx, 'on_card_played', { instanceId: playedId, cardId: card.id, player: source.player, cost: 0, zone: dest.zone });
 }
 
 /**

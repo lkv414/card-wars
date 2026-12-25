@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { CardView, PlayerView } from '@card-wars/protocol';
 import { setUi, useGame } from '../../store';
-import { buildZoomedBoardCard, findBoardContext, zoneBuildingsOf } from './CardZoomModal';
+import { buildZoomedBoardCard, computeZoomStats, findBoardContext, zoneBuildingsOf } from './CardZoomModal';
 
 function makeCardView(overrides: Partial<CardView> & Pick<CardView, 'instanceId' | 'cardId'>): CardView {
   return {
@@ -130,5 +130,22 @@ describe('CardZoomModal & store integration', () => {
     setUi({ zoomedCard: buildZoomedBoardCard(b2Ctx!.card) });
     expect(useGame.getState().ui.zoomedCard?.instanceId).toBe('b2');
     expect(useGame.getState().ui.zoomedCard?.flipped).toBe(true);
+  });
+
+  it('computes aura/turn-buff delta from effAttack even when permanent bonusAttack is 0', () => {
+    const auraCreature = makeCardView({
+      instanceId: 'sw-1',
+      cardId: 'sandworm-warrior-0d6a6d3',
+      bonusAttack: 0,
+      bonusDefense: 0,
+      effAttack: 2,
+      effDefense: 7,
+    });
+    expect(computeZoomStats(1, 7, auraCreature, {})).toEqual({
+      effAtk: 2,
+      effDef: 7,
+      bonusAtk: 1,
+      bonusDef: 0,
+    });
   });
 });

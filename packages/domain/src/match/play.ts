@@ -319,6 +319,7 @@ export function handlePlayCard(
       replacedInstanceId: replaced ?? null,
     });
     enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, replaced: Boolean(replaced) });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost });
     afterEffects(draft, ctx);
     return;
   }
@@ -371,6 +372,7 @@ export function handlePlayCard(
     p.hand.splice(p.hand.indexOf(instanceId), 1);
     inst.location = 'cast';
     draft.castSpells.push(instanceId);
+    draft.turnPlayedCardIds.push(card.id);
     bumpCounter(draft, 'spell_cast', playerId);
     if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', playerId);
     const spellTarget = targets?.find((t) => t.kind === 'creature');
@@ -399,6 +401,7 @@ export function handlePlayCard(
       targetInstanceId: spellTarget?.instanceId,
       cost: card.cost, // printed cost (Связь: «заклинание стоимостью 0»)
     });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost });
     afterEffects(draft, ctx);
     if (!draft.pending && inst.location === 'cast') {
       inst.location = 'discard';

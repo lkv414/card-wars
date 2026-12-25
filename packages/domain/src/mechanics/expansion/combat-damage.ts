@@ -682,14 +682,15 @@ export const oasisDefenderNonSandDamage: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, 1, source.instanceId);
+  if (!payload?.cardId) return;
+  if (ctx.catalog.getCard(payload.cardId)?.landType === 'sand') return;
+  for (const opp of opponentsOf(draft, source.player)) {
+    for (const z of draft.players[opp]!.zones) {
+      if (z.creature) dealToCreature(draft, ctx, z.creature, 1, source.instanceId);
+    }
   }
 };
 

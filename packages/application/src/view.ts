@@ -254,6 +254,7 @@ export function viewFor(
     teamVariant: state.teamVariant,
     anyLand: Boolean(state.anyLand),
     simplifiedDiscard: Boolean(state.simplifiedDiscard),
+    lethalExceedsDefense: Boolean(state.lethalExceedsDefense),
     firstRoundRestricted,
     canAttackThisTurn: !firstRoundRestricted,
     combatForecast: options.skipCombatForecast ? [] : computeCombatForecast(state, deps, me),

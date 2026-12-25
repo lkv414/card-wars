@@ -73,6 +73,24 @@ export function buildZoomedBoardCard(c: CardView) {
   };
 }
 
+export function computeZoomStats(
+  baseAtk: number,
+  baseDef: number,
+  liveCard: Pick<CardView, 'effAttack' | 'effDefense' | 'bonusAttack' | 'bonusDefense'> | undefined,
+  zoomed: { effAttack?: number; effDefense?: number; bonusAttack?: number; bonusDefense?: number },
+): { effAtk: number; effDef: number; bonusAtk: number; bonusDef: number } {
+  const effAtk =
+    liveCard?.effAttack ?? zoomed.effAttack ?? (baseAtk + (liveCard?.bonusAttack ?? zoomed.bonusAttack ?? 0));
+  const effDef =
+    liveCard?.effDefense ?? zoomed.effDefense ?? (baseDef + (liveCard?.bonusDefense ?? zoomed.bonusDefense ?? 0));
+  return {
+    effAtk,
+    effDef,
+    bonusAtk: effAtk - baseAtk,
+    bonusDef: effDef - baseDef,
+  };
+}
+
 export function CardZoomModal() {
   const zoomed = useGame((s) => s.ui.zoomedCard);
   const view = useGame((s) => s.view);
@@ -114,10 +132,7 @@ export function CardZoomModal() {
   const hasBurn = burnTokens > 0;
   const baseAtk = card?.attack ?? 0;
   const baseDef = card?.defense ?? 0;
-  const effAtk = liveCard?.effAttack ?? zoomed.effAttack ?? baseAtk;
-  const effDef = liveCard?.effDefense ?? zoomed.effDefense ?? baseDef;
-  const bonusAtk = liveCard?.bonusAttack ?? zoomed.bonusAttack ?? (effAtk - baseAtk);
-  const bonusDef = liveCard?.bonusDefense ?? zoomed.bonusDefense ?? (effDef - baseDef);
+  const { effAtk, effDef, bonusAtk, bonusDef } = computeZoomStats(baseAtk, baseDef, liveCard, zoomed);
   const currentHp =
     card?.type === 'creature' && card.defense !== undefined
       ? Math.max(0, effDef - damage)

@@ -2,6 +2,7 @@ import {
   applyCommand,
   computeCombatForecast,
   computeEff,
+  isLethalDamage,
   opponentZoneFor,
   type AbilitySpec,
   type Command as DomainCommand,
@@ -322,7 +323,7 @@ function projectCombatAndCounterattack(
         if (defInst) {
           const defEff = getEff(entry.defenderInstanceId);
           const effDmg = Math.max(0, totalDmg - defInst.shield);
-          if (defInst.damage + effDmg >= defEff.defense || entry.targetDies) {
+          if (isLethalDamage(state, defInst.damage + effDmg, defEff.defense) || entry.targetDies) {
             deadIds.add(entry.defenderInstanceId);
           } else if (effDmg > 0) {
             extraDmg.set(entry.defenderInstanceId, (extraDmg.get(entry.defenderInstanceId) ?? 0) + effDmg);
@@ -359,7 +360,7 @@ function projectCombatAndCounterattack(
           const burns = inst.burnTokens ?? 0;
           if (burns <= 0) continue;
           const eff = getEff(cId);
-          if (inst.damage + (extraDmg.get(cId) ?? 0) + burns >= eff.defense) {
+          if (isLethalDamage(state, inst.damage + (extraDmg.get(cId) ?? 0) + burns, eff.defense)) {
             deadIds.add(cId);
           }
         }

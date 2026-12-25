@@ -105,6 +105,7 @@ function buildView(): PlayerView {
     teamVariant: null,
     anyLand: false,
     simplifiedDiscard: false,
+    lethalExceedsDefense: false,
     firstRoundRestricted: false,
     canAttackThisTurn: true,
     combatForecast: [

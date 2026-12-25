@@ -9,7 +9,16 @@ import { bumpCounter, noteDiscard } from './mechanics/effects';
 import { mutedInstanceIds } from './mechanics/modifiers';
 import type { CardData, MatchState, PlayerId } from './types';
 
-/** Creatures (and buildings with defense, e.g. Батутный домик) on the field with damage >= effective defense. */
+/** Whether accumulated damage destroys a unit under the match's lethal-damage rule (`>=` default, `>` when `lethalExceedsDefense`). */
+export function isLethalDamage(
+  state: Pick<MatchState, 'lethalExceedsDefense'>,
+  damage: number,
+  defense: number,
+): boolean {
+  return state.lethalExceedsDefense ? damage > defense : damage >= defense;
+}
+
+/** Creatures (and buildings with defense, e.g. Батутный домик) on the field with lethal damage. */
 function findDestroyed(draft: Draft<MatchState>, ctx: Ctx): string[] {
   const dead: string[] = [];
   for (const id of inPlayInstanceIds(draft)) {
@@ -19,7 +28,7 @@ function findDestroyed(draft: Draft<MatchState>, ctx: Ctx): string[] {
     if (!card) continue;
     if (card.type !== 'creature' && !(card.type === 'building' && card.defense !== undefined)) continue;
     const eff = computeEff(draft, ctx, id);
-    if (inst.damage >= eff.defense) dead.push(id);
+    if (isLethalDamage(draft, inst.damage, eff.defense)) dead.push(id);
   }
   return dead;
 }

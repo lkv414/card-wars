@@ -46,6 +46,7 @@ function makeMockView(players: string[], me: string = players[0]!): PlayerView {
     teamVariant: null,
     anyLand: false,
     simplifiedDiscard: false,
+    lethalExceedsDefense: false,
     firstRoundRestricted: true,
     canAttackThisTurn: false,
     combatForecast: [],

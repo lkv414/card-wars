@@ -70,6 +70,7 @@ interface RoomState {
   hidden: boolean;
   anyLand: boolean;
   simplifiedDiscard?: boolean;
+  lethalExceedsDefense?: boolean;
   match: MatchState | null;
   journal: string[];
   journalSeq: number;
@@ -97,6 +98,7 @@ interface RoomMeta {
   hidden: boolean;
   anyLand: boolean;
   simplifiedDiscard?: boolean;
+  lethalExceedsDefense?: boolean;
   journalSeq: number;
   timers: Record<string, TurnTimerState>;
   pendingTimer?: { player: string; timer: TurnTimerState } | null;
@@ -142,6 +144,7 @@ function freshState(): RoomState {
     hidden: false,
     anyLand: false,
     simplifiedDiscard: false,
+    lethalExceedsDefense: false,
     match: null,
     journal: [],
     journalSeq: 0,
@@ -285,6 +288,7 @@ export class Room extends DurableObject {
         hidden: s.hidden,
         anyLand: s.anyLand,
         simplifiedDiscard: Boolean(s.simplifiedDiscard),
+        lethalExceedsDefense: Boolean(s.lethalExceedsDefense),
         journalSeq: s.journalSeq,
         timers: s.timers,
         pendingTimer: s.pendingTimer,
@@ -988,6 +992,10 @@ export class Room extends DurableObject {
         this.requireHost(state, session);
         state.simplifiedDiscard = command.simplifiedDiscard;
         break;
+      case 'set_lethal_rule':
+        this.requireHost(state, session);
+        state.lethalExceedsDefense = command.lethalExceedsDefense;
+        break;
       case 'add_bot':
         this.requireHost(state, session);
         this.addBot(state);
@@ -1081,6 +1089,7 @@ export class Room extends DurableObject {
       teamVariant: mode.kind === 'teams' ? mode.variant : null,
       anyLand: Boolean(state.anyLand),
       simplifiedDiscard: Boolean(state.simplifiedDiscard),
+      lethalExceedsDefense: Boolean(state.lethalExceedsDefense),
     });
 
     state.match = match;
@@ -1566,6 +1575,7 @@ export class Room extends DurableObject {
       hidden: state.hidden,
       anyLand: Boolean(state.anyLand),
       simplifiedDiscard: Boolean(state.simplifiedDiscard),
+      lethalExceedsDefense: Boolean(state.lethalExceedsDefense),
       slots,
       minPlayers: config.minPlayers,
       maxPlayers: config.maxPlayers,

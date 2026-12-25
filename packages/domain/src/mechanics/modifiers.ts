@@ -206,6 +206,43 @@ export function auraContributions(
   return out;
 }
 
+const FLAG_HAS_ABILITIES = 1;
+const FLAG_SUPPRESS_ALL = 2;
+const FLAG_INHERIT_ADJACENT = 4;
+
+type CatalogRef = Pick<Ctx, 'catalog'>['catalog'];
+const abilityFlagsCache = new WeakMap<CatalogRef, Map<string, number>>();
+
+/**
+ * Pure per-catalog 3-bit ability flag cache for O(1) board scans.
+ * Avoids repeated `catalog.getCard()` + array scans for the 99%+ of cards
+ * that have neither `suppress.all` nor `inherit_adjacent_buildings`.
+ */
+function cardAbilityFlags(catalog: CatalogRef, cardId: string): number {
+  let map = abilityFlagsCache.get(catalog);
+  if (!map) {
+    map = new Map<string, number>();
+    abilityFlagsCache.set(catalog, map);
+  }
+  const cached = map.get(cardId);
+  if (cached !== undefined) return cached;
+  let flags = 0;
+  const card = catalog.getCard(cardId);
+  const abs = card?.abilities;
+  if (abs && abs.length > 0) {
+    flags |= FLAG_HAS_ABILITIES;
+    for (let i = 0; i < abs.length; i++) {
+      const a = abs[i]!;
+      if (a.kind === 'passive' && a.trigger === undefined && a.effect && !Array.isArray(a.effect)) {
+        if (a.effect.op === 'suppress' && a.effect.all) flags |= FLAG_SUPPRESS_ALL;
+        else if (a.effect.op === 'inherit_adjacent_buildings') flags |= FLAG_INHERIT_ADJACENT;
+      }
+    }
+  }
+  map.set(cardId, flags);
+  return flags;
+}
+
 export function forEachInheritedBuildingAbility(
   draft: MatchState,
   ctx: Pick<Ctx, 'config' | 'catalog'>,
@@ -217,22 +254,48 @@ export function forEachInheritedBuildingAbility(
     carrierIsCreature: boolean,
   ) => void,
 ): void {
+  const order = draft.order;
+  const catalog = ctx.catalog;
+  // Fast-path: 99%+ of board states have zero inherit_adjacent_buildings carriers.
+  let hasCarrier = false;
+  outer: for (let oi = 0; oi < order.length; oi++) {
+    const p = draft.players[order[oi]!];
+    if (!p || p.eliminated) continue;
+    const zones = p.zones;
+    for (let z = 0; z < zones.length; z++) {
+      const zone = zones[z]!;
+      if (zone.creature) {
+        const inst = draft.instances[zone.creature];
+        if (inst && (cardAbilityFlags(catalog, inst.cardId) & FLAG_INHERIT_ADJACENT) !== 0) {
+          hasCarrier = true;
+          break outer;
+        }
+      }
+      const bList = zone.buildings;
+      if (bList && bList.length > 0) {
+        for (let bi = 0; bi < bList.length; bi++) {
+          const inst = draft.instances[bList[bi]!];
+          if (inst && (cardAbilityFlags(catalog, inst.cardId) & FLAG_INHERIT_ADJACENT) !== 0) {
+            hasCarrier = true;
+            break outer;
+          }
+        }
+      } else if (zone.building) {
+        const inst = draft.instances[zone.building];
+        if (inst && (cardAbilityFlags(catalog, inst.cardId) & FLAG_INHERIT_ADJACENT) !== 0) {
+          hasCarrier = true;
+          break outer;
+        }
+      }
+    }
+  }
+  if (!hasCarrier) return;
+
   const muted = computeMutedIds(draft, ctx);
   const checkCarrier = (pid: PlayerId, z: number, hid: string) => {
     if (muted?.has(hid)) return;
     const hInst = draft.instances[hid]!;
-    const hCard = ctx.catalog.getCard(hInst.cardId);
-    const hAbs = hCard?.abilities;
-    if (!hAbs) return;
-    let inherits = false;
-    for (let i = 0; i < hAbs.length; i++) {
-      const a = hAbs[i]!;
-      if (a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings') {
-        inherits = true;
-        break;
-      }
-    }
-    if (!inherits) return;
+    if ((cardAbilityFlags(catalog, hInst.cardId) & FLAG_INHERIT_ADJACENT) === 0) return;
     const p = draft.players[pid]!;
     const carrierSource: EffectSource = { player: pid, instanceId: hid };
     const carrierIsCreature = hInst.slot === 'creature';
@@ -245,18 +308,11 @@ export function forEachInheritedBuildingAbility(
       for (let bi = 0; bi < nCount; bi++) {
         const bid = nbList && nbList.length > 0 ? nbList[bi]! : nZone.building!;
         if (muted?.has(bid)) continue;
-        const bCard = ctx.catalog.getCard(draft.instances[bid]!.cardId);
-        const bAbs = bCard?.abilities;
+        const bInst = draft.instances[bid]!;
+        const bFlags = cardAbilityFlags(catalog, bInst.cardId);
+        if ((bFlags & FLAG_HAS_ABILITIES) === 0 || (bFlags & FLAG_INHERIT_ADJACENT) !== 0) continue;
+        const bAbs = catalog.getCard(bInst.cardId)?.abilities;
         if (!bAbs) continue;
-        let donorInherits = false;
-        for (let i = 0; i < bAbs.length; i++) {
-          const a = bAbs[i]!;
-          if (a.kind === 'passive' && a.trigger === undefined && !Array.isArray(a.effect) && a.effect?.op === 'inherit_adjacent_buildings') {
-            donorInherits = true;
-            break;
-          }
-        }
-        if (donorInherits) continue;
         const donorSource: EffectSource = { player: pid, instanceId: bid };
         for (let abilityIndex = 0; abilityIndex < bAbs.length; abilityIndex++) {
           fn(carrierSource, donorSource, bAbs[abilityIndex]!, abilityIndex, carrierIsCreature);
@@ -265,7 +321,6 @@ export function forEachInheritedBuildingAbility(
     }
   };
 
-  const order = draft.order;
   for (let oi = 0; oi < order.length; oi++) {
     const pid = order[oi]!;
     const p = draft.players[pid];
@@ -296,6 +351,7 @@ function computeMutedIds(
   ctx: Pick<Ctx, 'config' | 'catalog'>,
 ): Set<string> | null {
   let out: Set<string> | null = null;
+  const catalog = ctx.catalog;
   const applySuppress = (source: EffectSource, ability: AbilitySpec) => {
     if (ability.kind !== 'passive' || ability.trigger !== undefined) return;
     const effect = ability.effect;
@@ -313,8 +369,8 @@ function computeMutedIds(
   const checkInstance = (pid: PlayerId, id: string) => {
     const inst = draft.instances[id];
     if (!inst) return;
-    const card = ctx.catalog.getCard(inst.cardId);
-    const abs = card?.abilities;
+    if ((cardAbilityFlags(catalog, inst.cardId) & FLAG_SUPPRESS_ALL) === 0) return;
+    const abs = catalog.getCard(inst.cardId)?.abilities;
     if (!abs) return;
     for (let i = 0; i < abs.length; i++) {
       const ability = abs[i]!;
@@ -342,7 +398,7 @@ function computeMutedIds(
       }
     }
     if (p.companion) checkInstance(pid, p.companion);
-    const hero = ctx.catalog.getHero(p.heroId);
+    const hero = catalog.getHero(p.heroId);
     if (hero?.ability) {
       const ab = hero.ability;
       if (ab.kind === 'passive' && ab.trigger === undefined && !Array.isArray(ab.effect) && ab.effect?.op === 'suppress' && ab.effect.all) {
@@ -420,6 +476,7 @@ function visitInstanceAbilities(
   fn: (source: EffectSource, ability: AbilitySpec, abilityIndex: number) => void,
 ): void {
   const inst = instance(draft, id);
+  if ((cardAbilityFlags(ctx.catalog, inst.cardId) & FLAG_HAS_ABILITIES) === 0) return;
   const card = ctx.catalog.getCard(inst.cardId);
   const abs = card?.abilities;
   if (!abs || abs.length === 0) return;

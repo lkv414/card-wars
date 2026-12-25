@@ -5,10 +5,8 @@ import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 
-// Multi-threaded offline self-play trainer & evolutionary deckbuilder for Card Wars v3.
-// Bundles `tools/train-bot-worker.ts` once via esbuild, keeps a persistent warm WorkerPool
-// across Phase 0 (evolutionary mechanic-deck learning), Phase 1 (high-volume self-play stats),
-// and Phase 2 (SPSA weight calibration with non-regressive final validation).
+// Multi-threaded offline self-play trainer, niche-preserving evolutionary deckbuilder,
+// King-of-the-Hill (KOTH) boss-challenge tournament, and 2/3-card combo miner.
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +43,14 @@ function parseArgs(argv) {
     evolvePop: 24,
     evolveMatches: 6,
     evolveOut: path.resolve(ROOT, 'tools/evolved-decks.json'),
+    kothRounds: 4,
+    kothGens: 5,
+    kothPop: 24,
+    kothMatches: 8,
+    kothTitlePairs: 20,
+    kothOut: path.resolve(ROOT, 'tools/koth-champions.json'),
+    kothOnly: false,
+    comboOut: path.resolve(ROOT, 'tools/combo-report.json'),
     spsaIters: 6,
     spsaPairsPerIter: 8,
     workers: Math.max(1, Math.min(os.cpus().length - 1, 10)),
@@ -53,29 +59,25 @@ function parseArgs(argv) {
     dryRun: false,
   };
   for (const raw of argv) {
-    if (raw === '--dry-run') {
-      args.dryRun = true;
-    } else if (raw.startsWith('--games=')) {
-      args.games = Math.max(1, Number.parseInt(raw.slice(8), 10) || args.games);
-    } else if (raw.startsWith('--evolve-gens=')) {
-      args.evolveGens = Math.max(0, Number.parseInt(raw.slice(14), 10) || 0);
-    } else if (raw.startsWith('--evolve-pop=')) {
-      args.evolvePop = Math.max(6, Number.parseInt(raw.slice(13), 10) || args.evolvePop);
-    } else if (raw.startsWith('--evolve-matches=')) {
-      args.evolveMatches = Math.max(1, Number.parseInt(raw.slice(17), 10) || args.evolveMatches);
-    } else if (raw.startsWith('--evolve-out=')) {
-      args.evolveOut = path.resolve(ROOT, raw.slice(13));
-    } else if (raw.startsWith('--spsa-iters=')) {
-      args.spsaIters = Math.max(0, Number.parseInt(raw.slice(13), 10) || 0);
-    } else if (raw.startsWith('--spsa-pairs=')) {
-      args.spsaPairsPerIter = Math.max(1, Number.parseInt(raw.slice(13), 10) || args.spsaPairsPerIter);
-    } else if (raw.startsWith('--workers=')) {
-      args.workers = Math.max(1, Number.parseInt(raw.slice(10), 10) || args.workers);
-    } else if (raw.startsWith('--seed=')) {
-      args.seed = Number.parseInt(raw.slice(7), 10) || args.seed;
-    } else if (raw.startsWith('--out=')) {
-      args.out = path.resolve(ROOT, raw.slice(6));
-    }
+    if (raw === '--dry-run') args.dryRun = true;
+    else if (raw === '--koth-only') args.kothOnly = true;
+    else if (raw.startsWith('--games=')) args.games = Math.max(1, Number.parseInt(raw.slice(8), 10) || args.games);
+    else if (raw.startsWith('--evolve-gens=')) args.evolveGens = Math.max(0, Number.parseInt(raw.slice(14), 10) || 0);
+    else if (raw.startsWith('--evolve-pop=')) args.evolvePop = Math.max(6, Number.parseInt(raw.slice(13), 10) || args.evolvePop);
+    else if (raw.startsWith('--evolve-matches=')) args.evolveMatches = Math.max(1, Number.parseInt(raw.slice(17), 10) || args.evolveMatches);
+    else if (raw.startsWith('--evolve-out=')) args.evolveOut = path.resolve(ROOT, raw.slice(13));
+    else if (raw.startsWith('--koth-rounds=')) args.kothRounds = Math.max(0, Number.parseInt(raw.slice(14), 10) || 0);
+    else if (raw.startsWith('--koth-gens=')) args.kothGens = Math.max(1, Number.parseInt(raw.slice(12), 10) || args.kothGens);
+    else if (raw.startsWith('--koth-pop=')) args.kothPop = Math.max(6, Number.parseInt(raw.slice(11), 10) || args.kothPop);
+    else if (raw.startsWith('--koth-matches=')) args.kothMatches = Math.max(1, Number.parseInt(raw.slice(15), 10) || args.kothMatches);
+    else if (raw.startsWith('--koth-title-pairs=')) args.kothTitlePairs = Math.max(1, Number.parseInt(raw.slice(19), 10) || args.kothTitlePairs);
+    else if (raw.startsWith('--koth-out=')) args.kothOut = path.resolve(ROOT, raw.slice(11));
+    else if (raw.startsWith('--combo-out=')) args.comboOut = path.resolve(ROOT, raw.slice(12));
+    else if (raw.startsWith('--spsa-iters=')) args.spsaIters = Math.max(0, Number.parseInt(raw.slice(13), 10) || 0);
+    else if (raw.startsWith('--spsa-pairs=')) args.spsaPairsPerIter = Math.max(1, Number.parseInt(raw.slice(13), 10) || args.spsaPairsPerIter);
+    else if (raw.startsWith('--workers=')) args.workers = Math.max(1, Number.parseInt(raw.slice(10), 10) || args.workers);
+    else if (raw.startsWith('--seed=')) args.seed = Number.parseInt(raw.slice(7), 10) || args.seed;
+    else if (raw.startsWith('--out=')) args.out = path.resolve(ROOT, raw.slice(6));
   }
   return args;
 }
@@ -177,13 +179,30 @@ function smoothedWr(wins, games, prior = 12) {
   return (wins + prior * 0.5) / (games + prior);
 }
 
-function loadNames(relPath) {
+function loadCardMeta() {
+  const names = new Map();
+  const lands = new Map();
+  let total = 0;
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'packages/content/src/generated/cards.json'), 'utf8'));
+    total = raw.filter((c) => c.type !== 'companion').length;
+    for (const c of raw) {
+      names.set(c.id, String(c.name).replace(/\s+/g, ' ').trim());
+      lands.set(c.id, c.landType);
+    }
+  } catch {
+    // Logging metadata only.
+  }
+  return { names, lands, total };
+}
+
+function loadHeroNames() {
   const map = new Map();
   try {
-    const raw = JSON.parse(fs.readFileSync(path.resolve(ROOT, relPath), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'packages/content/src/generated/heroes.json'), 'utf8'));
     for (const c of raw) map.set(c.id, String(c.name).replace(/\s+/g, ' ').trim());
   } catch {
-    // Names are only for console summary logging.
+    // Logging metadata only.
   }
   return map;
 }
@@ -191,15 +210,19 @@ function loadNames(relPath) {
 function copyBreakdown(cards) {
   const counts = new Map();
   for (const cid of cards) counts.set(cid, (counts.get(cid) ?? 0) + 1);
-  let c1 = 0;
-  let c2 = 0;
-  let c3 = 0;
+  let x1 = 0;
+  let x2 = 0;
+  let x3 = 0;
   for (const n of counts.values()) {
-    if (n === 1) c1++;
-    else if (n === 2) c2++;
-    else c3++;
+    if (n === 1) x1++;
+    else if (n === 2) x2++;
+    else x3++;
   }
-  return { unique: counts.size, x1: c1, x2: c2, x3: c3 };
+  return { unique: counts.size, x1, x2, x3 };
+}
+
+function deckIdentityKey(deck) {
+  return `${deck.heroId}|${[...deck.lands].sort().join(',')}|${[...deck.cards].sort().join(',')}`;
 }
 
 function buildEvolutionPairs(popSize, matchesPerDeck, seed) {
@@ -214,6 +237,99 @@ function buildEvolutionPairs(popSize, matchesPerDeck, seed) {
     }
   }
   return pairs;
+}
+
+function formatDeckEntry(r, heroNames) {
+  return {
+    heroId: r.deck.heroId,
+    heroName: heroNames.get(r.deck.heroId) ?? r.deck.heroId,
+    lands: r.deck.lands,
+    archetype: r.deck.archetype ?? 'mix',
+    wins: r.wins,
+    games: r.games,
+    winRate: round2(r.rawWr * 100),
+    avgTurns: r.avgTurns,
+    copies: copyBreakdown(r.deck.cards),
+    cards: r.deck.cards,
+  };
+}
+
+function selectNicheElites(ranked, maxElites = 10) {
+  const picked = [];
+  const seenKeys = new Set();
+  const seenArch = new Set();
+
+  // Top 3 overall elites
+  for (const r of ranked) {
+    if (picked.length >= 3) break;
+    const key = deckIdentityKey(r.deck);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      seenArch.add(r.deck.archetype ?? 'mix');
+      picked.push(r.deck);
+    }
+  }
+  // #1 elite from each distinct archetype recipe so non-Lava niches survive
+  for (const r of ranked) {
+    if (picked.length >= maxElites) break;
+    const arch = r.deck.archetype ?? 'mix';
+    if (seenArch.has(arch)) continue;
+    const key = deckIdentityKey(r.deck);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    seenArch.add(arch);
+    picked.push(r.deck);
+  }
+  // Fill remaining slots with highest overall ranked
+  for (const r of ranked) {
+    if (picked.length >= Math.min(6, maxElites)) break;
+    const key = deckIdentityKey(r.deck);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      picked.push(r.deck);
+    }
+  }
+  return picked;
+}
+
+async function runTitleMatch(pool, workers, challenger, king, pairsCount, seedOffset) {
+  const workerCount = Math.min(workers, pairsCount);
+  const perWorker = Math.floor(pairsCount / workerCount);
+  const rem = pairsCount % workerCount;
+  const tasks = [];
+  for (let w = 0; w < workerCount; w++) {
+    const count = perWorker + (w < rem ? 1 : 0);
+    if (count <= 0) continue;
+    tasks.push(
+      pool.run(w, {
+        job: 'koth_title_match',
+        challenger,
+        king,
+        pairsCount: count,
+        seedOffset: seedOffset + w * 10007,
+      }),
+    );
+  }
+  const results = await Promise.all(tasks);
+  let winsChallenger = 0;
+  let winsKing = 0;
+  let draws = 0;
+  let totalTurns = 0;
+  let gamesPlayed = 0;
+  for (const r of results) {
+    winsChallenger += r.winsChallenger;
+    winsKing += r.winsKing;
+    draws += r.draws;
+    totalTurns += r.totalTurns;
+    gamesPlayed += r.gamesPlayed;
+  }
+  return {
+    winsChallenger,
+    winsKing,
+    draws,
+    avgTurns: gamesPlayed > 0 ? round2(totalTurns / gamesPlayed) : 0,
+    gamesPlayed,
+  };
 }
 
 async function runSpsaMatch(pool, workers, pairsCount, seedOffset, weightsA, weightsB) {
@@ -253,12 +369,14 @@ async function runSpsaMatch(pool, workers, pairsCount, seedOffset, weightsA, wei
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const esbuild = loadEsbuild();
-  const cardNames = loadNames('packages/content/src/generated/cards.json');
-  const heroNames = loadNames('packages/content/src/generated/heroes.json');
+  const cardMeta = loadCardMeta();
+  const cardNames = cardMeta.names;
+  const cardLands = cardMeta.lands;
+  const heroNames = loadHeroNames();
   const tmpFile = path.join(os.tmpdir(), `cw-train-worker-${process.pid}-${Date.now()}.cjs`);
 
   console.log(
-    `[bot:train] evolveGens=${opts.evolveGens} evolvePop=${opts.evolvePop} games=${opts.games} spsaIters=${opts.spsaIters} workers=${opts.workers} seed=${opts.seed}`,
+    `[bot:train] evolveGens=${opts.evolveGens} kothRounds=${opts.kothRounds} games=${opts.games} spsaIters=${opts.spsaIters} workers=${opts.workers} seed=${opts.seed}`,
   );
   const tBundle = performance.now();
   await esbuild.build({
@@ -280,8 +398,9 @@ async function main() {
 
   const pool = new WorkerPool(tmpFile, opts.workers);
   try {
-    // Phase 0: Evolutionary Deck Learning
+    // --- Phase 0: Niche-Preserving Evolutionary Deck Learning ---
     let evolvedChampions = [];
+    let archetypeChampions = [];
     let evolvedReport = [];
     if (opts.evolveGens > 0) {
       const tEvo = performance.now();
@@ -291,7 +410,6 @@ async function main() {
         seed: opts.seed + 777,
       });
       let population = seedRes.decks;
-      const eliteCount = Math.min(6, Math.max(2, Math.floor(opts.evolvePop / 4)));
       let finalRanked = [];
 
       for (let gen = 1; gen <= opts.evolveGens; gen++) {
@@ -341,7 +459,7 @@ async function main() {
         );
 
         if (gen < opts.evolveGens) {
-          const elites = ranked.slice(0, eliteCount).map((r) => r.deck);
+          const elites = selectNicheElites(ranked, 10);
           const bred = await pool.run(0, {
             job: 'breed_population',
             elites,
@@ -353,20 +471,20 @@ async function main() {
       }
 
       evolvedChampions = finalRanked.slice(0, 8).map((r) => r.deck);
-      evolvedReport = finalRanked.slice(0, 8).map((r) => ({
-        heroId: r.deck.heroId,
-        heroName: heroNames.get(r.deck.heroId) ?? r.deck.heroId,
-        lands: r.deck.lands,
-        archetype: r.deck.archetype ?? 'mix',
-        wins: r.wins,
-        games: r.games,
-        winRate: round2(r.rawWr * 100),
-        avgTurns: r.avgTurns,
-        copies: copyBreakdown(r.deck.cards),
-        cards: r.deck.cards,
-      }));
+      evolvedReport = finalRanked.slice(0, 8).map((r) => formatDeckEntry(r, heroNames));
+
+      // Extract #1 champion per distinct archetype recipe
+      const bestByArch = new Map();
+      for (const r of finalRanked) {
+        const arch = r.deck.archetype ?? 'mix';
+        if (arch.startsWith('official:')) continue;
+        if (!bestByArch.has(arch)) bestByArch.set(arch, r);
+      }
+      const archReport = [...bestByArch.values()].map((r) => formatDeckEntry(r, heroNames));
+      archetypeChampions = [...bestByArch.values()].map((r) => r.deck);
+
       const evoSec = (performance.now() - tEvo) / 1000;
-      console.log(`[bot:train] phase 0 done in ${evoSec.toFixed(1)}s`);
+      console.log(`[bot:train] phase 0 done in ${evoSec.toFixed(1)}s (archetype niches=${archReport.length})`);
 
       if (!opts.dryRun) {
         const evoJson = JSON.stringify({
@@ -375,13 +493,225 @@ async function main() {
           population: opts.evolvePop,
           matchesPerDeck: opts.evolveMatches,
           topDecks: evolvedReport,
+          archetypeChampions: archReport,
         }, null, 2) + '\n';
         fs.writeFileSync(opts.evolveOut, evoJson, 'utf8');
         console.log(`[bot:train] wrote ${opts.evolveOut}`);
       }
+    } else if (fs.existsSync(opts.evolveOut)) {
+      const existing = JSON.parse(fs.readFileSync(opts.evolveOut, 'utf8'));
+      if (Array.isArray(existing.topDecks)) {
+        evolvedChampions = existing.topDecks.map((d) => ({
+          heroId: d.heroId,
+          lands: d.lands,
+          cards: d.cards,
+          archetype: d.archetype,
+        }));
+      }
+      if (Array.isArray(existing.archetypeChampions)) {
+        archetypeChampions = existing.archetypeChampions.map((d) => ({
+          heroId: d.heroId,
+          lands: d.lands,
+          cards: d.cards,
+          archetype: d.archetype,
+        }));
+      }
+      console.log(`[bot:train] loaded ${evolvedChampions.length} evolved decks from ${opts.evolveOut}`);
     }
 
-    // Phase 1: High-volume parallel self-play statistics
+    // --- Phase 0.5: King-of-the-Hill (KOTH) Boss-Challenge Tournament ---
+    let currentKing = evolvedChampions[0] ?? null;
+    let kothDecks = [];
+    let kothReport = null;
+    if (opts.kothRounds > 0 && currentKing) {
+      const tKoth = performance.now();
+      const hallOfFame = [currentKing];
+      const reignHistory = [];
+      let defenses = 0;
+
+      console.log(
+        `[bot:train] === PHASE 0.5 KOTH (${opts.kothRounds} rounds x ${opts.kothGens} gens, title=${opts.kothTitlePairs * 2} games) ===`,
+      );
+      console.log(
+        `[bot:train] Initial King: ${heroNames.get(currentKing.heroId) ?? currentKing.heroId} [${currentKing.lands.join('/')}] arch=${currentKing.archetype ?? 'mix'}`,
+      );
+
+      for (let round = 1; round <= opts.kothRounds; round++) {
+        const seedChal = await pool.run(0, {
+          job: 'koth_seed_challengers',
+          king: currentKing,
+          count: opts.kothPop,
+          seed: opts.seed + 700000 + round * 19991,
+          hallOfFame,
+        });
+        let challengers = seedChal.decks;
+        let bestChalRanked = null;
+
+        for (let gen = 1; gen <= opts.kothGens; gen++) {
+          const tGen = performance.now();
+          const workerCount = Math.min(opts.workers, challengers.length);
+          const buckets = Array.from({ length: workerCount }, () => []);
+          for (let i = 0; i < challengers.length; i++) {
+            buckets[i % workerCount].push({
+              idx: i,
+              vsKingPairs: opts.kothMatches,
+              vsFieldPairs: 2,
+              seed: ((opts.seed + round * 100000 + gen * 10000 + i * 97) >>> 0) || 1,
+            });
+          }
+          const evalResults = await Promise.all(
+            buckets.map((tasks, w) =>
+              pool.run(w, {
+                job: 'koth_eval',
+                challengers,
+                king: currentKing,
+                hallOfFame,
+                tasks,
+              }),
+            ),
+          );
+          const agg = challengers.map(() => [0, 0, 0, 0, 0]);
+          let genGames = 0;
+          let genErrors = 0;
+          for (const r of evalResults) {
+            genGames += r.gamesPlayed;
+            genErrors += r.errors;
+            for (let i = 0; i < r.stats.length; i++) {
+              for (let j = 0; j < 5; j++) agg[i][j] += r.stats[i][j];
+            }
+          }
+          const ranked = challengers
+            .map((deck, idx) => {
+              const [wk, gk, wf, gf, turns] = agg[idx];
+              const wrK = smoothedWr(wk, gk, 6);
+              const wrF = smoothedWr(wf, gf, 4);
+              const fitness = 0.8 * wrK + 0.2 * wrF;
+              return {
+                deck,
+                winsVsKing: wk,
+                gamesVsKing: gk,
+                rawWrVsKing: gk > 0 ? wk / gk : 0,
+                winsVsField: wf,
+                gamesVsField: gf,
+                avgTurns: gk > 0 ? round2(turns / gk) : 0,
+                fitness,
+              };
+            })
+            .sort((a, b) => b.fitness - a.fitness);
+
+          bestChalRanked = ranked[0];
+          const genSec = (performance.now() - tGen) / 1000;
+          console.log(
+            `[bot:train] koth r${round}/${opts.kothRounds} g${gen}/${opts.kothGens}: ${genGames} games in ${genSec.toFixed(1)}s (${(genGames / Math.max(0.01, genSec)).toFixed(1)} g/s, err=${genErrors}) | best vs King ${(bestChalRanked.rawWrVsKing * 100).toFixed(1)}% (${bestChalRanked.winsVsKing}/${bestChalRanked.gamesVsKing}) ${heroNames.get(bestChalRanked.deck.heroId) ?? bestChalRanked.deck.heroId} [${bestChalRanked.deck.lands.join('/')}] arch=${bestChalRanked.deck.archetype ?? 'mix'}`,
+          );
+
+          if (gen < opts.kothGens) {
+            // Ensure diversity: top 3 + up to 3 from distinct hero/archetype
+            const elites = [];
+            const seenArchHero = new Set();
+            for (const r of ranked) {
+              if (elites.length < 3) {
+                elites.push(r.deck);
+                seenArchHero.add(`${r.deck.archetype}|${r.deck.heroId}`);
+              } else if (elites.length < 6) {
+                const key = `${r.deck.archetype}|${r.deck.heroId}`;
+                if (!seenArchHero.has(key)) {
+                  seenArchHero.add(key);
+                  elites.push(r.deck);
+                }
+              }
+            }
+            const bred = await pool.run(0, {
+              job: 'breed_population',
+              elites,
+              targetSize: opts.kothPop,
+              seed: opts.seed + round * 33333 + gen * 7777,
+            });
+            challengers = bred.decks;
+          }
+        }
+
+        // Championship Title Match (mirrored!)
+        const title = await runTitleMatch(
+          pool,
+          opts.workers,
+          bestChalRanked.deck,
+          currentKing,
+          opts.kothTitlePairs,
+          opts.seed + 900000 + round * 50000,
+        );
+        const chalWon = title.winsChallenger > title.winsKing;
+        const entry = {
+          round,
+          challengerHero: heroNames.get(bestChalRanked.deck.heroId) ?? bestChalRanked.deck.heroId,
+          challengerLands: bestChalRanked.deck.lands,
+          challengerArchetype: bestChalRanked.deck.archetype ?? 'mix',
+          kingHero: heroNames.get(currentKing.heroId) ?? currentKing.heroId,
+          kingLands: currentKing.lands,
+          kingArchetype: currentKing.archetype ?? 'mix',
+          score: `${title.winsChallenger}-${title.winsKing}`,
+          draws: title.draws,
+          avgTurns: title.avgTurns,
+          dethroned: chalWon,
+        };
+        reignHistory.push(entry);
+
+        if (chalWon) {
+          console.log(
+            `[bot:train] 👑 NEW KING CROWNED (R${round}): ${entry.challengerHero} [${entry.challengerLands.join('/')}] arch=${entry.challengerArchetype} beat ${entry.kingHero} [${entry.kingLands.join('/')}] ${entry.score} (draws=${entry.draws}, avgT=${entry.avgTurns})`,
+          );
+          if (hallOfFame.length < 6) hallOfFame.push(currentKing);
+          else hallOfFame[hallOfFame.length - 1] = currentKing;
+          currentKing = bestChalRanked.deck;
+          defenses = 0;
+        } else {
+          defenses++;
+          console.log(
+            `[bot:train] 🛡️ KING DEFENDED (R${round}, #${defenses}): ${entry.kingHero} [${entry.kingLands.join('/')}] held off ${entry.challengerHero} [${entry.challengerLands.join('/')}] ${title.winsKing}-${title.winsChallenger} (draws=${entry.draws}, avgT=${entry.avgTurns})`,
+          );
+        }
+      }
+
+      kothDecks = [currentKing, ...hallOfFame.filter((d) => d !== currentKing)];
+      kothReport = {
+        generatedAt: new Date().toISOString(),
+        rounds: opts.kothRounds,
+        gensPerRound: opts.kothGens,
+        titleGamesPerRound: opts.kothTitlePairs * 2,
+        defenses,
+        currentKing: {
+          heroId: currentKing.heroId,
+          heroName: heroNames.get(currentKing.heroId) ?? currentKing.heroId,
+          lands: currentKing.lands,
+          archetype: currentKing.archetype ?? 'mix',
+          copies: copyBreakdown(currentKing.cards),
+          cards: currentKing.cards,
+        },
+        reignHistory,
+        hallOfFame: hallOfFame.map((d) => ({
+          heroId: d.heroId,
+          heroName: heroNames.get(d.heroId) ?? d.heroId,
+          lands: d.lands,
+          archetype: d.archetype ?? 'mix',
+          copies: copyBreakdown(d.cards),
+          cards: d.cards,
+        })),
+      };
+      const kothSec = (performance.now() - tKoth) / 1000;
+      console.log(`[bot:train] phase 0.5 KOTH done in ${kothSec.toFixed(1)}s`);
+
+      if (!opts.dryRun) {
+        fs.writeFileSync(opts.kothOut, JSON.stringify(kothReport, null, 2) + '\n', 'utf8');
+        console.log(`[bot:train] wrote ${opts.kothOut}`);
+      }
+    }
+
+    if (opts.kothOnly) {
+      console.log('[bot:train] --koth-only complete');
+      return;
+    }
+
+    // --- Phase 1: High-Volume Self-Play Statistics & 2/3-Card Combo Discovery ---
     const tStats = performance.now();
     const workerCount = Math.min(opts.workers, opts.games);
     const perWorker = Math.floor(opts.games / workerCount);
@@ -400,16 +730,22 @@ async function main() {
             count,
             seedOffset: opts.seed + w * 100003,
             mode: 'fast',
-            ...(evolvedChampions.length > 0 ? { seedDecks: evolvedChampions } : {}),
+            seedDecks: evolvedChampions.length > 0 ? evolvedChampions : undefined,
+            kothDecks: kothDecks.length > 0 ? kothDecks : undefined,
+            archetypeChampions: archetypeChampions.length > 0 ? archetypeChampions : undefined,
           },
           (done) => {
             workerProgress[w] = done;
             const now = performance.now();
-            if (now - lastLogAt >= 15000) {
+            if (now - lastLogAt >= 30000) {
               lastLogAt = now;
               const sum = workerProgress.reduce((a, b) => a + b, 0);
               const elapsed = (now - tStats) / 1000;
-              console.log(`[bot:train] phase 1 progress: ${sum}/${opts.games} games (${(sum / Math.max(0.1, elapsed)).toFixed(1)} games/s)`);
+              const gps = sum / Math.max(0.1, elapsed);
+              const eta = Math.max(0, (opts.games - sum) / Math.max(0.1, gps));
+              console.log(
+                `[bot:train] phase 1: ${sum}/${opts.games} (${((sum / opts.games) * 100).toFixed(1)}%) | ${gps.toFixed(1)} games/s | ETA ${Math.round(eta / 60)}m ${Math.round(eta % 60)}s`,
+              );
             }
           },
         ),
@@ -420,6 +756,7 @@ async function main() {
     const cardPlayed = new Map();
     const cardBoard = new Map();
     const pairStats = new Map();
+    const tripleStats = new Map();
     const heroCardStats = new Map();
     let totalGames = 0;
     let totalErrors = 0;
@@ -427,6 +764,7 @@ async function main() {
       mergeCounterRecord(cardPlayed, r.cardPlayed);
       mergeCounterRecord(cardBoard, r.cardBoard);
       mergeCounterRecord(pairStats, r.pairs);
+      mergeCounterRecord(tripleStats, r.triples);
       mergeCounterRecord(heroCardStats, r.heroCard);
       totalGames += r.gamesPlayed;
       totalErrors += r.errors;
@@ -434,23 +772,27 @@ async function main() {
 
     const statsSec = (performance.now() - tStats) / 1000;
     console.log(
-      `[bot:train] phase 1 done: ${totalGames} games in ${statsSec.toFixed(1)}s (${(totalGames / Math.max(0.01, statsSec)).toFixed(1)} games/s, errors=${totalErrors})`,
+      `[bot:train] phase 1 done: ${totalGames} games in ${statsSec.toFixed(1)}s (${(totalGames / Math.max(0.01, statsSec)).toFixed(1)} games/s, errors=${totalErrors}) | uniqueCards=${cardPlayed.size}/${cardMeta.total}`,
     );
 
-    // Compute Empirical Bayes smoothed priors
+    const minCardGames = totalGames >= 50000 ? 15 : 6;
+    const minPairGames = totalGames >= 50000 ? 20 : 8;
+    const minHeroCardGames = totalGames >= 50000 ? 15 : 10;
+    const minTripleGames = totalGames >= 50000 ? 12 : 4;
+
     const playedWr = new Map();
     const cardPlayValue = {};
     for (const [id, [wins, games]] of cardPlayed.entries()) {
       const wr = smoothedWr(wins, games, 12);
       playedWr.set(id, wr);
-      if (games < 6) continue;
+      if (games < minCardGames) continue;
       const val = round2(clamp((wr - 0.5) * 50, -8, 12));
       if (Math.abs(val) >= 0.5) cardPlayValue[id] = val;
     }
 
     const boardThreat = {};
     for (const [id, [wins, games]] of cardBoard.entries()) {
-      if (games < 6) continue;
+      if (games < minCardGames) continue;
       const wr = smoothedWr(wins, games, 12);
       const val = round2(clamp((wr - 0.5) * 65, -10, 16));
       if (Math.abs(val) >= 0.5) boardThreat[id] = val;
@@ -458,22 +800,53 @@ async function main() {
 
     const pairEntries = [];
     for (const [key, [wins, games]] of pairStats.entries()) {
-      if (games < 8) continue;
+      if (games < minPairGames) continue;
       const sep = key.indexOf('|');
       if (sep < 0) continue;
       const idA = key.slice(0, sep);
       const idB = key.slice(sep + 1);
-      const wrAB = smoothedWr(wins, games, 12);
+      const wrAB = smoothedWr(wins, games, 16);
       const base = ((playedWr.get(idA) ?? 0.5) + (playedWr.get(idB) ?? 0.5)) / 2;
       const lift = wrAB - base;
       if (lift <= 0.015) continue;
       const val = round2(clamp(lift * 40, 1.0, 8.0));
-      pairEntries.push([key, val]);
+      pairEntries.push({
+        key,
+        ids: [idA, idB],
+        names: [cardNames.get(idA) ?? idA, cardNames.get(idB) ?? idB],
+        lands: [cardLands.get(idA) ?? '?', cardLands.get(idB) ?? '?'],
+        wins,
+        games,
+        winRate: round2((wins / games) * 100),
+        lift: round2(lift * 100),
+        val,
+      });
     }
-    pairEntries.sort((a, b) => b[1] - a[1]);
-    const pairSynergies = Object.fromEntries(pairEntries.slice(0, 200));
+    pairEntries.sort((a, b) => (b.lift - a.lift) || (b.games - a.games));
+    const pairSynergies = Object.fromEntries(pairEntries.slice(0, 300).map((e) => [e.key, e.val]));
 
-    // Hero + Card synergies (lift over hero baseline + card baseline)
+    const tripleEntries = [];
+    for (const [key, [wins, games]] of tripleStats.entries()) {
+      if (games < minTripleGames) continue;
+      const parts = key.split('|');
+      if (parts.length !== 3) continue;
+      const wrABC = smoothedWr(wins, games, 16);
+      const base = ((playedWr.get(parts[0]) ?? 0.5) + (playedWr.get(parts[1]) ?? 0.5) + (playedWr.get(parts[2]) ?? 0.5)) / 3;
+      const lift = wrABC - base;
+      if (lift <= 0.025) continue;
+      tripleEntries.push({
+        key,
+        ids: parts,
+        names: parts.map((id) => cardNames.get(id) ?? id),
+        lands: parts.map((id) => cardLands.get(id) ?? '?'),
+        wins,
+        games,
+        winRate: round2((wins / games) * 100),
+        lift: round2(lift * 100),
+      });
+    }
+    tripleEntries.sort((a, b) => (b.lift - a.lift) || (b.games - a.games));
+
     const heroTotals = new Map();
     for (const [key, [wins, games]] of heroCardStats.entries()) {
       const sep = key.indexOf('|');
@@ -494,22 +867,50 @@ async function main() {
 
     const heroCardEntries = [];
     for (const [key, [wins, games]] of heroCardStats.entries()) {
-      if (games < 10) continue;
+      if (games < minHeroCardGames) continue;
       const sep = key.indexOf('|');
       if (sep < 0) continue;
       const hId = key.slice(0, sep);
       const cId = key.slice(sep + 1);
-      const wrHC = smoothedWr(wins, games, 14);
+      const wrHC = smoothedWr(wins, games, 16);
       const base = ((heroWr.get(hId) ?? 0.5) + (playedWr.get(cId) ?? 0.5)) / 2;
       const lift = wrHC - base;
       if (lift <= 0.015) continue;
       const val = round2(clamp(lift * 45, 1.0, 10.0));
-      heroCardEntries.push([key, val]);
+      heroCardEntries.push({
+        key,
+        heroId: hId,
+        heroName: heroNames.get(hId) ?? hId,
+        cardId: cId,
+        cardName: cardNames.get(cId) ?? cId,
+        wins,
+        games,
+        winRate: round2((wins / games) * 100),
+        lift: round2(lift * 100),
+        val,
+      });
     }
-    heroCardEntries.sort((a, b) => b[1] - a[1]);
-    const heroCardSynergies = Object.fromEntries(heroCardEntries.slice(0, 200));
+    heroCardEntries.sort((a, b) => (b.lift - a.lift) || (b.games - a.games));
+    const heroCardSynergies = Object.fromEntries(heroCardEntries.slice(0, 250).map((e) => [e.key, e.val]));
 
-    // Phase 2: SPSA weight calibration using mirrored planBotCandidates matches
+    if (!opts.dryRun) {
+      const comboReport = {
+        generatedAt: new Date().toISOString(),
+        gamesSimulated: totalGames,
+        cardCoverage: {
+          observed: cardPlayed.size,
+          totalNonCompanion: cardMeta.total,
+          percent: cardMeta.total > 0 ? round2((cardPlayed.size / cardMeta.total) * 100) : 0,
+        },
+        topPairs: pairEntries.slice(0, 100),
+        topTriples: tripleEntries.slice(0, 100),
+        topHeroCards: heroCardEntries.slice(0, 50),
+      };
+      fs.writeFileSync(opts.comboOut, JSON.stringify(comboReport, null, 2) + '\n', 'utf8');
+      console.log(`[bot:train] wrote ${opts.comboOut}`);
+    }
+
+    // --- Phase 2: SPSA Weight Calibration ---
     let weights = { ...DEFAULT_EVAL_WEIGHTS };
     let validationSummary = 'skipped (spsa-iters=0)';
     if (opts.spsaIters > 0) {
@@ -552,7 +953,6 @@ async function main() {
         );
       }
 
-      // Non-regressive final validation: W_tuned vs DEFAULT_EVAL_WEIGHTS (16 mirrored games).
       const valRes = await runSpsaMatch(
         pool,
         opts.workers,
@@ -591,40 +991,35 @@ async function main() {
     }
 
     const fmt = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
-    if (evolvedReport.length > 0) {
-      console.log('\n=== TOP EVOLVED DECKS ===');
-      for (const d of evolvedReport) {
-        console.log(
-          `  ${d.winRate.toFixed(1)}% (${d.wins}/${d.games})  ${d.heroName} [${d.lands.join('/')}]  arch=${d.archetype}  copies=${d.copies.x1}x1/${d.copies.x2}x2/${d.copies.x3}x3 (${d.copies.unique} unique)  avgT=${d.avgTurns}`,
-        );
-      }
+    if (kothReport) {
+      console.log('\n=== KOTH FINAL KING ===');
+      const k = kothReport.currentKing;
+      console.log(
+        `  👑 ${k.heroName} [${k.lands.join('/')}] arch=${k.archetype} copies=${k.copies.x1}x1/${k.copies.x2}x2/${k.copies.x3}x3 (defenses=${kothReport.defenses})`,
+      );
     }
 
-    const topThreats = Object.entries(boardThreat).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const topPlayed = Object.entries(cardPlayValue).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const topPairs = Object.entries(pairSynergies).slice(0, 10);
-    const topHeroCards = Object.entries(heroCardSynergies).slice(0, 10);
+    console.log('\n=== TOP 10 2-CARD COMBOS (BY LIFT) ===');
+    for (const e of pairEntries.slice(0, 10)) {
+      console.log(`  +${e.lift.toFixed(2)}% lift  ${e.winRate.toFixed(1)}% (${e.wins}/${e.games})  ${e.names[0]} + ${e.names[1]}`);
+    }
 
-    console.log('\n=== TOP 10 BOARD THREATS ===');
-    for (const [id, v] of topThreats) console.log(`  ${fmt(v)}  ${cardNames.get(id) ?? id} (${id})`);
-
-    console.log('\n=== TOP 10 CARD PLAY VALUES ===');
-    for (const [id, v] of topPlayed) console.log(`  ${fmt(v)}  ${cardNames.get(id) ?? id} (${id})`);
-
-    console.log('\n=== TOP 10 SYNERGY PAIRS ===');
-    for (const [key, v] of topPairs) {
-      const [a, b] = key.split('|');
-      console.log(`  ${fmt(v)}  ${cardNames.get(a) ?? a} + ${cardNames.get(b) ?? b}`);
+    console.log('\n=== TOP 10 3-CARD COMBOS (BY LIFT) ===');
+    for (const e of tripleEntries.slice(0, 10)) {
+      console.log(`  +${e.lift.toFixed(2)}% lift  ${e.winRate.toFixed(1)}% (${e.wins}/${e.games})  ${e.names.join(' + ')}`);
     }
 
     console.log('\n=== TOP 10 HERO + CARD SYNERGIES ===');
-    for (const [key, v] of topHeroCards) {
-      const [h, c] = key.split('|');
-      console.log(`  ${fmt(v)}  ${heroNames.get(h) ?? h} + ${cardNames.get(c) ?? c}`);
+    for (const e of heroCardEntries.slice(0, 10)) {
+      console.log(`  +${e.lift.toFixed(2)}% lift  ${e.winRate.toFixed(1)}% (${e.wins}/${e.games})  ${e.heroName} + ${e.cardName}`);
     }
 
+    const topThreats = Object.entries(boardThreat).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    console.log('\n=== TOP 10 BOARD THREATS ===');
+    for (const [id, v] of topThreats) console.log(`  ${fmt(v)}  ${cardNames.get(id) ?? id} (${id})`);
+
     console.log(
-      `\n[bot:train] summary: threats=${Object.keys(boardThreat).length} playValues=${Object.keys(cardPlayValue).length} pairs=${Object.keys(pairSynergies).length} heroCards=${Object.keys(heroCardSynergies).length} | ${validationSummary}`,
+      `\n[bot:train] summary: coverage=${cardPlayed.size}/${cardMeta.total} threats=${Object.keys(boardThreat).length} playValues=${Object.keys(cardPlayValue).length} pairs=${Object.keys(pairSynergies).length} triples=${tripleEntries.length} heroCards=${Object.keys(heroCardSynergies).length} | ${validationSummary}`,
     );
   } finally {
     await pool.terminate();

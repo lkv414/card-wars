@@ -1,0 +1,4815 @@
+{
+  "generatedAt": "2026-12-25T13:23:41.140Z",
+  "gamesSimulated": 200000,
+  "cardCoverage": {
+    "observed": 837,
+    "totalNonCompanion": 843,
+    "percent": 99.29
+  },
+  "topPairs": [
+    {
+      "key": "gazy-tykvy-3030da3|ogre-braces-e1c6992",
+      "ids": [
+        "gazy-tykvy-3030da3",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Газы тыквы",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 224,
+      "games": 329,
+      "winRate": 68.09,
+      "lift": 43.73,
+      "val": 8
+    },
+    {
+      "key": "ogre-braces-e1c6992|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "ogre-braces-e1c6992",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Брекеты огра",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 371,
+      "games": 548,
+      "winRate": 67.7,
+      "lift": 42.17,
+      "val": 8
+    },
+    {
+      "key": "ham-fists-8f1e377|ogre-braces-e1c6992",
+      "ids": [
+        "ham-fists-8f1e377",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Руки-ветчинюки",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 269,
+      "games": 426,
+      "winRate": 63.15,
+      "lift": 38.27,
+      "val": 8
+    },
+    {
+      "key": "izvayanie-byka-e984cf0|ogre-braces-e1c6992",
+      "ids": [
+        "izvayanie-byka-e984cf0",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Изваяние быка",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 239,
+      "games": 376,
+      "winRate": 63.56,
+      "lift": 37.72,
+      "val": 8
+    },
+    {
+      "key": "dr-cyclops-d120566|ogre-braces-e1c6992",
+      "ids": [
+        "dr-cyclops-d120566",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Док. Пироклоп",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "good",
+        "swamp"
+      ],
+      "wins": 36,
+      "games": 45,
+      "winRate": 80,
+      "lift": 35.94,
+      "val": 8
+    },
+    {
+      "key": "dapper-wolf-f2cb7bb|ogre-braces-e1c6992",
+      "ids": [
+        "dapper-wolf-f2cb7bb",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Стильный волчара",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 355,
+      "games": 515,
+      "winRate": 68.93,
+      "lift": 35.61,
+      "val": 8
+    },
+    {
+      "key": "fantomnyy-mladenets-cf9c417|ogre-braces-e1c6992",
+      "ids": [
+        "fantomnyy-mladenets-cf9c417",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Фантомный младенец",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 214,
+      "games": 330,
+      "winRate": 64.85,
+      "lift": 34.27,
+      "val": 8
+    },
+    {
+      "key": "fountain-of-tears-69c05ce|ogre-braces-e1c6992",
+      "ids": [
+        "fountain-of-tears-69c05ce",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Фонтан слёз",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 244,
+      "games": 385,
+      "winRate": 63.38,
+      "lift": 33.99,
+      "val": 8
+    },
+    {
+      "key": "friendship-potion-36a4ec9|ogre-braces-e1c6992",
+      "ids": [
+        "friendship-potion-36a4ec9",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Зелье дружбы",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 422,
+      "games": 663,
+      "winRate": 63.65,
+      "lift": 33.62,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|ham-fists-8f1e377",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 358,
+      "games": 627,
+      "winRate": 57.1,
+      "lift": 32.67,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|wizard-ring-43a0942",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "wizard-ring-43a0942"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Колдунский перстень"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 150,
+      "games": 211,
+      "winRate": 71.09,
+      "lift": 32.29,
+      "val": 8
+    },
+    {
+      "key": "ogre-braces-e1c6992|plump-parachutist-829e02e",
+      "ids": [
+        "ogre-braces-e1c6992",
+        "plump-parachutist-829e02e"
+      ],
+      "names": [
+        "Брекеты огра",
+        "Пухлый арашютист"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 166,
+      "games": 278,
+      "winRate": 59.71,
+      "lift": 32.21,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|gazy-tykvy-3030da3",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 297,
+      "games": 533,
+      "winRate": 55.72,
+      "lift": 32.2,
+      "val": 8
+    },
+    {
+      "key": "ghost-tree-016efd6|ogre-braces-e1c6992",
+      "ids": [
+        "ghost-tree-016efd6",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Призрачное дерево",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 208,
+      "games": 340,
+      "winRate": 61.18,
+      "lift": 32.07,
+      "val": 8
+    },
+    {
+      "key": "ogre-braces-e1c6992|vampire-lord-40d3d9f",
+      "ids": [
+        "ogre-braces-e1c6992",
+        "vampire-lord-40d3d9f"
+      ],
+      "names": [
+        "Брекеты огра",
+        "Лорд вампиров"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 298,
+      "games": 480,
+      "winRate": 62.08,
+      "lift": 31.82,
+      "val": 8
+    },
+    {
+      "key": "octo-stone-dcb26db|ogre-braces-e1c6992",
+      "ids": [
+        "octo-stone-dcb26db",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Осьмикамень",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 214,
+      "games": 336,
+      "winRate": 63.69,
+      "lift": 31.56,
+      "val": 8
+    },
+    {
+      "key": "cardboard-house-402ee95|rage-chick-0bc248c",
+      "ids": [
+        "cardboard-house-402ee95",
+        "rage-chick-0bc248c"
+      ],
+      "names": [
+        "Картонный домик",
+        "Яростная цыпа"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 123,
+      "games": 175,
+      "winRate": 70.29,
+      "lift": 31.51,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|izvayanie-byka-e984cf0",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "izvayanie-byka-e984cf0"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Изваяние быка"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 319,
+      "games": 563,
+      "winRate": 56.66,
+      "lift": 31.34,
+      "val": 8
+    },
+    {
+      "key": "glorious-gramophone-c83eedc|shadow-pyramid-c3e944d",
+      "ids": [
+        "glorious-gramophone-c83eedc",
+        "shadow-pyramid-c3e944d"
+      ],
+      "names": [
+        "Славный граммофон",
+        "Теневая пирамида"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 33,
+      "games": 45,
+      "winRate": 73.33,
+      "lift": 30.99,
+      "val": 8
+    },
+    {
+      "key": "all-metal-racket-dbf0f7c|cooler-da51905",
+      "ids": [
+        "all-metal-racket-dbf0f7c",
+        "cooler-da51905"
+      ],
+      "names": [
+        "Цельнометаллическая ракетка",
+        "Охладуся"
+      ],
+      "lands": [
+        "rainbow",
+        "ice"
+      ],
+      "wins": 21,
+      "games": 32,
+      "winRate": 65.63,
+      "lift": 30.79,
+      "val": 8
+    },
+    {
+      "key": "death-note-7171665|fiddle-ferret-6194157",
+      "ids": [
+        "death-note-7171665",
+        "fiddle-ferret-6194157"
+      ],
+      "names": [
+        "Нотная тетрадь смерти",
+        "Хорёк скрипач"
+      ],
+      "lands": [
+        "swamp",
+        "blue"
+      ],
+      "wins": 26,
+      "games": 40,
+      "winRate": 65,
+      "lift": 30.72,
+      "val": 8
+    },
+    {
+      "key": "assassin-stilts-73ace10|ferry-crab-a96be60",
+      "ids": [
+        "assassin-stilts-73ace10",
+        "ferry-crab-a96be60"
+      ],
+      "names": [
+        "Ходули убийцы",
+        "Краб перевозчик"
+      ],
+      "lands": [
+        "corn",
+        "rainbow"
+      ],
+      "wins": 619,
+      "games": 755,
+      "winRate": 81.99,
+      "lift": 30.55,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 440,
+      "games": 793,
+      "winRate": 55.49,
+      "lift": 30.51,
+      "val": 8
+    },
+    {
+      "key": "adskie-semena-zla-d16f1ed|ogre-braces-e1c6992",
+      "ids": [
+        "adskie-semena-zla-d16f1ed",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Адские семена зла",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 224,
+      "games": 347,
+      "winRate": 64.55,
+      "lift": 30.4,
+      "val": 8
+    },
+    {
+      "key": "deep-python-6e99551|propagator-067f7ec",
+      "ids": [
+        "deep-python-6e99551",
+        "propagator-067f7ec"
+      ],
+      "names": [
+        "Глубинный питон",
+        "ПропаКрок"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 19,
+      "games": 22,
+      "winRate": 86.36,
+      "lift": 30.19,
+      "val": 8
+    },
+    {
+      "key": "dark-deal-cd9afef|ogre-braces-e1c6992",
+      "ids": [
+        "dark-deal-cd9afef",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Мрачная сделка",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 236,
+      "games": 362,
+      "winRate": 65.19,
+      "lift": 30.18,
+      "val": 8
+    },
+    {
+      "key": "all-metal-racket-dbf0f7c|demonolopendara-272c40a",
+      "ids": [
+        "all-metal-racket-dbf0f7c",
+        "demonolopendara-272c40a"
+      ],
+      "names": [
+        "Цельнометаллическая ракетка",
+        "Демонолопендара"
+      ],
+      "lands": [
+        "rainbow",
+        "lava"
+      ],
+      "wins": 147,
+      "games": 184,
+      "winRate": 79.89,
+      "lift": 29.94,
+      "val": 8
+    },
+    {
+      "key": "holly-e9940a4|ogre-braces-e1c6992",
+      "ids": [
+        "holly-e9940a4",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Остролист",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 405,
+      "games": 584,
+      "winRate": 69.35,
+      "lift": 29.59,
+      "val": 8
+    },
+    {
+      "key": "chocolate-angel-1d3965f|ogre-braces-e1c6992",
+      "ids": [
+        "chocolate-angel-1d3965f",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Шоколадный ангел",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "good",
+        "swamp"
+      ],
+      "wins": 17,
+      "games": 25,
+      "winRate": 68,
+      "lift": 29.44,
+      "val": 8
+    },
+    {
+      "key": "chameleon-237b6d3|ogre-braces-e1c6992",
+      "ids": [
+        "chameleon-237b6d3",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Хамелеон",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 193,
+      "games": 309,
+      "winRate": 62.46,
+      "lift": 29.28,
+      "val": 8
+    },
+    {
+      "key": "ogre-braces-e1c6992|sludge-of-liberty-1ebc4b2",
+      "ids": [
+        "ogre-braces-e1c6992",
+        "sludge-of-liberty-1ebc4b2"
+      ],
+      "names": [
+        "Брекеты огра",
+        "Грязекагинава свободы"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 227,
+      "games": 341,
+      "winRate": 66.57,
+      "lift": 29.03,
+      "val": 8
+    },
+    {
+      "key": "black-hole-necklace-71216c4|cardboard-house-402ee95",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Картонный домик"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 190,
+      "games": 263,
+      "winRate": 72.24,
+      "lift": 28.91,
+      "val": 8
+    },
+    {
+      "key": "bald-squatter-4cf7511|ogre-braces-e1c6992",
+      "ids": [
+        "bald-squatter-4cf7511",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Лысый приседун",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 388,
+      "games": 650,
+      "winRate": 59.69,
+      "lift": 28.85,
+      "val": 8
+    },
+    {
+      "key": "blue-flame-runner-b277f1c|davy-bones-42de7e8",
+      "ids": [
+        "blue-flame-runner-b277f1c",
+        "davy-bones-42de7e8"
+      ],
+      "names": [
+        "Синюшный пламенный бегун",
+        "Дэви Боунс"
+      ],
+      "lands": [
+        "blue",
+        "rainbow"
+      ],
+      "wins": 13,
+      "games": 21,
+      "winRate": 61.9,
+      "lift": 28.8,
+      "val": 8
+    },
+    {
+      "key": "deep-python-6e99551|glorious-gramophone-c83eedc",
+      "ids": [
+        "deep-python-6e99551",
+        "glorious-gramophone-c83eedc"
+      ],
+      "names": [
+        "Глубинный питон",
+        "Славный граммофон"
+      ],
+      "lands": [
+        "swamp",
+        "blue"
+      ],
+      "wins": 166,
+      "games": 234,
+      "winRate": 70.94,
+      "lift": 28.79,
+      "val": 8
+    },
+    {
+      "key": "dark-deal-cd9afef|ferry-crab-a96be60",
+      "ids": [
+        "dark-deal-cd9afef",
+        "ferry-crab-a96be60"
+      ],
+      "names": [
+        "Мрачная сделка",
+        "Краб перевозчик"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 1487,
+      "games": 1955,
+      "winRate": 76.06,
+      "lift": 28.73,
+      "val": 8
+    },
+    {
+      "key": "open-box-55c50b4|wasteland-wizard-8cfb4f8",
+      "ids": [
+        "open-box-55c50b4",
+        "wasteland-wizard-8cfb4f8"
+      ],
+      "names": [
+        "Открытие бокса",
+        "Пустошный чародей"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 270,
+      "games": 362,
+      "winRate": 74.59,
+      "lift": 28.6,
+      "val": 8
+    },
+    {
+      "key": "black-hole-necklace-71216c4|coopveyor-15e9a0d",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Курвейер"
+      ],
+      "lands": [
+        "rainbow",
+        "good"
+      ],
+      "wins": 206,
+      "games": 298,
+      "winRate": 69.13,
+      "lift": 28.54,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|miss-vampiya-42fcb3d",
+      "ids": [
+        "demonolopendara-272c40a",
+        "miss-vampiya-42fcb3d"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Мисс вампия"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 141,
+      "games": 171,
+      "winRate": 82.46,
+      "lift": 28.4,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|toilet-of-doom-4645e8b",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "toilet-of-doom-4645e8b"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Роковой сортир"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 272,
+      "games": 405,
+      "winRate": 67.16,
+      "lift": 28.12,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|psychic-cutthroat-7cf4efc",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "psychic-cutthroat-7cf4efc"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Псионический головорез"
+      ],
+      "lands": [
+        "blue",
+        "blue"
+      ],
+      "wins": 14,
+      "games": 23,
+      "winRate": 60.87,
+      "lift": 28.1,
+      "val": 8
+    },
+    {
+      "key": "duet-4ad6ab2|iron-nanny-4167108",
+      "ids": [
+        "duet-4ad6ab2",
+        "iron-nanny-4167108"
+      ],
+      "names": [
+        "Дуэт",
+        "Железная няня"
+      ],
+      "lands": [
+        "rainbow",
+        "good"
+      ],
+      "wins": 14,
+      "games": 22,
+      "winRate": 63.64,
+      "lift": 28.01,
+      "val": 8
+    },
+    {
+      "key": "cold-heart-547f4db|mausoleum-ef6f976",
+      "ids": [
+        "cold-heart-547f4db",
+        "mausoleum-ef6f976"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Мавзолей"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 591,
+      "games": 698,
+      "winRate": 84.67,
+      "lift": 27.87,
+      "val": 8
+    },
+    {
+      "key": "blood-transfusion-0202017|ogre-braces-e1c6992",
+      "ids": [
+        "blood-transfusion-0202017",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Переливание крови",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 510,
+      "games": 847,
+      "winRate": 60.21,
+      "lift": 27.8,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|fountain-of-tears-69c05ce",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "fountain-of-tears-69c05ce"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Фонтан слёз"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 318,
+      "games": 562,
+      "winRate": 56.58,
+      "lift": 27.7,
+      "val": 8
+    },
+    {
+      "key": "fire-flamingo-5eb6a0d|tykvennyy-angel-3067e88",
+      "ids": [
+        "fire-flamingo-5eb6a0d",
+        "tykvennyy-angel-3067e88"
+      ],
+      "names": [
+        "Огнеминго пожарный",
+        "Тыквенный ангел"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 56,
+      "games": 72,
+      "winRate": 77.78,
+      "lift": 27.59,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|burnt-winged-eye-e3dadd7",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "burnt-winged-eye-e3dadd7"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Пригоревший крылоглаз"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 219,
+      "games": 305,
+      "winRate": 71.8,
+      "lift": 27.56,
+      "val": 8
+    },
+    {
+      "key": "ferry-crab-a96be60|mystical-spellcaster-0f6e099",
+      "ids": [
+        "ferry-crab-a96be60",
+        "mystical-spellcaster-0f6e099"
+      ],
+      "names": [
+        "Краб перевозчик",
+        "Мистический заклинатель"
+      ],
+      "lands": [
+        "rainbow",
+        "blue"
+      ],
+      "wins": 945,
+      "games": 1270,
+      "winRate": 74.41,
+      "lift": 27.55,
+      "val": 8
+    },
+    {
+      "key": "crystal-ball-326d837|demonolopendara-272c40a",
+      "ids": [
+        "crystal-ball-326d837",
+        "demonolopendara-272c40a"
+      ],
+      "names": [
+        "Хрустальный шар",
+        "Демонолопендара"
+      ],
+      "lands": [
+        "rainbow",
+        "lava"
+      ],
+      "wins": 149,
+      "games": 183,
+      "winRate": 81.42,
+      "lift": 27.54,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|necromancer-1247c1b",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "necromancer-1247c1b"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Некромант"
+      ],
+      "lands": [
+        "blue",
+        "blue"
+      ],
+      "wins": 17,
+      "games": 29,
+      "winRate": 58.62,
+      "lift": 27.42,
+      "val": 8
+    },
+    {
+      "key": "ogre-fart-e926aab|wandering-infinity-8b1d506",
+      "ids": [
+        "ogre-fart-e926aab",
+        "wandering-infinity-8b1d506"
+      ],
+      "names": [
+        "Газы огра",
+        "Бродячая бесконечность"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 14,
+      "games": 25,
+      "winRate": 56,
+      "lift": 27.42,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|vampire-lord-40d3d9f",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "vampire-lord-40d3d9f"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Лорд вампиров"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 277,
+      "games": 484,
+      "winRate": 57.23,
+      "lift": 27.28,
+      "val": 8
+    },
+    {
+      "key": "barrel-58122e0|minty-dragon-1b493f2",
+      "ids": [
+        "barrel-58122e0",
+        "minty-dragon-1b493f2"
+      ],
+      "names": [
+        "Бочка",
+        "Мятный дракон"
+      ],
+      "lands": [
+        "rainbow",
+        "good"
+      ],
+      "wins": 24,
+      "games": 37,
+      "winRate": 64.86,
+      "lift": 27.26,
+      "val": 8
+    },
+    {
+      "key": "feeling-flame-d3953c3|old-lady-ghost-9aa7ae5",
+      "ids": [
+        "feeling-flame-d3953c3",
+        "old-lady-ghost-9aa7ae5"
+      ],
+      "names": [
+        "Огонёк Чувств",
+        "Призрак старухи"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 81,
+      "games": 108,
+      "winRate": 75,
+      "lift": 27.24,
+      "val": 8
+    },
+    {
+      "key": "glorious-gramophone-c83eedc|power-crystal-66f712a",
+      "ids": [
+        "glorious-gramophone-c83eedc",
+        "power-crystal-66f712a"
+      ],
+      "names": [
+        "Славный граммофон",
+        "Кристалл силы"
+      ],
+      "lands": [
+        "blue",
+        "blue"
+      ],
+      "wins": 13,
+      "games": 25,
+      "winRate": 52,
+      "lift": 27.16,
+      "val": 8
+    },
+    {
+      "key": "ancient-magical-pharaoh-dragon-e2f2e5f|glorious-gramophone-c83eedc",
+      "ids": [
+        "ancient-magical-pharaoh-dragon-e2f2e5f",
+        "glorious-gramophone-c83eedc"
+      ],
+      "names": [
+        "Древний магический фараон-дракон",
+        "Славный граммофон"
+      ],
+      "lands": [
+        "sand",
+        "blue"
+      ],
+      "wins": 22,
+      "games": 31,
+      "winRate": 70.97,
+      "lift": 27.14,
+      "val": 8
+    },
+    {
+      "key": "cold-heart-547f4db|snake-eye-ring-ec469e3",
+      "ids": [
+        "cold-heart-547f4db",
+        "snake-eye-ring-ec469e3"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Кольцо змееглаза"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 866,
+      "games": 1042,
+      "winRate": 83.11,
+      "lift": 26.95,
+      "val": 8
+    },
+    {
+      "key": "frosty-avalanche-leopard-d2feeef|prizrak-khizhiny-29b553d",
+      "ids": [
+        "frosty-avalanche-leopard-d2feeef",
+        "prizrak-khizhiny-29b553d"
+      ],
+      "names": [
+        "Леденящий лавинопард",
+        "Призрак хижины"
+      ],
+      "lands": [
+        "ice",
+        "swamp"
+      ],
+      "wins": 255,
+      "games": 333,
+      "winRate": 76.58,
+      "lift": 26.82,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|deep-python-6e99551",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "deep-python-6e99551"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Глубинный питон"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 559,
+      "games": 807,
+      "winRate": 69.27,
+      "lift": 26.76,
+      "val": 8
+    },
+    {
+      "key": "banshee-queen-25774db|coopveyor-15e9a0d",
+      "ids": [
+        "banshee-queen-25774db",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Королева банши",
+        "Курвейер"
+      ],
+      "lands": [
+        "swamp",
+        "good"
+      ],
+      "wins": 132,
+      "games": 163,
+      "winRate": 80.98,
+      "lift": 26.76,
+      "val": 8
+    },
+    {
+      "key": "ogre-braces-e1c6992|pieclops-978f5e4",
+      "ids": [
+        "ogre-braces-e1c6992",
+        "pieclops-978f5e4"
+      ],
+      "names": [
+        "Брекеты огра",
+        "Пироклоп"
+      ],
+      "lands": [
+        "swamp",
+        "good"
+      ],
+      "wins": 29,
+      "games": 48,
+      "winRate": 60.42,
+      "lift": 26.76,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|octo-stone-dcb26db",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "octo-stone-dcb26db"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Осьмикамень"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 284,
+      "games": 487,
+      "winRate": 58.32,
+      "lift": 26.7,
+      "val": 8
+    },
+    {
+      "key": "ogre-braces-e1c6992|swamp-boa-5baecb5",
+      "ids": [
+        "ogre-braces-e1c6992",
+        "swamp-boa-5baecb5"
+      ],
+      "names": [
+        "Брекеты огра",
+        "Болотный удав"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 470,
+      "games": 754,
+      "winRate": 62.33,
+      "lift": 26.68,
+      "val": 8
+    },
+    {
+      "key": "cardboard-house-402ee95|swamp-angel-banshee-bb7726d",
+      "ids": [
+        "cardboard-house-402ee95",
+        "swamp-angel-banshee-bb7726d"
+      ],
+      "names": [
+        "Картонный домик",
+        "Болотный ангел-банши"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 128,
+      "games": 155,
+      "winRate": 82.58,
+      "lift": 26.66,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|miss-mummy-6a57b0d",
+      "ids": [
+        "demonolopendara-272c40a",
+        "miss-mummy-6a57b0d"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Мисс мумия"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 121,
+      "games": 151,
+      "winRate": 80.13,
+      "lift": 26.61,
+      "val": 8
+    },
+    {
+      "key": "ghost-mimimic-30b2abb|ogre-braces-e1c6992",
+      "ids": [
+        "ghost-mimimic-30b2abb",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Призрачный Мимимик",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 255,
+      "games": 414,
+      "winRate": 61.59,
+      "lift": 26.51,
+      "val": 8
+    },
+    {
+      "key": "fiddle-ferret-6194157|smoldering-oldie-9d78c46",
+      "ids": [
+        "fiddle-ferret-6194157",
+        "smoldering-oldie-9d78c46"
+      ],
+      "names": [
+        "Хорёк скрипач",
+        "Тлеющий старина"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 25,
+      "games": 36,
+      "winRate": 69.44,
+      "lift": 26.5,
+      "val": 8
+    },
+    {
+      "key": "bald-squatter-4cf7511|gazy-tykvy-3030da3",
+      "ids": [
+        "bald-squatter-4cf7511",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Лысый приседун",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 611,
+      "games": 974,
+      "winRate": 62.73,
+      "lift": 26.46,
+      "val": 8
+    },
+    {
+      "key": "cold-heart-547f4db|holly-e9940a4",
+      "ids": [
+        "cold-heart-547f4db",
+        "holly-e9940a4"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Остролист"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 1116,
+      "games": 1352,
+      "winRate": 82.54,
+      "lift": 26.44,
+      "val": 8
+    },
+    {
+      "key": "black-hole-necklace-71216c4|coop-38a5fd4",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "coop-38a5fd4"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Петушатник"
+      ],
+      "lands": [
+        "rainbow",
+        "good"
+      ],
+      "wins": 222,
+      "games": 337,
+      "winRate": 65.88,
+      "lift": 26.4,
+      "val": 8
+    },
+    {
+      "key": "cardboard-house-402ee95|doctor-softenstein-c923fde",
+      "ids": [
+        "cardboard-house-402ee95",
+        "doctor-softenstein-c923fde"
+      ],
+      "names": [
+        "Картонный домик",
+        "Доктор Мягкенштейн"
+      ],
+      "lands": [
+        "swamp",
+        "good"
+      ],
+      "wins": 169,
+      "games": 217,
+      "winRate": 77.88,
+      "lift": 26.34,
+      "val": 8
+    },
+    {
+      "key": "coopveyor-15e9a0d|swamp-angel-banshee-bb7726d",
+      "ids": [
+        "coopveyor-15e9a0d",
+        "swamp-angel-banshee-bb7726d"
+      ],
+      "names": [
+        "Курвейер",
+        "Болотный ангел-банши"
+      ],
+      "lands": [
+        "good",
+        "swamp"
+      ],
+      "wins": 117,
+      "games": 147,
+      "winRate": 79.59,
+      "lift": 26.26,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|rage-chick-0bc248c",
+      "ids": [
+        "demonolopendara-272c40a",
+        "rage-chick-0bc248c"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Яростная цыпа"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 127,
+      "games": 163,
+      "winRate": 77.91,
+      "lift": 26.25,
+      "val": 8
+    },
+    {
+      "key": "prizrak-khizhiny-29b553d|sword-fall-aa91aee",
+      "ids": [
+        "prizrak-khizhiny-29b553d",
+        "sword-fall-aa91aee"
+      ],
+      "names": [
+        "Призрак хижины",
+        "Водопад мечей"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 215,
+      "games": 311,
+      "winRate": 69.13,
+      "lift": 26.2,
+      "val": 8
+    },
+    {
+      "key": "coopveyor-15e9a0d|rage-chick-0bc248c",
+      "ids": [
+        "coopveyor-15e9a0d",
+        "rage-chick-0bc248c"
+      ],
+      "names": [
+        "Курвейер",
+        "Яростная цыпа"
+      ],
+      "lands": [
+        "good",
+        "rainbow"
+      ],
+      "wins": 139,
+      "games": 226,
+      "winRate": 61.5,
+      "lift": 26.11,
+      "val": 8
+    },
+    {
+      "key": "ferry-crab-a96be60|sandbox-play-74a2cf4",
+      "ids": [
+        "ferry-crab-a96be60",
+        "sandbox-play-74a2cf4"
+      ],
+      "names": [
+        "Краб перевозчик",
+        "Игра в песочнице"
+      ],
+      "lands": [
+        "rainbow",
+        "sand"
+      ],
+      "wins": 1189,
+      "games": 1485,
+      "winRate": 80.07,
+      "lift": 26.04,
+      "val": 8
+    },
+    {
+      "key": "cold-heart-547f4db|deep-python-6e99551",
+      "ids": [
+        "cold-heart-547f4db",
+        "deep-python-6e99551"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Глубинный питон"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 939,
+      "games": 1128,
+      "winRate": 83.24,
+      "lift": 26.02,
+      "val": 8
+    },
+    {
+      "key": "ancient-comet-1d1ab54|demonolopendara-272c40a",
+      "ids": [
+        "ancient-comet-1d1ab54",
+        "demonolopendara-272c40a"
+      ],
+      "names": [
+        "Древняя комета",
+        "Демонолопендара"
+      ],
+      "lands": [
+        "rainbow",
+        "lava"
+      ],
+      "wins": 132,
+      "games": 175,
+      "winRate": 75.43,
+      "lift": 26,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|friendship-potion-36a4ec9",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "friendship-potion-36a4ec9"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Зелье дружбы"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 468,
+      "games": 841,
+      "winRate": 55.65,
+      "lift": 25.99,
+      "val": 8
+    },
+    {
+      "key": "kontrolyor-kachestva-6d58e86|krutetskaya-tasovka-1fa3baa",
+      "ids": [
+        "kontrolyor-kachestva-6d58e86",
+        "krutetskaya-tasovka-1fa3baa"
+      ],
+      "names": [
+        "Контролёр качества",
+        "Крутетская тасовка"
+      ],
+      "lands": [
+        "rainbow",
+        "corn"
+      ],
+      "wins": 17,
+      "games": 24,
+      "winRate": 70.83,
+      "lift": 25.98,
+      "val": 8
+    },
+    {
+      "key": "blue-merman-819f3f9|ogre-braces-e1c6992",
+      "ids": [
+        "blue-merman-819f3f9",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Синий русал",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 251,
+      "games": 406,
+      "winRate": 61.82,
+      "lift": 25.97,
+      "val": 8
+    },
+    {
+      "key": "chronos-drain-dc44bd2|fantomnyy-mladenets-cf9c417",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "fantomnyy-mladenets-cf9c417"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Фантомный младенец"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 250,
+      "games": 448,
+      "winRate": 55.8,
+      "lift": 25.86,
+      "val": 8
+    },
+    {
+      "key": "ancient-scholar-64411f9|unicorn-chaos-a50e7fe",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "unicorn-chaos-a50e7fe"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Единорожий хаос"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 254,
+      "games": 365,
+      "winRate": 69.59,
+      "lift": 25.77,
+      "val": 8
+    },
+    {
+      "key": "cooler-da51905|lightning-parachutist-95fa423",
+      "ids": [
+        "cooler-da51905",
+        "lightning-parachutist-95fa423"
+      ],
+      "names": [
+        "Охладуся",
+        "Молниеносный арашютист"
+      ],
+      "lands": [
+        "ice",
+        "rainbow"
+      ],
+      "wins": 18,
+      "games": 27,
+      "winRate": 66.67,
+      "lift": 25.77,
+      "val": 8
+    },
+    {
+      "key": "ferry-crab-a96be60|xylophonosaurus-6a47799",
+      "ids": [
+        "ferry-crab-a96be60",
+        "xylophonosaurus-6a47799"
+      ],
+      "names": [
+        "Краб перевозчик",
+        "Ксилофонозавр"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 1386,
+      "games": 1658,
+      "winRate": 83.59,
+      "lift": 25.74,
+      "val": 8
+    },
+    {
+      "key": "glorious-gramophone-c83eedc|toilet-of-doom-4645e8b",
+      "ids": [
+        "glorious-gramophone-c83eedc",
+        "toilet-of-doom-4645e8b"
+      ],
+      "names": [
+        "Славный граммофон",
+        "Роковой сортир"
+      ],
+      "lands": [
+        "blue",
+        "swamp"
+      ],
+      "wins": 46,
+      "games": 70,
+      "winRate": 65.71,
+      "lift": 25.72,
+      "val": 8
+    },
+    {
+      "key": "banshee-queen-25774db|cardboard-house-402ee95",
+      "ids": [
+        "banshee-queen-25774db",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Королева банши",
+        "Картонный домик"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 132,
+      "games": 160,
+      "winRate": 82.5,
+      "lift": 25.65,
+      "val": 8
+    },
+    {
+      "key": "cardboard-house-402ee95|gooser-4619504",
+      "ids": [
+        "cardboard-house-402ee95",
+        "gooser-4619504"
+      ],
+      "names": [
+        "Картонный домик",
+        "Гусьляр"
+      ],
+      "lands": [
+        "swamp",
+        "good"
+      ],
+      "wins": 162,
+      "games": 208,
+      "winRate": 77.88,
+      "lift": 25.64,
+      "val": 8
+    },
+    {
+      "key": "cold-heart-547f4db|web-ray-b82b266",
+      "ids": [
+        "cold-heart-547f4db",
+        "web-ray-b82b266"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Паутинный луч"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 661,
+      "games": 821,
+      "winRate": 80.51,
+      "lift": 25.59,
+      "val": 8
+    },
+    {
+      "key": "crowned-avalanche-leopard-9a1a433|prizrak-khizhiny-29b553d",
+      "ids": [
+        "crowned-avalanche-leopard-9a1a433",
+        "prizrak-khizhiny-29b553d"
+      ],
+      "names": [
+        "Коронованный лавинопард",
+        "Призрак хижины"
+      ],
+      "lands": [
+        "ice",
+        "swamp"
+      ],
+      "wins": 196,
+      "games": 273,
+      "winRate": 71.79,
+      "lift": 25.57,
+      "val": 8
+    },
+    {
+      "key": "prizrak-khizhiny-29b553d|web-ray-b82b266",
+      "ids": [
+        "prizrak-khizhiny-29b553d",
+        "web-ray-b82b266"
+      ],
+      "names": [
+        "Призрак хижины",
+        "Паутинный луч"
+      ],
+      "lands": [
+        "swamp",
+        "swamp"
+      ],
+      "wins": 459,
+      "games": 631,
+      "winRate": 72.74,
+      "lift": 25.56,
+      "val": 8
+    },
+    {
+      "key": "blizzard-82f3e8e|prizrak-khizhiny-29b553d",
+      "ids": [
+        "blizzard-82f3e8e",
+        "prizrak-khizhiny-29b553d"
+      ],
+      "names": [
+        "Белоснежный шторм",
+        "Призрак хижины"
+      ],
+      "lands": [
+        "ice",
+        "swamp"
+      ],
+      "wins": 191,
+      "games": 276,
+      "winRate": 69.2,
+      "lift": 25.55,
+      "val": 8
+    },
+    {
+      "key": "flamingo-fire-weaver-890662f|old-lady-ghost-9aa7ae5",
+      "ids": [
+        "flamingo-fire-weaver-890662f",
+        "old-lady-ghost-9aa7ae5"
+      ],
+      "names": [
+        "Огнеминго ткач огня",
+        "Призрак старухи"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 81,
+      "games": 107,
+      "winRate": 75.7,
+      "lift": 25.55,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|pyosik-eae1c71",
+      "ids": [
+        "demonolopendara-272c40a",
+        "pyosik-eae1c71"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Пёсик"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 3343,
+      "games": 3850,
+      "winRate": 86.83,
+      "lift": 25.5,
+      "val": 8
+    },
+    {
+      "key": "all-metal-racket-dbf0f7c|hot-box-ffaf2ad",
+      "ids": [
+        "all-metal-racket-dbf0f7c",
+        "hot-box-ffaf2ad"
+      ],
+      "names": [
+        "Цельнометаллическая ракетка",
+        "Горячий ящик"
+      ],
+      "lands": [
+        "rainbow",
+        "sand"
+      ],
+      "wins": 12,
+      "games": 26,
+      "winRate": 46.15,
+      "lift": 25.46,
+      "val": 8
+    },
+    {
+      "key": "gum-camel-3950298|quadronin-9f24dc9",
+      "ids": [
+        "gum-camel-3950298",
+        "quadronin-9f24dc9"
+      ],
+      "names": [
+        "Жвачный верблюд",
+        "Квадронин"
+      ],
+      "lands": [
+        "sand",
+        "rainbow"
+      ],
+      "wins": 13,
+      "games": 25,
+      "winRate": 52,
+      "lift": 25.44,
+      "val": 8
+    },
+    {
+      "key": "ferry-crab-a96be60|sword-whirlwind-dfcfe93",
+      "ids": [
+        "ferry-crab-a96be60",
+        "sword-whirlwind-dfcfe93"
+      ],
+      "names": [
+        "Краб перевозчик",
+        "Вихрь мечей"
+      ],
+      "lands": [
+        "rainbow",
+        "blue"
+      ],
+      "wins": 1112,
+      "games": 1449,
+      "winRate": 76.74,
+      "lift": 25.43,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|lightning-parachutist-95fa423",
+      "ids": [
+        "demonolopendara-272c40a",
+        "lightning-parachutist-95fa423"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Молниеносный арашютист"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 141,
+      "games": 175,
+      "winRate": 80.57,
+      "lift": 25.37,
+      "val": 8
+    },
+    {
+      "key": "demonolopendara-272c40a|friendship-bracelet-27b47cd",
+      "ids": [
+        "demonolopendara-272c40a",
+        "friendship-bracelet-27b47cd"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Браслет дружбы"
+      ],
+      "lands": [
+        "lava",
+        "rainbow"
+      ],
+      "wins": 117,
+      "games": 152,
+      "winRate": 76.97,
+      "lift": 25.3,
+      "val": 8
+    },
+    {
+      "key": "ice-fang-avalanche-leopard-d626453|prizrak-khizhiny-29b553d",
+      "ids": [
+        "ice-fang-avalanche-leopard-d626453",
+        "prizrak-khizhiny-29b553d"
+      ],
+      "names": [
+        "Ледоклык лавинопард",
+        "Призрак хижины"
+      ],
+      "lands": [
+        "ice",
+        "swamp"
+      ],
+      "wins": 348,
+      "games": 500,
+      "winRate": 69.6,
+      "lift": 25.28,
+      "val": 8
+    }
+  ],
+  "topTriples": [
+    {
+      "key": "deep-python-6e99551|fiddle-ferret-6194157|glorious-gramophone-c83eedc",
+      "ids": [
+        "deep-python-6e99551",
+        "fiddle-ferret-6194157",
+        "glorious-gramophone-c83eedc"
+      ],
+      "names": [
+        "Глубинный питон",
+        "Хорёк скрипач",
+        "Славный граммофон"
+      ],
+      "lands": [
+        "swamp",
+        "blue",
+        "blue"
+      ],
+      "wins": 70,
+      "games": 85,
+      "winRate": 82.35,
+      "lift": 42.75
+    },
+    {
+      "key": "fiddle-ferret-6194157|glorious-gramophone-c83eedc|monocyclops-180f1fa",
+      "ids": [
+        "fiddle-ferret-6194157",
+        "glorious-gramophone-c83eedc",
+        "monocyclops-180f1fa"
+      ],
+      "names": [
+        "Хорёк скрипач",
+        "Славный граммофон",
+        "Моноциклоп"
+      ],
+      "lands": [
+        "blue",
+        "blue",
+        "swamp"
+      ],
+      "wins": 63,
+      "games": 88,
+      "winRate": 71.59,
+      "lift": 38.22
+    },
+    {
+      "key": "dapper-wolf-f2cb7bb|friendship-potion-36a4ec9|ogre-braces-e1c6992",
+      "ids": [
+        "dapper-wolf-f2cb7bb",
+        "friendship-potion-36a4ec9",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Стильный волчара",
+        "Зелье дружбы",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 39,
+      "games": 48,
+      "winRate": 81.25,
+      "lift": 37.81
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|mausoleum-ef6f976",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "mausoleum-ef6f976"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Мавзолей"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 480,
+      "games": 547,
+      "winRate": 87.75,
+      "lift": 36.59
+    },
+    {
+      "key": "chronos-drain-dc44bd2|fountain-of-tears-69c05ce|ham-fists-8f1e377",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "fountain-of-tears-69c05ce",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Фонтан слёз",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 52,
+      "games": 75,
+      "winRate": 69.33,
+      "lift": 36.55
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|snake-eye-ring-ec469e3",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "snake-eye-ring-ec469e3"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Кольцо змееглаза"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 456,
+      "games": 522,
+      "winRate": 87.36,
+      "lift": 36.4
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|holly-e9940a4",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "holly-e9940a4"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Остролист"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 889,
+      "games": 1033,
+      "winRate": 86.06,
+      "lift": 35.63
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|deep-python-6e99551",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "deep-python-6e99551"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Глубинный питон"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 760,
+      "games": 875,
+      "winRate": 86.86,
+      "lift": 35.62
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|dapper-wolf-f2cb7bb|ogre-braces-e1c6992",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "dapper-wolf-f2cb7bb",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Стильный волчара",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 32,
+      "games": 41,
+      "winRate": 78.05,
+      "lift": 35.61
+    },
+    {
+      "key": "banshee-queen-25774db|black-hole-necklace-71216c4|coopveyor-15e9a0d",
+      "ids": [
+        "banshee-queen-25774db",
+        "black-hole-necklace-71216c4",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Королева банши",
+        "Ожерелье чёрной дыры",
+        "Курвейер"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "good"
+      ],
+      "wins": 104,
+      "games": 126,
+      "winRate": 82.54,
+      "lift": 35.28
+    },
+    {
+      "key": "ancient-scholar-64411f9|bald-wanderer-c5b6ff9|deep-python-6e99551",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "bald-wanderer-c5b6ff9",
+        "deep-python-6e99551"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Лысый бродяга",
+        "Глубинный питон"
+      ],
+      "lands": [
+        "blue",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 288,
+      "games": 373,
+      "winRate": 77.21,
+      "lift": 35.27
+    },
+    {
+      "key": "fiddle-ferret-6194157|glorious-gramophone-c83eedc|holly-e9940a4",
+      "ids": [
+        "fiddle-ferret-6194157",
+        "glorious-gramophone-c83eedc",
+        "holly-e9940a4"
+      ],
+      "names": [
+        "Хорёк скрипач",
+        "Славный граммофон",
+        "Остролист"
+      ],
+      "lands": [
+        "blue",
+        "blue",
+        "swamp"
+      ],
+      "wins": 78,
+      "games": 109,
+      "winRate": 71.56,
+      "lift": 35.02
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|principaligator-9973cdd",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "principaligator-9973cdd"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "ДиректоКрок"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 687,
+      "games": 801,
+      "winRate": 85.77,
+      "lift": 34.92
+    },
+    {
+      "key": "chronos-drain-dc44bd2|ether-drain-981660f|gazy-tykvy-3030da3",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "ether-drain-981660f",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Поглощение эфира",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "swamp",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 54,
+      "games": 74,
+      "winRate": 72.97,
+      "lift": 34.72
+    },
+    {
+      "key": "gazy-tykvy-3030da3|obstacle-course-ab176ea|royal-prosperity-d7882da",
+      "ids": [
+        "gazy-tykvy-3030da3",
+        "obstacle-course-ab176ea",
+        "royal-prosperity-d7882da"
+      ],
+      "names": [
+        "Газы тыквы",
+        "Снегополоса препятствий",
+        "Королевское процветание"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 11,
+      "games": 14,
+      "winRate": 78.57,
+      "lift": 34.43
+    },
+    {
+      "key": "chronos-drain-dc44bd2|gazy-tykvy-3030da3|ham-fists-8f1e377",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "gazy-tykvy-3030da3",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Газы тыквы",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 55,
+      "games": 89,
+      "winRate": 61.8,
+      "lift": 34.18
+    },
+    {
+      "key": "banshee-queen-25774db|black-hole-necklace-71216c4|cardboard-house-402ee95",
+      "ids": [
+        "banshee-queen-25774db",
+        "black-hole-necklace-71216c4",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Королева банши",
+        "Ожерелье чёрной дыры",
+        "Картонный домик"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 118,
+      "games": 143,
+      "winRate": 82.52,
+      "lift": 34.02
+    },
+    {
+      "key": "bandaid-pentagon-e17e8f6|black-hole-necklace-71216c4|cardboard-house-402ee95",
+      "ids": [
+        "bandaid-pentagon-e17e8f6",
+        "black-hole-necklace-71216c4",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Пентапластырь",
+        "Ожерелье чёрной дыры",
+        "Картонный домик"
+      ],
+      "lands": [
+        "good",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 123,
+      "games": 151,
+      "winRate": 81.46,
+      "lift": 33.97
+    },
+    {
+      "key": "black-hole-necklace-71216c4|coop-38a5fd4|coopveyor-15e9a0d",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "coop-38a5fd4",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Петушатник",
+        "Курвейер"
+      ],
+      "lands": [
+        "rainbow",
+        "good",
+        "good"
+      ],
+      "wins": 92,
+      "games": 114,
+      "winRate": 80.7,
+      "lift": 33.97
+    },
+    {
+      "key": "chronos-drain-dc44bd2|friendship-potion-36a4ec9|ham-fists-8f1e377",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "friendship-potion-36a4ec9",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Зелье дружбы",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 101,
+      "games": 155,
+      "winRate": 65.16,
+      "lift": 33.79
+    },
+    {
+      "key": "ancient-scholar-64411f9|bald-wanderer-c5b6ff9|toilet-of-doom-4645e8b",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "bald-wanderer-c5b6ff9",
+        "toilet-of-doom-4645e8b"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Лысый бродяга",
+        "Роковой сортир"
+      ],
+      "lands": [
+        "blue",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 59,
+      "games": 77,
+      "winRate": 76.62,
+      "lift": 33.72
+    },
+    {
+      "key": "ancient-magical-pharaoh-dragon-e2f2e5f|helping-hand-f41c9b3|witch-slap-15e0096",
+      "ids": [
+        "ancient-magical-pharaoh-dragon-e2f2e5f",
+        "helping-hand-f41c9b3",
+        "witch-slap-15e0096"
+      ],
+      "names": [
+        "Древний магический фараон-дракон",
+        "Рука помощи",
+        "Ведьмина оплеуха"
+      ],
+      "lands": [
+        "sand",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 37,
+      "games": 44,
+      "winRate": 84.09,
+      "lift": 33.68
+    },
+    {
+      "key": "black-hole-necklace-71216c4|bloody-bathtub-6190dd9|cardboard-house-402ee95",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "bloody-bathtub-6190dd9",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Кровавая банька",
+        "Картонный домик"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "swamp"
+      ],
+      "wins": 120,
+      "games": 140,
+      "winRate": 85.71,
+      "lift": 33.66
+    },
+    {
+      "key": "ancient-scholar-64411f9|bald-wanderer-c5b6ff9|principaligator-9973cdd",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "bald-wanderer-c5b6ff9",
+        "principaligator-9973cdd"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Лысый бродяга",
+        "ДиректоКрок"
+      ],
+      "lands": [
+        "blue",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 183,
+      "games": 242,
+      "winRate": 75.62,
+      "lift": 33.64
+    },
+    {
+      "key": "adskie-semena-zla-d16f1ed|black-hole-necklace-71216c4|ham-fists-8f1e377",
+      "ids": [
+        "adskie-semena-zla-d16f1ed",
+        "black-hole-necklace-71216c4",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Адские семена зла",
+        "Ожерелье чёрной дыры",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 625,
+      "games": 895,
+      "winRate": 69.83,
+      "lift": 33.62
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|mud-catapult-4973275",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "mud-catapult-4973275"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Гряземёт"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 585,
+      "games": 695,
+      "winRate": 84.17,
+      "lift": 33.59
+    },
+    {
+      "key": "assassin-stilts-73ace10|dark-deal-cd9afef|ferry-crab-a96be60",
+      "ids": [
+        "assassin-stilts-73ace10",
+        "dark-deal-cd9afef",
+        "ferry-crab-a96be60"
+      ],
+      "names": [
+        "Ходули убийцы",
+        "Мрачная сделка",
+        "Краб перевозчик"
+      ],
+      "lands": [
+        "corn",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 466,
+      "games": 547,
+      "winRate": 85.19,
+      "lift": 33.45
+    },
+    {
+      "key": "deep-python-6e99551|fiddle-ferret-6194157|shadow-pyramid-c3e944d",
+      "ids": [
+        "deep-python-6e99551",
+        "fiddle-ferret-6194157",
+        "shadow-pyramid-c3e944d"
+      ],
+      "names": [
+        "Глубинный питон",
+        "Хорёк скрипач",
+        "Теневая пирамида"
+      ],
+      "lands": [
+        "swamp",
+        "blue",
+        "swamp"
+      ],
+      "wins": 141,
+      "games": 172,
+      "winRate": 81.98,
+      "lift": 33.38
+    },
+    {
+      "key": "black-hole-necklace-71216c4|cardboard-house-402ee95|coop-38a5fd4",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "cardboard-house-402ee95",
+        "coop-38a5fd4"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Картонный домик",
+        "Петушатник"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "good"
+      ],
+      "wins": 59,
+      "games": 70,
+      "winRate": 84.29,
+      "lift": 33.33
+    },
+    {
+      "key": "chronos-drain-dc44bd2|ghost-tree-016efd6|ham-fists-8f1e377",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "ghost-tree-016efd6",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Призрачное дерево",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 52,
+      "games": 80,
+      "winRate": 65,
+      "lift": 33.29
+    },
+    {
+      "key": "ice-warden-fc9277c|obstacle-course-ab176ea|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "ice-warden-fc9277c",
+        "obstacle-course-ab176ea",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Ледзиратель",
+        "Снегополоса препятствий",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "ice",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 61,
+      "games": 76,
+      "winRate": 80.26,
+      "lift": 33.12
+    },
+    {
+      "key": "chronos-drain-dc44bd2|ghost-mimimic-30b2abb|ham-fists-8f1e377",
+      "ids": [
+        "chronos-drain-dc44bd2",
+        "ghost-mimimic-30b2abb",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Временной Дрейк",
+        "Призрачный Мимимик",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 55,
+      "games": 79,
+      "winRate": 69.62,
+      "lift": 33.07
+    },
+    {
+      "key": "bandaid-pentagon-e17e8f6|banshee-queen-25774db|coopveyor-15e9a0d",
+      "ids": [
+        "bandaid-pentagon-e17e8f6",
+        "banshee-queen-25774db",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Пентапластырь",
+        "Королева банши",
+        "Курвейер"
+      ],
+      "lands": [
+        "good",
+        "swamp",
+        "good"
+      ],
+      "wins": 89,
+      "games": 100,
+      "winRate": 89,
+      "lift": 32.89
+    },
+    {
+      "key": "demonolopendara-272c40a|ice-sneaker-c6816f5|pyosik-eae1c71",
+      "ids": [
+        "demonolopendara-272c40a",
+        "ice-sneaker-c6816f5",
+        "pyosik-eae1c71"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Ледяной лазутчик",
+        "Пёсик"
+      ],
+      "lands": [
+        "lava",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 277,
+      "games": 301,
+      "winRate": 92.03,
+      "lift": 32.87
+    },
+    {
+      "key": "friendship-potion-36a4ec9|ogre-braces-e1c6992|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "friendship-potion-36a4ec9",
+        "ogre-braces-e1c6992",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Зелье дружбы",
+        "Брекеты огра",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 11,
+      "games": 14,
+      "winRate": 78.57,
+      "lift": 32.86
+    },
+    {
+      "key": "black-hole-necklace-71216c4|bombyozhka-6e145bb|cardboard-house-402ee95",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "bombyozhka-6e145bb",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Бомбёжка",
+        "Картонный домик"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "swamp"
+      ],
+      "wins": 139,
+      "games": 169,
+      "winRate": 82.25,
+      "lift": 32.82
+    },
+    {
+      "key": "fiddle-ferret-6194157|glorious-gramophone-c83eedc|web-ray-b82b266",
+      "ids": [
+        "fiddle-ferret-6194157",
+        "glorious-gramophone-c83eedc",
+        "web-ray-b82b266"
+      ],
+      "names": [
+        "Хорёк скрипач",
+        "Славный граммофон",
+        "Паутинный луч"
+      ],
+      "lands": [
+        "blue",
+        "blue",
+        "swamp"
+      ],
+      "wins": 34,
+      "games": 48,
+      "winRate": 70.83,
+      "lift": 32.77
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|ogre-braces-e1c6992|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "ogre-braces-e1c6992",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Брекеты огра",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 15,
+      "games": 21,
+      "winRate": 71.43,
+      "lift": 32.74
+    },
+    {
+      "key": "croc-o-stretch-e217f9f|fiddle-ferret-6194157|glorious-gramophone-c83eedc",
+      "ids": [
+        "croc-o-stretch-e217f9f",
+        "fiddle-ferret-6194157",
+        "glorious-gramophone-c83eedc"
+      ],
+      "names": [
+        "КрокОтреч",
+        "Хорёк скрипач",
+        "Славный граммофон"
+      ],
+      "lands": [
+        "swamp",
+        "blue",
+        "blue"
+      ],
+      "wins": 63,
+      "games": 96,
+      "winRate": 65.63,
+      "lift": 32.62
+    },
+    {
+      "key": "cyclone-70848e9|ferry-crab-a96be60|sandbox-play-74a2cf4",
+      "ids": [
+        "cyclone-70848e9",
+        "ferry-crab-a96be60",
+        "sandbox-play-74a2cf4"
+      ],
+      "names": [
+        "Циклон",
+        "Краб перевозчик",
+        "Игра в песочнице"
+      ],
+      "lands": [
+        "sand",
+        "rainbow",
+        "sand"
+      ],
+      "wins": 161,
+      "games": 176,
+      "winRate": 91.48,
+      "lift": 32.6
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|ether-drain-981660f|gazy-tykvy-3030da3",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "ether-drain-981660f",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Поглощение эфира",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 147,
+      "games": 195,
+      "winRate": 75.38,
+      "lift": 32.47
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|chronos-drain-dc44bd2|ham-fists-8f1e377",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "chronos-drain-dc44bd2",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Временной Дрейк",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 98,
+      "games": 157,
+      "winRate": 62.42,
+      "lift": 32.37
+    },
+    {
+      "key": "khladnaya-tykva-6d49939|mummy-2fc6467|obstacle-course-ab176ea",
+      "ids": [
+        "khladnaya-tykva-6d49939",
+        "mummy-2fc6467",
+        "obstacle-course-ab176ea"
+      ],
+      "names": [
+        "Хладная Тыква",
+        "Бабумия",
+        "Снегополоса препятствий"
+      ],
+      "lands": [
+        "rainbow",
+        "sand",
+        "rainbow"
+      ],
+      "wins": 21,
+      "games": 25,
+      "winRate": 84,
+      "lift": 32.32
+    },
+    {
+      "key": "banshee-princess-a675298|black-hole-necklace-71216c4|cardboard-house-402ee95",
+      "ids": [
+        "banshee-princess-a675298",
+        "black-hole-necklace-71216c4",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Принцесса банши",
+        "Ожерелье чёрной дыры",
+        "Картонный домик"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 148,
+      "games": 188,
+      "winRate": 78.72,
+      "lift": 32.26
+    },
+    {
+      "key": "avalanche-born-fca9424|khladnaya-tykva-6d49939|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "avalanche-born-fca9424",
+        "khladnaya-tykva-6d49939",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Лавиннорождённый",
+        "Хладная Тыква",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "ice",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 116,
+      "games": 149,
+      "winRate": 77.85,
+      "lift": 32.26
+    },
+    {
+      "key": "black-hole-necklace-71216c4|bombyozhka-6e145bb|coopveyor-15e9a0d",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "bombyozhka-6e145bb",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Бомбёжка",
+        "Курвейер"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "good"
+      ],
+      "wins": 138,
+      "games": 173,
+      "winRate": 79.77,
+      "lift": 32.24
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|burnt-winged-eye-e3dadd7|cold-heart-547f4db",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "burnt-winged-eye-e3dadd7",
+        "cold-heart-547f4db"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Пригоревший крылоглаз",
+        "Холодное сердце"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 386,
+      "games": 456,
+      "winRate": 84.65,
+      "lift": 32.22
+    },
+    {
+      "key": "blood-transfusion-0202017|cold-heart-547f4db|deep-python-6e99551",
+      "ids": [
+        "blood-transfusion-0202017",
+        "cold-heart-547f4db",
+        "deep-python-6e99551"
+      ],
+      "names": [
+        "Переливание крови",
+        "Холодное сердце",
+        "Глубинный питон"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 485,
+      "games": 561,
+      "winRate": 86.45,
+      "lift": 32.14
+    },
+    {
+      "key": "ancient-scholar-64411f9|deep-python-6e99551|helping-hand-f41c9b3",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "deep-python-6e99551",
+        "helping-hand-f41c9b3"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Глубинный питон",
+        "Рука помощи"
+      ],
+      "lands": [
+        "blue",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 219,
+      "games": 311,
+      "winRate": 70.42,
+      "lift": 31.94
+    },
+    {
+      "key": "black-hole-necklace-71216c4|bloody-bathtub-6190dd9|coopveyor-15e9a0d",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "bloody-bathtub-6190dd9",
+        "coopveyor-15e9a0d"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Кровавая банька",
+        "Курвейер"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "good"
+      ],
+      "wins": 110,
+      "games": 134,
+      "winRate": 82.09,
+      "lift": 31.91
+    },
+    {
+      "key": "deadlands-2814cdb|glorious-gramophone-c83eedc|monocyclops-180f1fa",
+      "ids": [
+        "deadlands-2814cdb",
+        "glorious-gramophone-c83eedc",
+        "monocyclops-180f1fa"
+      ],
+      "names": [
+        "Мертвополь",
+        "Славный граммофон",
+        "Моноциклоп"
+      ],
+      "lands": [
+        "swamp",
+        "blue",
+        "swamp"
+      ],
+      "wins": 16,
+      "games": 17,
+      "winRate": 94.12,
+      "lift": 31.91
+    },
+    {
+      "key": "chameleon-237b6d3|ether-drain-981660f|gazy-tykvy-3030da3",
+      "ids": [
+        "chameleon-237b6d3",
+        "ether-drain-981660f",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Хамелеон",
+        "Поглощение эфира",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 79,
+      "games": 99,
+      "winRate": 79.8,
+      "lift": 31.71
+    },
+    {
+      "key": "blood-transfusion-0202017|cold-heart-547f4db|mausoleum-ef6f976",
+      "ids": [
+        "blood-transfusion-0202017",
+        "cold-heart-547f4db",
+        "mausoleum-ef6f976"
+      ],
+      "names": [
+        "Переливание крови",
+        "Холодное сердце",
+        "Мавзолей"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 318,
+      "games": 370,
+      "winRate": 85.95,
+      "lift": 31.64
+    },
+    {
+      "key": "fiddle-ferret-6194157|fly-swatter-b07169f|glorious-gramophone-c83eedc",
+      "ids": [
+        "fiddle-ferret-6194157",
+        "fly-swatter-b07169f",
+        "glorious-gramophone-c83eedc"
+      ],
+      "names": [
+        "Хорёк скрипач",
+        "Мушка-хлопушка",
+        "Славный граммофон"
+      ],
+      "lands": [
+        "blue",
+        "swamp",
+        "blue"
+      ],
+      "wins": 39,
+      "games": 62,
+      "winRate": 62.9,
+      "lift": 31.63
+    },
+    {
+      "key": "cool-bottlebeard-5457b56|helping-hand-f41c9b3|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "cool-bottlebeard-5457b56",
+        "helping-hand-f41c9b3",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Крутой бутылкобород",
+        "Рука помощи",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "sand",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 15,
+      "games": 19,
+      "winRate": 78.95,
+      "lift": 31.6
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|frosty-avalanche-leopard-95aac72|mausoleum-ef6f976",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "frosty-avalanche-leopard-95aac72",
+        "mausoleum-ef6f976"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Хладный лавинопард",
+        "Мавзолей"
+      ],
+      "lands": [
+        "rainbow",
+        "ice",
+        "swamp"
+      ],
+      "wins": 1068,
+      "games": 1219,
+      "winRate": 87.61,
+      "lift": 31.59
+    },
+    {
+      "key": "banshee-queen-25774db|black-hole-necklace-71216c4|coop-38a5fd4",
+      "ids": [
+        "banshee-queen-25774db",
+        "black-hole-necklace-71216c4",
+        "coop-38a5fd4"
+      ],
+      "names": [
+        "Королева банши",
+        "Ожерелье чёрной дыры",
+        "Петушатник"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "good"
+      ],
+      "wins": 127,
+      "games": 165,
+      "winRate": 76.97,
+      "lift": 31.56
+    },
+    {
+      "key": "ancient-scholar-64411f9|burnt-winged-eye-e3dadd7|helping-hand-f41c9b3",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "burnt-winged-eye-e3dadd7",
+        "helping-hand-f41c9b3"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Пригоревший крылоглаз",
+        "Рука помощи"
+      ],
+      "lands": [
+        "blue",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 104,
+      "games": 145,
+      "winRate": 71.72,
+      "lift": 31.4
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|beach-ball-a1d5468|howling-wanderer-1ab2afe",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "beach-ball-a1d5468",
+        "howling-wanderer-1ab2afe"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Пляжный мячик",
+        "Воющий Бродяга"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "ice"
+      ],
+      "wins": 265,
+      "games": 344,
+      "winRate": 77.03,
+      "lift": 31.2
+    },
+    {
+      "key": "crystal-ball-326d837|demonolopendara-272c40a|dynamite-bf36632",
+      "ids": [
+        "crystal-ball-326d837",
+        "demonolopendara-272c40a",
+        "dynamite-bf36632"
+      ],
+      "names": [
+        "Хрустальный шар",
+        "Демонолопендара",
+        "Динамитя"
+      ],
+      "lands": [
+        "rainbow",
+        "lava",
+        "rainbow"
+      ],
+      "wins": 59,
+      "games": 64,
+      "winRate": 92.19,
+      "lift": 31.08
+    },
+    {
+      "key": "blue-merman-819f3f9|chronos-drain-dc44bd2|ham-fists-8f1e377",
+      "ids": [
+        "blue-merman-819f3f9",
+        "chronos-drain-dc44bd2",
+        "ham-fists-8f1e377"
+      ],
+      "names": [
+        "Синий русал",
+        "Временной Дрейк",
+        "Руки-ветчинюки"
+      ],
+      "lands": [
+        "swamp",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 73,
+      "games": 109,
+      "winRate": 66.97,
+      "lift": 31.05
+    },
+    {
+      "key": "blood-transfusion-0202017|cold-heart-547f4db|holly-e9940a4",
+      "ids": [
+        "blood-transfusion-0202017",
+        "cold-heart-547f4db",
+        "holly-e9940a4"
+      ],
+      "names": [
+        "Переливание крови",
+        "Холодное сердце",
+        "Остролист"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 570,
+      "games": 675,
+      "winRate": 84.44,
+      "lift": 31.03
+    },
+    {
+      "key": "ancient-magical-pharaoh-dragon-e2f2e5f|bloodshed-pitcher-6777846|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "ancient-magical-pharaoh-dragon-e2f2e5f",
+        "bloodshed-pitcher-6777846",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Древний магический фараон-дракон",
+        "Кувшин кровопролития",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "sand",
+        "sand",
+        "rainbow"
+      ],
+      "wins": 31,
+      "games": 36,
+      "winRate": 86.11,
+      "lift": 31.03
+    },
+    {
+      "key": "annoying-clam-57378d5|heart-angel-04aa355|voy-0a307f8",
+      "ids": [
+        "annoying-clam-57378d5",
+        "heart-angel-04aa355",
+        "voy-0a307f8"
+      ],
+      "names": [
+        "Назойливый краволюск",
+        "Сердечный ангел",
+        "Вой"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 19,
+      "games": 28,
+      "winRate": 67.86,
+      "lift": 31.02
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|beach-ball-a1d5468|ice-cream-sandwich-3579379",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "beach-ball-a1d5468",
+        "ice-cream-sandwich-3579379"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Пляжный мячик",
+        "Мороженная вафелька"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "ice"
+      ],
+      "wins": 192,
+      "games": 251,
+      "winRate": 76.49,
+      "lift": 30.93
+    },
+    {
+      "key": "duet-4ad6ab2|hydro-mancer-76af213|shear-weirdo-fa2216b",
+      "ids": [
+        "duet-4ad6ab2",
+        "hydro-mancer-76af213",
+        "shear-weirdo-fa2216b"
+      ],
+      "names": [
+        "Дуэт",
+        "Гидромант",
+        "Стригаль-Чудак"
+      ],
+      "lands": [
+        "rainbow",
+        "blue",
+        "rainbow"
+      ],
+      "wins": 24,
+      "games": 30,
+      "winRate": 80,
+      "lift": 30.93
+    },
+    {
+      "key": "demonolopendara-272c40a|dynamite-bf36632|pyosik-eae1c71",
+      "ids": [
+        "demonolopendara-272c40a",
+        "dynamite-bf36632",
+        "pyosik-eae1c71"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Динамитя",
+        "Пёсик"
+      ],
+      "lands": [
+        "lava",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 730,
+      "games": 803,
+      "winRate": 90.91,
+      "lift": 30.89
+    },
+    {
+      "key": "cold-heart-547f4db|mausoleum-ef6f976|principaligator-9973cdd",
+      "ids": [
+        "cold-heart-547f4db",
+        "mausoleum-ef6f976",
+        "principaligator-9973cdd"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Мавзолей",
+        "ДиректоКрок"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "swamp"
+      ],
+      "wins": 334,
+      "games": 370,
+      "winRate": 90.27,
+      "lift": 30.84
+    },
+    {
+      "key": "dark-deal-cd9afef|ferry-crab-a96be60|refreshing-apartments-84c8f09",
+      "ids": [
+        "dark-deal-cd9afef",
+        "ferry-crab-a96be60",
+        "refreshing-apartments-84c8f09"
+      ],
+      "names": [
+        "Мрачная сделка",
+        "Краб перевозчик",
+        "Освежающие апартаменты"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "sand"
+      ],
+      "wins": 345,
+      "games": 399,
+      "winRate": 86.47,
+      "lift": 30.82
+    },
+    {
+      "key": "cold-heart-547f4db|demonolopendara-272c40a|kozlik-satany-e606e8e",
+      "ids": [
+        "cold-heart-547f4db",
+        "demonolopendara-272c40a",
+        "kozlik-satany-e606e8e"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Демонолопендара",
+        "Козлик Сатаны"
+      ],
+      "lands": [
+        "rainbow",
+        "lava",
+        "rainbow"
+      ],
+      "wins": 1945,
+      "games": 2092,
+      "winRate": 92.97,
+      "lift": 30.81
+    },
+    {
+      "key": "cold-heart-547f4db|holly-e9940a4|mausoleum-ef6f976",
+      "ids": [
+        "cold-heart-547f4db",
+        "holly-e9940a4",
+        "mausoleum-ef6f976"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Остролист",
+        "Мавзолей"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "swamp"
+      ],
+      "wins": 505,
+      "games": 565,
+      "winRate": 89.38,
+      "lift": 30.8
+    },
+    {
+      "key": "ancient-scholar-64411f9|bald-wanderer-c5b6ff9|burnt-winged-eye-e3dadd7",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "bald-wanderer-c5b6ff9",
+        "burnt-winged-eye-e3dadd7"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Лысый бродяга",
+        "Пригоревший крылоглаз"
+      ],
+      "lands": [
+        "blue",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 146,
+      "games": 197,
+      "winRate": 74.11,
+      "lift": 30.8
+    },
+    {
+      "key": "demonolopendara-272c40a|kozlik-satany-e606e8e|pyosik-eae1c71",
+      "ids": [
+        "demonolopendara-272c40a",
+        "kozlik-satany-e606e8e",
+        "pyosik-eae1c71"
+      ],
+      "names": [
+        "Демонолопендара",
+        "Козлик Сатаны",
+        "Пёсик"
+      ],
+      "lands": [
+        "lava",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 242,
+      "games": 263,
+      "winRate": 92.02,
+      "lift": 30.79
+    },
+    {
+      "key": "black-hole-necklace-71216c4|cardboard-house-402ee95|doctor-softenstein-c923fde",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "cardboard-house-402ee95",
+        "doctor-softenstein-c923fde"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Картонный домик",
+        "Доктор Мягкенштейн"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "good"
+      ],
+      "wins": 125,
+      "games": 166,
+      "winRate": 75.3,
+      "lift": 30.7
+    },
+    {
+      "key": "assassin-stilts-73ace10|ferry-crab-a96be60|sandbox-play-74a2cf4",
+      "ids": [
+        "assassin-stilts-73ace10",
+        "ferry-crab-a96be60",
+        "sandbox-play-74a2cf4"
+      ],
+      "names": [
+        "Ходули убийцы",
+        "Краб перевозчик",
+        "Игра в песочнице"
+      ],
+      "lands": [
+        "corn",
+        "rainbow",
+        "sand"
+      ],
+      "wins": 95,
+      "games": 104,
+      "winRate": 91.35,
+      "lift": 30.69
+    },
+    {
+      "key": "dapper-wolf-f2cb7bb|ghost-tree-016efd6|ogre-braces-e1c6992",
+      "ids": [
+        "dapper-wolf-f2cb7bb",
+        "ghost-tree-016efd6",
+        "ogre-braces-e1c6992"
+      ],
+      "names": [
+        "Стильный волчара",
+        "Призрачное дерево",
+        "Брекеты огра"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 11,
+      "games": 13,
+      "winRate": 84.62,
+      "lift": 30.63
+    },
+    {
+      "key": "black-hole-necklace-71216c4|blood-transfusion-0202017|cardboard-house-402ee95",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "blood-transfusion-0202017",
+        "cardboard-house-402ee95"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Переливание крови",
+        "Картонный домик"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 115,
+      "games": 150,
+      "winRate": 76.67,
+      "lift": 30.59
+    },
+    {
+      "key": "avalanche-born-fca9424|jinx-77698bb|polezhalyy-dvor-76c53e3",
+      "ids": [
+        "avalanche-born-fca9424",
+        "jinx-77698bb",
+        "polezhalyy-dvor-76c53e3"
+      ],
+      "names": [
+        "Лавиннорождённый",
+        "Сглаз",
+        "Полежалый двор"
+      ],
+      "lands": [
+        "ice",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 48,
+      "games": 70,
+      "winRate": 68.57,
+      "lift": 30.56
+    },
+    {
+      "key": "bald-squatter-4cf7511|bald-wanderer-c5b6ff9|gazy-tykvy-3030da3",
+      "ids": [
+        "bald-squatter-4cf7511",
+        "bald-wanderer-c5b6ff9",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Лысый приседун",
+        "Лысый бродяга",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 321,
+      "games": 473,
+      "winRate": 67.86,
+      "lift": 30.5
+    },
+    {
+      "key": "adskie-semena-zla-d16f1ed|black-hole-necklace-71216c4|incredible-egg-4694b63",
+      "ids": [
+        "adskie-semena-zla-d16f1ed",
+        "black-hole-necklace-71216c4",
+        "incredible-egg-4694b63"
+      ],
+      "names": [
+        "Адские семена зла",
+        "Ожерелье чёрной дыры",
+        "Невероятное яйцо"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 602,
+      "games": 908,
+      "winRate": 66.3,
+      "lift": 30.49
+    },
+    {
+      "key": "cold-heart-547f4db|deep-python-6e99551|mausoleum-ef6f976",
+      "ids": [
+        "cold-heart-547f4db",
+        "deep-python-6e99551",
+        "mausoleum-ef6f976"
+      ],
+      "names": [
+        "Холодное сердце",
+        "Глубинный питон",
+        "Мавзолей"
+      ],
+      "lands": [
+        "rainbow",
+        "swamp",
+        "swamp"
+      ],
+      "wins": 406,
+      "games": 451,
+      "winRate": 90.02,
+      "lift": 30.47
+    },
+    {
+      "key": "duet-4ad6ab2|helping-hand-f41c9b3|xylophonosaurus-6a47799",
+      "ids": [
+        "duet-4ad6ab2",
+        "helping-hand-f41c9b3",
+        "xylophonosaurus-6a47799"
+      ],
+      "names": [
+        "Дуэт",
+        "Рука помощи",
+        "Ксилофонозавр"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 59,
+      "games": 76,
+      "winRate": 77.63,
+      "lift": 30.41
+    },
+    {
+      "key": "ancient-scholar-64411f9|bald-wanderer-c5b6ff9|holly-e9940a4",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "bald-wanderer-c5b6ff9",
+        "holly-e9940a4"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Лысый бродяга",
+        "Остролист"
+      ],
+      "lands": [
+        "blue",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 288,
+      "games": 404,
+      "winRate": 71.29,
+      "lift": 30.35
+    },
+    {
+      "key": "black-hole-necklace-71216c4|flying-roo-mouse-b61e3a6|fountain-of-tears-69c05ce",
+      "ids": [
+        "black-hole-necklace-71216c4",
+        "flying-roo-mouse-b61e3a6",
+        "fountain-of-tears-69c05ce"
+      ],
+      "names": [
+        "Ожерелье чёрной дыры",
+        "Летучая кенгумышь",
+        "Фонтан слёз"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 615,
+      "games": 918,
+      "winRate": 66.99,
+      "lift": 30.34
+    },
+    {
+      "key": "ether-drain-981660f|fountain-of-tears-69c05ce|gazy-tykvy-3030da3",
+      "ids": [
+        "ether-drain-981660f",
+        "fountain-of-tears-69c05ce",
+        "gazy-tykvy-3030da3"
+      ],
+      "names": [
+        "Поглощение эфира",
+        "Фонтан слёз",
+        "Газы тыквы"
+      ],
+      "lands": [
+        "swamp",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 76,
+      "games": 101,
+      "winRate": 75.25,
+      "lift": 30.33
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|frosty-avalanche-leopard-95aac72",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "frosty-avalanche-leopard-95aac72"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Хладный лавинопард"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "ice"
+      ],
+      "wins": 1040,
+      "games": 1254,
+      "winRate": 82.93,
+      "lift": 30.32
+    },
+    {
+      "key": "ancient-magical-pharaoh-dragon-e2f2e5f|helping-hand-f41c9b3|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "ancient-magical-pharaoh-dragon-e2f2e5f",
+        "helping-hand-f41c9b3",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Древний магический фараон-дракон",
+        "Рука помощи",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "sand",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 18,
+      "games": 22,
+      "winRate": 81.82,
+      "lift": 30.27
+    },
+    {
+      "key": "ancient-scholar-64411f9|bald-wanderer-c5b6ff9|croc-o-stretch-e217f9f",
+      "ids": [
+        "ancient-scholar-64411f9",
+        "bald-wanderer-c5b6ff9",
+        "croc-o-stretch-e217f9f"
+      ],
+      "names": [
+        "Древний грамотей",
+        "Лысый бродяга",
+        "КрокОтреч"
+      ],
+      "lands": [
+        "blue",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 27,
+      "games": 36,
+      "winRate": 75,
+      "lift": 30.19
+    },
+    {
+      "key": "duet-4ad6ab2|ferry-crab-a96be60|sandworm-warrior-0d6a6d3",
+      "ids": [
+        "duet-4ad6ab2",
+        "ferry-crab-a96be60",
+        "sandworm-warrior-0d6a6d3"
+      ],
+      "names": [
+        "Дуэт",
+        "Краб перевозчик",
+        "Призмажук воин"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "sand"
+      ],
+      "wins": 45,
+      "games": 54,
+      "winRate": 83.33,
+      "lift": 30.17
+    },
+    {
+      "key": "assassin-stilts-73ace10|ferry-crab-a96be60|mystical-spellcaster-0f6e099",
+      "ids": [
+        "assassin-stilts-73ace10",
+        "ferry-crab-a96be60",
+        "mystical-spellcaster-0f6e099"
+      ],
+      "names": [
+        "Ходули убийцы",
+        "Краб перевозчик",
+        "Мистический заклинатель"
+      ],
+      "lands": [
+        "corn",
+        "rainbow",
+        "blue"
+      ],
+      "wins": 265,
+      "games": 323,
+      "winRate": 82.04,
+      "lift": 30.16
+    },
+    {
+      "key": "fiddle-ferret-6194157|glorious-gramophone-c83eedc|mud-catapult-4973275",
+      "ids": [
+        "fiddle-ferret-6194157",
+        "glorious-gramophone-c83eedc",
+        "mud-catapult-4973275"
+      ],
+      "names": [
+        "Хорёк скрипач",
+        "Славный граммофон",
+        "Гряземёт"
+      ],
+      "lands": [
+        "blue",
+        "blue",
+        "swamp"
+      ],
+      "wins": 75,
+      "games": 114,
+      "winRate": 65.79,
+      "lift": 30.13
+    },
+    {
+      "key": "adskie-semena-zla-d16f1ed|black-hole-necklace-71216c4|fountain-of-tears-69c05ce",
+      "ids": [
+        "adskie-semena-zla-d16f1ed",
+        "black-hole-necklace-71216c4",
+        "fountain-of-tears-69c05ce"
+      ],
+      "names": [
+        "Адские семена зла",
+        "Ожерелье чёрной дыры",
+        "Фонтан слёз"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 1116,
+      "games": 1614,
+      "winRate": 69.14,
+      "lift": 30.12
+    },
+    {
+      "key": "avalanche-born-fca9424|gazy-tykvy-3030da3|prizrak-schastya-i-udachi-bac365e",
+      "ids": [
+        "avalanche-born-fca9424",
+        "gazy-tykvy-3030da3",
+        "prizrak-schastya-i-udachi-bac365e"
+      ],
+      "names": [
+        "Лавиннорождённый",
+        "Газы тыквы",
+        "Призрак счастья и удачи"
+      ],
+      "lands": [
+        "ice",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 84,
+      "games": 118,
+      "winRate": 71.19,
+      "lift": 30.11
+    },
+    {
+      "key": "cyclone-70848e9|dark-deal-cd9afef|ferry-crab-a96be60",
+      "ids": [
+        "cyclone-70848e9",
+        "dark-deal-cd9afef",
+        "ferry-crab-a96be60"
+      ],
+      "names": [
+        "Циклон",
+        "Мрачная сделка",
+        "Краб перевозчик"
+      ],
+      "lands": [
+        "sand",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 623,
+      "games": 762,
+      "winRate": 81.76,
+      "lift": 30.09
+    },
+    {
+      "key": "heart-angel-04aa355|helping-hand-f41c9b3|xylophonosaurus-6a47799",
+      "ids": [
+        "heart-angel-04aa355",
+        "helping-hand-f41c9b3",
+        "xylophonosaurus-6a47799"
+      ],
+      "names": [
+        "Сердечный ангел",
+        "Рука помощи",
+        "Ксилофонозавр"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 56,
+      "games": 73,
+      "winRate": 76.71,
+      "lift": 30.07
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|beach-ball-a1d5468|eskimo-lieutenant-cec896f",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "beach-ball-a1d5468",
+        "eskimo-lieutenant-cec896f"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Пляжный мячик",
+        "Лейтенант эскимо"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "ice"
+      ],
+      "wins": 332,
+      "games": 428,
+      "winRate": 77.57,
+      "lift": 30.06
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|beach-ball-a1d5468|prizrachnyy-zaychik-d6ae113",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "beach-ball-a1d5468",
+        "prizrachnyy-zaychik-d6ae113"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Пляжный мячик",
+        "Призрачный зайчик"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "ice"
+      ],
+      "wins": 86,
+      "games": 109,
+      "winRate": 78.9,
+      "lift": 30.06
+    },
+    {
+      "key": "assassin-stilts-73ace10|chameleon-237b6d3|ferry-crab-a96be60",
+      "ids": [
+        "assassin-stilts-73ace10",
+        "chameleon-237b6d3",
+        "ferry-crab-a96be60"
+      ],
+      "names": [
+        "Ходули убийцы",
+        "Хамелеон",
+        "Краб перевозчик"
+      ],
+      "lands": [
+        "corn",
+        "rainbow",
+        "rainbow"
+      ],
+      "wins": 275,
+      "games": 340,
+      "winRate": 80.88,
+      "lift": 29.96
+    },
+    {
+      "key": "bald-wanderer-c5b6ff9|cold-heart-547f4db|sharot-62223d7",
+      "ids": [
+        "bald-wanderer-c5b6ff9",
+        "cold-heart-547f4db",
+        "sharot-62223d7"
+      ],
+      "names": [
+        "Лысый бродяга",
+        "Холодное сердце",
+        "Шарот"
+      ],
+      "lands": [
+        "rainbow",
+        "rainbow",
+        "swamp"
+      ],
+      "wins": 146,
+      "games": 185,
+      "winRate": 78.92,
+      "lift": 29.9
+    },
+    {
+      "key": "bandaid-pentagon-e17e8f6|banshee-queen-25774db|black-hole-necklace-71216c4",
+      "ids": [
+        "bandaid-pentagon-e17e8f6",
+        "banshee-queen-25774db",
+        "black-hole-necklace-71216c4"
+      ],
+      "names": [
+        "Пентапластырь",
+        "Королева банши",
+        "Ожерелье чёрной дыры"
+      ],
+      "lands": [
+        "good",
+        "swamp",
+        "rainbow"
+      ],
+      "wins": 257,
+      "games": 348,
+      "winRate": 73.85,
+      "lift": 29.89
+    }
+  ],
+  "topHeroCards": [
+    {
+      "key": "james-baxter-81427ad|tykvennaya-sakharnaya-vata-e905418",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "tykvennaya-sakharnaya-vata-e905418",
+      "cardName": "Тыквенная сахарная вата",
+      "wins": 16,
+      "games": 21,
+      "winRate": 76.19,
+      "lift": 36.54,
+      "val": 10
+    },
+    {
+      "key": "clarence-14c66e2|glorious-gramophone-c83eedc",
+      "heroId": "clarence-14c66e2",
+      "heroName": "Кларенс",
+      "cardId": "glorious-gramophone-c83eedc",
+      "cardName": "Славный граммофон",
+      "wins": 27,
+      "games": 45,
+      "winRate": 60,
+      "lift": 30.93,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|ice-warden-fc9277c",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "ice-warden-fc9277c",
+      "cardName": "Ледзиратель",
+      "wins": 63,
+      "games": 92,
+      "winRate": 68.48,
+      "lift": 30.3,
+      "val": 10
+    },
+    {
+      "key": "snail-981bab1|deadlands-2814cdb",
+      "heroId": "snail-981bab1",
+      "heroName": "Улитка",
+      "cardId": "deadlands-2814cdb",
+      "cardName": "Мертвополь",
+      "wins": 46,
+      "games": 58,
+      "winRate": 79.31,
+      "lift": 29,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|party-green-ogre-30e8c8a",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "party-green-ogre-30e8c8a",
+      "cardName": "Зелёный огр тусовщик",
+      "wins": 12,
+      "games": 23,
+      "winRate": 52.17,
+      "lift": 28.91,
+      "val": 10
+    },
+    {
+      "key": "starchy-5cd9533|ogre-braces-e1c6992",
+      "heroId": "starchy-5cd9533",
+      "heroName": "Старчи",
+      "cardId": "ogre-braces-e1c6992",
+      "cardName": "Брекеты огра",
+      "wins": 29,
+      "games": 47,
+      "winRate": 61.7,
+      "lift": 28.85,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|bloodshed-pitcher-6777846",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "bloodshed-pitcher-6777846",
+      "cardName": "Кувшин кровопролития",
+      "wins": 22,
+      "games": 36,
+      "winRate": 61.11,
+      "lift": 28.77,
+      "val": 10
+    },
+    {
+      "key": "football-53a517f|multiseed-bomb-dcf52fb",
+      "heroId": "football-53a517f",
+      "heroName": "Футбол",
+      "cardId": "multiseed-bomb-dcf52fb",
+      "cardName": "Многосемянная бомба",
+      "wins": 18,
+      "games": 24,
+      "winRate": 75,
+      "lift": 28.7,
+      "val": 10
+    },
+    {
+      "key": "starchy-5cd9533|minty-dragon-1b493f2",
+      "heroId": "starchy-5cd9533",
+      "heroName": "Старчи",
+      "cardId": "minty-dragon-1b493f2",
+      "cardName": "Мятный дракон",
+      "wins": 16,
+      "games": 18,
+      "winRate": 88.89,
+      "lift": 28.6,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|pillow-fort-80aaaf5",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "pillow-fort-80aaaf5",
+      "cardName": "Крепость из подушек",
+      "wins": 14,
+      "games": 23,
+      "winRate": 60.87,
+      "lift": 28.02,
+      "val": 10
+    },
+    {
+      "key": "king-of-mars-8a61716|iron-nanny-4167108",
+      "heroId": "king-of-mars-8a61716",
+      "heroName": "Король Марса",
+      "cardId": "iron-nanny-4167108",
+      "cardName": "Железная няня",
+      "wins": 11,
+      "games": 15,
+      "winRate": 73.33,
+      "lift": 28,
+      "val": 10
+    },
+    {
+      "key": "death-8c73b80|bigfoot-9bf6d5d",
+      "heroId": "death-8c73b80",
+      "heroName": "Смерть",
+      "cardId": "bigfoot-9bf6d5d",
+      "cardName": "Бигфут",
+      "wins": 83,
+      "games": 94,
+      "winRate": 88.3,
+      "lift": 27.63,
+      "val": 10
+    },
+    {
+      "key": "goose-goose-f16cabe|smog-kotoryy-smog-9593bde",
+      "heroId": "goose-goose-f16cabe",
+      "heroName": "Гусь Выберусь",
+      "cardId": "smog-kotoryy-smog-9593bde",
+      "cardName": "Смог, который смог",
+      "wins": 10,
+      "games": 17,
+      "winRate": 58.82,
+      "lift": 27.59,
+      "val": 10
+    },
+    {
+      "key": "king-of-ooo-3a25142|glorious-gramophone-c83eedc",
+      "heroId": "king-of-ooo-3a25142",
+      "heroName": "Король Ууу",
+      "cardId": "glorious-gramophone-c83eedc",
+      "cardName": "Славный граммофон",
+      "wins": 11,
+      "games": 21,
+      "winRate": 52.38,
+      "lift": 27.07,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|juicy-lightning-d678fb9",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "juicy-lightning-d678fb9",
+      "cardName": "Сочная молния",
+      "wins": 10,
+      "games": 17,
+      "winRate": 58.82,
+      "lift": 26.99,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|skeleton-hand-c4a6deb",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "skeleton-hand-c4a6deb",
+      "cardName": "Рука скелета",
+      "wins": 9,
+      "games": 20,
+      "winRate": 45,
+      "lift": 26.96,
+      "val": 10
+    },
+    {
+      "key": "fionna-47bc549|ogre-braces-e1c6992",
+      "heroId": "fionna-47bc549",
+      "heroName": "Фионна",
+      "cardId": "ogre-braces-e1c6992",
+      "cardName": "Брекеты огра",
+      "wins": 551,
+      "games": 828,
+      "winRate": 66.55,
+      "lift": 26.95,
+      "val": 10
+    },
+    {
+      "key": "hot-dog-princess-0cb2016|puppy-fb77a5f",
+      "heroId": "hot-dog-princess-0cb2016",
+      "heroName": "Принцесса Хот-Дог",
+      "cardId": "puppy-fb77a5f",
+      "cardName": "Щенок",
+      "wins": 14,
+      "games": 21,
+      "winRate": 66.67,
+      "lift": 25.98,
+      "val": 10
+    },
+    {
+      "key": "lemongrab-e345000|chronos-drain-dc44bd2",
+      "heroId": "lemongrab-e345000",
+      "heroName": "Лимонохват",
+      "cardId": "chronos-drain-dc44bd2",
+      "cardName": "Временной Дрейк",
+      "wins": 13,
+      "games": 24,
+      "winRate": 54.17,
+      "lift": 25.56,
+      "val": 10
+    },
+    {
+      "key": "death-8c73b80|prizrak-bigfuta-89617ab",
+      "heroId": "death-8c73b80",
+      "heroName": "Смерть",
+      "cardId": "prizrak-bigfuta-89617ab",
+      "cardName": "Призрак Бигфута",
+      "wins": 71,
+      "games": 88,
+      "winRate": 80.68,
+      "lift": 25.43,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|neuromancer-e9f83fb",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "neuromancer-e9f83fb",
+      "cardName": "Нейромант",
+      "wins": 10,
+      "games": 21,
+      "winRate": 47.62,
+      "lift": 25.4,
+      "val": 10
+    },
+    {
+      "key": "clarence-14c66e2|neuromancer-e9f83fb",
+      "heroId": "clarence-14c66e2",
+      "heroName": "Кларенс",
+      "cardId": "neuromancer-e9f83fb",
+      "cardName": "Нейромант",
+      "wins": 11,
+      "games": 16,
+      "winRate": 68.75,
+      "lift": 25.34,
+      "val": 10
+    },
+    {
+      "key": "clarence-14c66e2|blueberry-genie-cc2481c",
+      "heroId": "clarence-14c66e2",
+      "heroName": "Кларенс",
+      "cardId": "blueberry-genie-cc2481c",
+      "cardName": "Голубичный джинн",
+      "wins": 12,
+      "games": 20,
+      "winRate": 60,
+      "lift": 25.15,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|deadlands-2814cdb",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "deadlands-2814cdb",
+      "cardName": "Мертвополь",
+      "wins": 31,
+      "games": 51,
+      "winRate": 60.78,
+      "lift": 25.05,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|bombyozhka-6e145bb",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "bombyozhka-6e145bb",
+      "cardName": "Бомбёжка",
+      "wins": 28,
+      "games": 45,
+      "winRate": 62.22,
+      "lift": 25.01,
+      "val": 10
+    },
+    {
+      "key": "snail-981bab1|swamp-gas-b51fb6e",
+      "heroId": "snail-981bab1",
+      "heroName": "Улитка",
+      "cardId": "swamp-gas-b51fb6e",
+      "cardName": "Болотный газ",
+      "wins": 21,
+      "games": 27,
+      "winRate": 77.78,
+      "lift": 24.82,
+      "val": 10
+    },
+    {
+      "key": "clarence-14c66e2|tired-wombat-a44e5b4",
+      "heroId": "clarence-14c66e2",
+      "heroName": "Кларенс",
+      "cardId": "tired-wombat-a44e5b4",
+      "cardName": "Потасканный вомбат",
+      "wins": 16,
+      "games": 26,
+      "winRate": 61.54,
+      "lift": 24.8,
+      "val": 10
+    },
+    {
+      "key": "ricardio-ab40f25|glorious-gramophone-c83eedc",
+      "heroId": "ricardio-ab40f25",
+      "heroName": "Рекардо",
+      "cardId": "glorious-gramophone-c83eedc",
+      "cardName": "Славный граммофон",
+      "wins": 12,
+      "games": 22,
+      "winRate": 54.55,
+      "lift": 24.69,
+      "val": 10
+    },
+    {
+      "key": "baby-finn-and-jake-0f76fdc|ancient-scholar-64411f9",
+      "heroId": "baby-finn-and-jake-0f76fdc",
+      "heroName": "Малыши Финн и Джейк",
+      "cardId": "ancient-scholar-64411f9",
+      "cardName": "Древний грамотей",
+      "wins": 17,
+      "games": 26,
+      "winRate": 65.38,
+      "lift": 24.62,
+      "val": 10
+    },
+    {
+      "key": "vampire-king-2e35599|ogre-braces-e1c6992",
+      "heroId": "vampire-king-2e35599",
+      "heroName": "Король Вампиров",
+      "cardId": "ogre-braces-e1c6992",
+      "cardName": "Брекеты огра",
+      "wins": 25,
+      "games": 47,
+      "winRate": 53.19,
+      "lift": 24.59,
+      "val": 10
+    },
+    {
+      "key": "marceline-0757aa3|cardboard-house-402ee95",
+      "heroId": "marceline-0757aa3",
+      "heroName": "Марселин",
+      "cardId": "cardboard-house-402ee95",
+      "cardName": "Картонный домик",
+      "wins": 245,
+      "games": 315,
+      "winRate": 77.78,
+      "lift": 24.56,
+      "val": 10
+    },
+    {
+      "key": "magic-man-367b086|timmy-magic-eyes-e450fd8",
+      "heroId": "magic-man-367b086",
+      "heroName": "Волшебный Чел",
+      "cardId": "timmy-magic-eyes-e450fd8",
+      "cardName": "Тимми волшебные глазки",
+      "wins": 45,
+      "games": 68,
+      "winRate": 66.18,
+      "lift": 24.41,
+      "val": 10
+    },
+    {
+      "key": "lumpy-space-princess-3b8f8e4|toadomb-d6c0315",
+      "heroId": "lumpy-space-princess-3b8f8e4",
+      "heroName": "Принцесса Пупырка",
+      "cardId": "toadomb-d6c0315",
+      "cardName": "Жабомба",
+      "wins": 12,
+      "games": 15,
+      "winRate": 80,
+      "lift": 24.28,
+      "val": 10
+    },
+    {
+      "key": "king-of-ooo-3a25142|burnt-winged-eye-e3dadd7",
+      "heroId": "king-of-ooo-3a25142",
+      "heroName": "Король Ууу",
+      "cardId": "burnt-winged-eye-e3dadd7",
+      "cardName": "Пригоревший крылоглаз",
+      "wins": 61,
+      "games": 81,
+      "winRate": 75.31,
+      "lift": 24.14,
+      "val": 10
+    },
+    {
+      "key": "starchy-5cd9533|deadlands-2814cdb",
+      "heroId": "starchy-5cd9533",
+      "heroName": "Старчи",
+      "cardId": "deadlands-2814cdb",
+      "cardName": "Мертвополь",
+      "wins": 133,
+      "games": 180,
+      "winRate": 73.89,
+      "lift": 24.03,
+      "val": 10
+    },
+    {
+      "key": "grob-gob-glob-grod-eb91a31|sword-horn-39ea435",
+      "heroId": "grob-gob-glob-grod-eb91a31",
+      "heroName": "Гроб Гоб Глоб Грод",
+      "cardId": "sword-horn-39ea435",
+      "cardName": "Горн мечей",
+      "wins": 10,
+      "games": 16,
+      "winRate": 62.5,
+      "lift": 23.98,
+      "val": 10
+    },
+    {
+      "key": "snail-981bab1|ice-warden-fc9277c",
+      "heroId": "snail-981bab1",
+      "heroName": "Улитка",
+      "cardId": "ice-warden-fc9277c",
+      "cardName": "Ледзиратель",
+      "wins": 74,
+      "games": 101,
+      "winRate": 73.27,
+      "lift": 23.83,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|tykvovik-peredovik-120493e",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "tykvovik-peredovik-120493e",
+      "cardName": "Тыквовик-передовик",
+      "wins": 8,
+      "games": 17,
+      "winRate": 47.06,
+      "lift": 23.79,
+      "val": 10
+    },
+    {
+      "key": "starchy-5cd9533|lighthouse-3731207",
+      "heroId": "starchy-5cd9533",
+      "heroName": "Старчи",
+      "cardId": "lighthouse-3731207",
+      "cardName": "Маяк",
+      "wins": 235,
+      "games": 330,
+      "winRate": 71.21,
+      "lift": 23.73,
+      "val": 10
+    },
+    {
+      "key": "starchy-5cd9533|death-note-7171665",
+      "heroId": "starchy-5cd9533",
+      "heroName": "Старчи",
+      "cardId": "death-note-7171665",
+      "cardName": "Нотная тетрадь смерти",
+      "wins": 34,
+      "games": 50,
+      "winRate": 68,
+      "lift": 23.68,
+      "val": 10
+    },
+    {
+      "key": "snail-981bab1|pillow-fort-80aaaf5",
+      "heroId": "snail-981bab1",
+      "heroName": "Улитка",
+      "cardId": "pillow-fort-80aaaf5",
+      "cardName": "Крепость из подушек",
+      "wins": 19,
+      "games": 27,
+      "winRate": 70.37,
+      "lift": 23.59,
+      "val": 10
+    },
+    {
+      "key": "ricardio-1782ab3|ogre-braces-e1c6992",
+      "heroId": "ricardio-1782ab3",
+      "heroName": "Рикардио",
+      "cardId": "ogre-braces-e1c6992",
+      "cardName": "Брекеты огра",
+      "wins": 7,
+      "games": 18,
+      "winRate": 38.89,
+      "lift": 23.59,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|basalt-colossus-b7b80f2",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "basalt-colossus-b7b80f2",
+      "cardName": "Базальтовый колосс",
+      "wins": 19,
+      "games": 22,
+      "winRate": 86.36,
+      "lift": 23.52,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|mummy-2fc6467",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "mummy-2fc6467",
+      "cardName": "Бабумия",
+      "wins": 11,
+      "games": 23,
+      "winRate": 47.83,
+      "lift": 23.49,
+      "val": 10
+    },
+    {
+      "key": "muscle-princess-d459ca6|glorious-gramophone-c83eedc",
+      "heroId": "muscle-princess-d459ca6",
+      "heroName": "Принцесса Мускул",
+      "cardId": "glorious-gramophone-c83eedc",
+      "cardName": "Славный граммофон",
+      "wins": 9,
+      "games": 18,
+      "winRate": 50,
+      "lift": 23.49,
+      "val": 10
+    },
+    {
+      "key": "darren-the-ancient-sleeper-a528fe7|toilet-of-doom-4645e8b",
+      "heroId": "darren-the-ancient-sleeper-a528fe7",
+      "heroName": "Даррен Давно Заснувший",
+      "cardId": "toilet-of-doom-4645e8b",
+      "cardName": "Роковой сортир",
+      "wins": 17,
+      "games": 24,
+      "winRate": 70.83,
+      "lift": 23.36,
+      "val": 10
+    },
+    {
+      "key": "prince-gumball-055ff66|ogre-braces-e1c6992",
+      "heroId": "prince-gumball-055ff66",
+      "heroName": "Принц Гамбол",
+      "cardId": "ogre-braces-e1c6992",
+      "cardName": "Брекеты огра",
+      "wins": 8,
+      "games": 17,
+      "winRate": 47.06,
+      "lift": 23.35,
+      "val": 10
+    },
+    {
+      "key": "starchy-5cd9533|burnt-winged-eye-e3dadd7",
+      "heroId": "starchy-5cd9533",
+      "heroName": "Старчи",
+      "cardId": "burnt-winged-eye-e3dadd7",
+      "cardName": "Пригоревший крылоглаз",
+      "wins": 448,
+      "games": 581,
+      "winRate": 77.11,
+      "lift": 23.26,
+      "val": 10
+    },
+    {
+      "key": "snail-981bab1|bombyozhka-6e145bb",
+      "heroId": "snail-981bab1",
+      "heroName": "Улитка",
+      "cardId": "bombyozhka-6e145bb",
+      "cardName": "Бомбёжка",
+      "wins": 26,
+      "games": 34,
+      "winRate": 76.47,
+      "lift": 23.18,
+      "val": 10
+    },
+    {
+      "key": "james-baxter-81427ad|lifesaver-lobster-93506fa",
+      "heroId": "james-baxter-81427ad",
+      "heroName": "Джеймс Бакстер",
+      "cardId": "lifesaver-lobster-93506fa",
+      "cardName": "Лобстер спасатель",
+      "wins": 10,
+      "games": 21,
+      "winRate": 47.62,
+      "lift": 23.13,
+      "val": 10
+    }
+  ]
+}

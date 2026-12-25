@@ -188,6 +188,7 @@ type KothEvalJob = {
   king: DeckSpec;
   hallOfFame: DeckSpec[];
   tasks: KothEvalTask[];
+  usePlanner?: boolean;
 };
 
 type KothTitleMatchJob = {
@@ -216,6 +217,7 @@ type StatsJob = {
   seedDecks?: DeckSpec[];
   kothDecks?: DeckSpec[];
   archetypeChampions?: DeckSpec[];
+  humanDecks?: DeckSpec[];
   comboPackages?: string[][];
   cardPower?: Record<string, number>;
   expandTriples?: string[];
@@ -228,6 +230,7 @@ type SpsaEvalJob = {
   seedOffset: number;
   weightsA: BotEvalWeights;
   weightsB: BotEvalWeights;
+  decks?: DeckSpec[];
 };
 
 type WorkerJob =
@@ -632,7 +635,7 @@ function buildArchetypeDeckWithOptions(
   let buildings = 0;
   const maxCreatures = 22 + Math.floor(rand() * 7);
   const maxSpells = 8 + Math.floor(rand() * 7);
-  const maxBuildings = 2 + Math.floor(rand() * 5);
+  const maxBuildings = 3 + Math.floor(rand() * 4);
 
   const addCopies = (entry: (typeof scoredCards)[number], ignoreTypeCap: boolean) => {
     if (deck.length >= config.deckSize) return;
@@ -671,6 +674,16 @@ function buildArchetypeDeckWithOptions(
       else if (entry.type === 'building') buildings++;
     }
   };
+
+  // 35% chance to pre-seed 2-4 strong buildings so stats/KOTH explore building value & synergies.
+  if (rand() < 0.35) {
+    const bPool = scoredCards.filter((e) => e.type === 'building');
+    const bGoal = Math.min(maxBuildings, 2 + Math.floor(rand() * 3));
+    for (const entry of bPool) {
+      if (buildings >= bGoal || deck.length >= config.deckSize) break;
+      addCopies(entry, false);
+    }
+  }
 
   for (const entry of scoredCards) {
     if (deck.length >= config.deckSize) break;
@@ -953,27 +966,57 @@ function legalPoolForLands(lands: PhysicalLand[]): string[] {
   return out;
 }
 
-/**
- * Replace any dead/unused land types with the deck's primary used land unless a card
- * cares about distinct land diversity (e.g. while_distinct_lands / per_distinct_lands).
- */
-function pruneUnusedLands(lands: PhysicalLand[], deckCards: string[]): PhysicalLand[] {
-  const usedLands = new Set<PhysicalLand>();
+/** True if any card in the deck rewards controlling distinct land types (unfiltered). */
+function hasDistinctLandPayoff(deckCards: string[]): boolean {
+  for (const cid of deckCards) {
+    const meta = catalog.getCard(cid);
+    if (!meta) continue;
+    for (const ab of meta.abilities ?? []) {
+      for (const cond of ab.conditions ?? []) {
+        if (cond.kind === 'while_distinct_lands') return true;
+      }
+      const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+      for (const eff of effs) {
+        if (eff.op === 'stat_buff' && typeof eff.amount === 'object' && eff.amount !== null) {
+          if (eff.amount.kind === 'per_distinct_lands') return true;
+          if (eff.amount.kind === 'per_lands' && !eff.amount.landType) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** Collect card counts, paid card counts (cost >= 1), and explicit land references per physical land. */
+function analyzeDeckLands(lands: PhysicalLand[], deckCards: string[]): {
+  primaryLand: PhysicalLand;
+  countsByLand: Map<PhysicalLand, number>;
+  paidCountsByLand: Map<PhysicalLand, number>;
+  referencedLands: Set<PhysicalLand>;
+} {
+  const slotCounts = new Map<PhysicalLand, number>();
+  for (const lt of lands) slotCounts.set(lt, (slotCounts.get(lt) ?? 0) + 1);
   const countsByLand = new Map<PhysicalLand, number>();
-  const noteUsed = (lt: LandType | undefined, bumpCount = false) => {
+  const paidCountsByLand = new Map<PhysicalLand, number>();
+  const referencedLands = new Set<PhysicalLand>();
+
+  const noteRef = (lt: LandType | undefined) => {
     if (!lt || lt === 'rainbow') return;
-    const pl = lt as PhysicalLand;
-    usedLands.add(pl);
-    if (bumpCount) countsByLand.set(pl, (countsByLand.get(pl) ?? 0) + 1);
+    referencedLands.add(lt as PhysicalLand);
   };
 
   for (const cid of deckCards) {
     const meta = catalog.getCard(cid);
     if (!meta) continue;
-    noteUsed(meta.landType, true);
+    if (meta.landType !== 'rainbow') {
+      const pl = meta.landType as PhysicalLand;
+      countsByLand.set(pl, (countsByLand.get(pl) ?? 0) + 1);
+      if ((meta.cost ?? 0) >= 1) {
+        paidCountsByLand.set(pl, (paidCountsByLand.get(pl) ?? 0) + 1);
+      }
+    }
     for (const ab of meta.abilities ?? []) {
       for (const cond of ab.conditions ?? []) {
-        if (cond.kind === 'while_distinct_lands') return lands;
         if (
           cond.kind === 'while_on_land_type' ||
           cond.kind === 'while_own_creature_on_land_type' ||
@@ -981,35 +1024,68 @@ function pruneUnusedLands(lands: PhysicalLand[], deckCards: string[]): PhysicalL
           cond.kind === 'if_payload_land_type' ||
           cond.kind === 'if_payload_zone_land_type'
         ) {
-          noteUsed(cond.landType);
+          noteRef(cond.landType);
         }
       }
       const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
       for (const eff of effs) {
-        if (eff.op === 'attack_mod' && eff.landType) noteUsed(eff.landType);
-        else if (eff.op === 'land_count_mod' && eff.landType) noteUsed(eff.landType);
+        if (eff.op === 'attack_mod' && eff.landType) noteRef(eff.landType);
+        else if (eff.op === 'land_count_mod' && eff.landType) noteRef(eff.landType);
         else if (eff.op === 'stat_buff' && typeof eff.amount === 'object' && eff.amount !== null) {
-          if (eff.amount.kind === 'per_distinct_lands') return lands;
-          if (eff.amount.kind === 'per_lands') {
-            if (!eff.amount.landType) return lands;
-            noteUsed(eff.amount.landType);
-          }
+          if (eff.amount.kind === 'per_lands' && eff.amount.landType) noteRef(eff.amount.landType);
         }
       }
     }
   }
 
-  if (usedLands.size === 0) return lands;
-  let primaryLand: PhysicalLand = [...usedLands][0]!;
-  let bestCount = countsByLand.get(primaryLand) ?? 0;
-  for (const lt of usedLands) {
-    const c = countsByLand.get(lt) ?? 0;
-    if (c > bestCount) {
-      bestCount = c;
+  let primaryLand: PhysicalLand = lands[0]!;
+  let bestSlots = slotCounts.get(primaryLand) ?? 0;
+  let bestCards = countsByLand.get(primaryLand) ?? 0;
+  for (const lt of lands) {
+    const sc = slotCounts.get(lt) ?? 0;
+    const cc = countsByLand.get(lt) ?? 0;
+    if (sc > bestSlots || (sc === bestSlots && cc > bestCards)) {
       primaryLand = lt;
+      bestSlots = sc;
+      bestCards = cc;
     }
   }
-  return lands.map((lt) => (usedLands.has(lt) ? lt : primaryLand));
+  return { primaryLand, countsByLand, paidCountsByLand, referencedLands };
+}
+
+/**
+ * Splash-land justification gate: every non-primary land must have either
+ * >= 4 paid cards (cost >= 1) of that land, an explicit land-type payoff,
+ * or the deck must carry a distinct-land-type payoff.
+ */
+function isSplashJustified(lands: PhysicalLand[], deckCards: string[]): boolean {
+  const unique = new Set(lands);
+  if (unique.size <= 1) return true;
+  if (hasDistinctLandPayoff(deckCards)) return true;
+  const { primaryLand, paidCountsByLand, referencedLands } = analyzeDeckLands(lands, deckCards);
+  for (const lt of unique) {
+    if (lt === primaryLand) continue;
+    const paid = paidCountsByLand.get(lt) ?? 0;
+    if (paid < 4 && !referencedLands.has(lt)) return false;
+  }
+  return true;
+}
+
+/**
+ * Replace any dead or unjustified splash lands with the deck's primary land unless a card
+ * cares about distinct land diversity (e.g. while_distinct_lands / per_distinct_lands).
+ */
+function pruneUnusedLands(lands: PhysicalLand[], deckCards: string[]): PhysicalLand[] {
+  if (new Set(lands).size <= 1) return lands;
+  if (hasDistinctLandPayoff(deckCards)) return lands;
+  const { primaryLand, paidCountsByLand, referencedLands } = analyzeDeckLands(lands, deckCards);
+  const keepLands = new Set<PhysicalLand>([primaryLand]);
+  for (const lt of lands) {
+    if (lt === primaryLand) continue;
+    const paid = paidCountsByLand.get(lt) ?? 0;
+    if (paid >= 4 || referencedLands.has(lt)) keepLands.add(lt);
+  }
+  return lands.map((lt) => (keepLands.has(lt) ? lt : primaryLand));
 }
 
 function repairDeckForLands(heroId: string, lands: PhysicalLand[], rawCards: string[], rand: () => number, archetype?: string): DeckSpec {
@@ -1034,7 +1110,30 @@ function repairDeckForLands(heroId: string, lands: PhysicalLand[], rawCards: str
     valid.push(cid);
   }
   const cleanedLands = pruneUnusedLands(lands, valid);
-  const cleanedCandidate: DeckSpec = { heroId, lands: cleanedLands, cards: valid, archetype };
+  const droppedAny = cleanedLands.some((lt, idx) => lt !== lands[idx]);
+  let cleanedCards = valid;
+  if (droppedAny) {
+    const cleanedSet = new Set<LandType>([...cleanedLands, 'rainbow']);
+    const cCounts = new Map<string, number>();
+    cleanedCards = [];
+    for (const cid of valid) {
+      const meta = catalog.getCard(cid);
+      if (!meta || !cleanedSet.has(meta.landType)) continue;
+      const cur = cCounts.get(cid) ?? 0;
+      if (cur >= config.copyLimit) continue;
+      cCounts.set(cid, cur + 1);
+      cleanedCards.push(cid);
+    }
+    const refillPool = shuffle(legalPoolForLands(cleanedLands), rand);
+    for (const cid of refillPool) {
+      if (cleanedCards.length >= config.deckSize) break;
+      const cur = cCounts.get(cid) ?? 0;
+      if (cur >= config.copyLimit) continue;
+      cCounts.set(cid, cur + 1);
+      cleanedCards.push(cid);
+    }
+  }
+  const cleanedCandidate: DeckSpec = { heroId, lands: cleanedLands, cards: cleanedCards, archetype };
   if (validateDeckRules(cleanedCandidate, { config, catalog }).length === 0) {
     return cleanedCandidate;
   }
@@ -1732,6 +1831,7 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
     if (d >= 2 && targetSlots < 2) return false;
     if (countLandCards(deck.cards, L) < minLandCardsFor(deck.lands)) return false;
     if (!deck.cards.every((id) => isCastableOn(id, lc))) return false;
+    if (!isSplashJustified(deck.lands, deck.cards)) return false;
     return validateDeckRules(deck, { config, catalog }).length === 0;
   };
 
@@ -1769,7 +1869,7 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
     return heroes[Math.floor(rand() * heroes.length)]!.id;
   };
 
-  const poolCache = new Map<string, { all: string[]; target: string[]; zero: string[] }>();
+  const poolCache = new Map<string, { all: string[]; target: string[]; zero: string[]; buildings: string[]; byLandPaid: Map<PhysicalLand, string[]> }>();
   const getPools = (lands: PhysicalLand[]) => {
     const ck = [...lands].sort().join(',');
     const cached = poolCache.get(ck);
@@ -1785,7 +1885,20 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
     });
     const target = all.filter((id) => catalog.getCard(id)?.landType === L);
     const zero = all.filter((id) => catalog.getCard(id)?.cost === 0);
-    const res = { all, target, zero };
+    const buildings = all
+      .filter((id) => catalog.getCard(id)?.type === 'building')
+      .sort((a, b) => ((job.cardPower[b] ?? 0) + 1.5) - ((job.cardPower[a] ?? 0) + 1.5));
+    const byLandPaid = new Map<PhysicalLand, string[]>();
+    for (const lt of new Set(lands)) {
+      byLandPaid.set(
+        lt,
+        all.filter((id) => {
+          const c = catalog.getCard(id);
+          return c?.landType === lt && (c.cost ?? 0) >= 1;
+        }),
+      );
+    }
+    const res = { all, target, zero, buildings, byLandPaid };
     poolCache.set(ck, res);
     return res;
   };
@@ -1849,6 +1962,43 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
         const pkg = legalPkgs[Math.floor(rand() * legalPkgs.length)]!;
         for (const cid of pkg) {
           addCopies(cards, counts, cid, rand() < 0.5 ? 2 : 1);
+        }
+      }
+    }
+
+    // 45% seed a dedicated building package (3-6 buildings, 2-3 distinct x 1-2 copies).
+    if (pools.buildings.length > 0 && rand() < 0.45) {
+      const bGoal = 3 + Math.floor(rand() * 4);
+      const bDistinct = 2 + (rand() < 0.5 ? 1 : 0);
+      let bAdded = 0;
+      const chosen = new Set<string>();
+      for (let t = 0; t < 20 && chosen.size < bDistinct && bAdded < bGoal; t++) {
+        const cid = pickWeightedTop(pools.buildings, 18);
+        if (chosen.has(cid)) continue;
+        chosen.add(cid);
+        const qty = Math.min(bGoal - bAdded, rand() < 0.65 ? 2 : 1);
+        bAdded += addCopies(cards, counts, cid, qty);
+      }
+    }
+
+    // For multi-land splits, seed 5-8 paid cards (cost >= 1) of every secondary land so the splash is justified.
+    const uniqueLands = [...new Set(lands)];
+    if (uniqueLands.length >= 2) {
+      const primary = [...lc.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+      for (const sec of uniqueLands) {
+        if (sec === primary) continue;
+        const secPool = pools.byLandPaid.get(sec) ?? [];
+        if (secPool.length === 0) continue;
+        const secGoal = 5 + Math.floor(rand() * 4);
+        let sTries = 0;
+        const countSecPaid = () => cards.filter((id) => {
+          const c = catalog.getCard(id);
+          return c?.landType === sec && (c.cost ?? 0) >= 1;
+        }).length;
+        while (sTries < 40 && countSecPaid() < secGoal && cards.length < config.deckSize) {
+          sTries++;
+          const cid = pickWeightedTop(secPool, 20);
+          addCopies(cards, counts, cid, rand() < 0.55 ? 2 : 1);
         }
       }
     }
@@ -1929,7 +2079,29 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
     };
 
     const roll = rand();
-    if (roll < 0.3) {
+    if (roll < 0.12 && pools.buildings.length > 0) {
+      // Dedicated building-package mutation targeting 3-6 buildings.
+      const countBuildings = () => cards.filter((id) => catalog.getCard(id)?.type === 'building').length;
+      const bTarget = 3 + Math.floor(rand() * 4);
+      if (countBuildings() < bTarget) {
+        const needed = bTarget - countBuildings();
+        for (let t = 0; t < needed; t++) {
+          const weak = sortWeakest().filter((id) => catalog.getCard(id)?.type !== 'building');
+          const dropId = weak.find((id) => catalog.getCard(id)?.landType !== L || countLandCards(cards, L) > minL);
+          const cand = pickWeightedTop(pools.buildings, 16);
+          if (dropId && removeCopies(cards, counts, dropId, 1) > 0) {
+            addCopies(cards, counts, cand, 1);
+          }
+        }
+      } else {
+        const curB = [...counts.keys()].filter((id) => catalog.getCard(id)?.type === 'building');
+        const dropId = curB[Math.floor(rand() * curB.length)];
+        const cand = pickWeightedTop(pools.buildings, 16);
+        if (dropId && cand !== dropId && removeCopies(cards, counts, dropId, 1) > 0) {
+          addCopies(cards, counts, cand, 1);
+        }
+      }
+    } else if (roll < 0.36) {
       // Playset replacement of a weak card.
       const weak = sortWeakest();
       if (weak.length > 0) {
@@ -1944,7 +2116,7 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
           addCopies(cards, counts, cand, rand() < 0.5 ? Math.min(dropped, remaining) : 1);
         }
       }
-    } else if (roll < 0.65) {
+    } else if (roll < 0.68) {
       // 1-2 targeted ballast swaps (cost-preserving).
       const swaps = rand() < 0.5 ? 1 : 2;
       for (let s = 0; s < swaps; s++) {
@@ -2537,6 +2709,7 @@ function runLandFocusStatsJob(job: LandFocusStatsJob, reqId: number) {
 
 function runKothEvalJob(job: KothEvalJob) {
   const deps = { config, catalog };
+  const runner = job.usePlanner ? playSinglePlannerGame : playSingleFastGame;
   const stats: Array<[number, number, number, number, number]> = job.challengers.map(() => [0, 0, 0, 0, 0]);
   const fieldPool = job.hallOfFame.length > 0 ? [...job.hallOfFame, ...officialSpecs.slice(0, 4)] : officialSpecs;
   let gamesPlayed = 0;
@@ -2552,8 +2725,8 @@ function runKothEvalJob(job: KothEvalJob) {
       for (const cIsP1 of [true, false]) {
         try {
           const res = cIsP1
-            ? playSingleFastGame(deps, chal, job.king, seed)
-            : playSingleFastGame(deps, job.king, chal, seed + 1);
+            ? runner(deps, chal, job.king, seed)
+            : runner(deps, job.king, chal, seed + 1);
           gamesPlayed++;
           s[1] += 1;
           s[4] += res.turns;
@@ -2570,8 +2743,8 @@ function runKothEvalJob(job: KothEvalJob) {
       for (const cIsP1 of [true, false]) {
         try {
           const res = cIsP1
-            ? playSingleFastGame(deps, chal, opp, seed)
-            : playSingleFastGame(deps, opp, chal, seed + 1);
+            ? runner(deps, chal, opp, seed)
+            : runner(deps, opp, chal, seed + 1);
           gamesPlayed++;
           s[3] += 1;
           if ((res.winner === 'p1') === cIsP1 && res.winner !== null) s[2] += 1;
@@ -2666,15 +2839,20 @@ function pickDeckForStats(
   archetypeChampions?: DeckSpec[],
   comboPackages?: string[][],
   cardPower?: Record<string, number>,
+  humanDecks?: DeckSpec[],
 ): DeckSpec {
   const r = rand();
   const champs = kothDecks && kothDecks.length > 0 ? kothDecks : seedDecks;
 
-  if (r < 0.22 && champs && champs.length > 0) {
+  if (r < 0.12 && humanDecks && humanDecks.length > 0) {
+    const base = humanDecks[Math.floor(rand() * humanDecks.length)]!;
+    return rand() < 0.5 ? base : mutateDeckSmart(base, rand, cardPower);
+  }
+  if (r < 0.30 && champs && champs.length > 0) {
     const base = champs[Math.floor(rand() * champs.length)]!;
     return rand() < 0.5 ? base : mutateDeckSmart(base, rand, cardPower);
   }
-  if (r < 0.47) {
+  if (r < 0.53) {
     if (comboPackages && comboPackages.length > 0 && rand() < 0.25) {
       const built = buildComboPackageDeck(comboPackages[Math.floor(rand() * comboPackages.length)]!, rand, cardPower);
       if (built) return built;
@@ -2682,10 +2860,10 @@ function pickDeckForStats(
     const recipe = ARCHETYPE_RECIPES[Math.floor(rand() * ARCHETYPE_RECIPES.length)]!;
     return buildArchetypeDeck(recipe, rand, cardPower);
   }
-  if (r < 0.72) {
+  if (r < 0.75) {
     return buildCrossLandDeck(rand, cardPower);
   }
-  if (r < 0.87) {
+  if (r < 0.89) {
     return buildComboExplorerDeck(rand);
   }
   if (archetypeChampions && archetypeChampions.length > 0 && rand() < 0.35) {
@@ -2792,8 +2970,8 @@ function runStatsJob(job: StatsJob, reqId: number) {
   let errors = 0;
 
   for (let g = 0; g < job.count; g++) {
-    const d1 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions, job.comboPackages, job.cardPower);
-    const d2 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions, job.comboPackages, job.cardPower);
+    const d1 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions, job.comboPackages, job.cardPower, job.humanDecks);
+    const d2 = pickDeckForStats(rand, job.seedDecks, job.kothDecks, job.archetypeChampions, job.comboPackages, job.cardPower, job.humanDecks);
     const seed = ((job.seedOffset + g * 2654435761) >>> 0) || 1;
 
     let state: MatchState;
@@ -3056,6 +3234,8 @@ function runSpsaEvalJob(job: SpsaEvalJob) {
   const rand = makeRng(job.seedOffset);
   const depsA = { config, catalog, evalWeights: job.weightsA };
   const depsB = { config, catalog, evalWeights: job.weightsB };
+  const deckPool = job.decks && job.decks.length > 0 ? job.decks : officialSpecs;
+  const n = deckPool.length;
   let winsA = 0;
   let winsB = 0;
   let draws = 0;
@@ -3063,13 +3243,17 @@ function runSpsaEvalJob(job: SpsaEvalJob) {
   let calls = 0;
 
   for (let i = 0; i < job.pairsCount; i++) {
-    const deck = officialSpecs[i % officialSpecs.length]!;
+    // Alternate 50% mirror matchups and 50% cross-deck matchups across the diverse pool.
+    const d1 = deckPool[i % n]!;
+    const d2 = (n > 1 && (i % 2 === 1))
+      ? deckPool[(i + 1 + Math.floor(i / n)) % n]!
+      : d1;
     const seed = ((job.seedOffset + i * 7919) >>> 0) || 1;
     for (const aIsP1 of [true, false]) {
       let state = createMatch({ config, catalog }, {
         players: [
-          { id: 'p1', nickname: 'A', heroId: deck.heroId, lands: deck.lands, deck: deck.cards },
-          { id: 'p2', nickname: 'B', heroId: deck.heroId, lands: deck.lands, deck: deck.cards },
+          { id: 'p1', nickname: 'A', heroId: d1.heroId, lands: d1.lands, deck: d1.cards },
+          { id: 'p2', nickname: 'B', heroId: d2.heroId, lands: d2.lands, deck: d2.cards },
         ],
         seed: seed + (rand() > 2 ? 1 : 0),
       }).state;

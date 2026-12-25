@@ -1456,4 +1456,147 @@ describe('продвинутый бот и планировщик (bot-planner)'
     const debuffedScore = evaluateStateForBot(debuffed, 'p1', deps);
     expect(debuffedScore).toBe(baseScore);
   });
+
+  it('evaluateStateForBot не засчитывает фейковый летал сквозь Батутный домик соперника', () => {
+    const state = makeCustomMatch(
+      'ricardio-ab40f25',
+      ['blue', 'blue', 'blue', 'blue'],
+      [...rep('cool-baby-4b8e6d3', 40)],
+      'jake-e93a01c',
+      ['sand', 'sand', 'sand', 'sand'],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.lives = 20;
+    state.players.p2!.lives = 3;
+    // Our 4 ATK creature attacks empty lane vs enemy at 3 HP protected by undamaged Bounce House (8 DEF).
+    putCardOnField(state, 'p1', 'giant-red-salamander-cb355ff', 0, 'creature');
+    putCardOnField(state, 'p2', 'bounce-house-742c381', 0, 'building');
+
+    const score = evaluateStateForBot(state, 'p1', deps);
+    expect(score).toBeLessThan(90_000);
+  });
+
+  it('evaluateStateForBot учитывает неиспользованный сейв от летала у Рикардио', () => {
+    const state = makeCustomMatch(
+      'jake-e93a01c',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('giant-red-salamander-cb355ff', 3), ...rep('cool-baby-4b8e6d3', 37)],
+      'ricardio-ab40f25',
+      ['blue', 'blue', 'blue', 'blue'],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.lives = 20;
+    state.players.p2!.lives = 3;
+    state.players.p2!.heroOncePerGameUsed = false;
+    putCardOnField(state, 'p1', 'giant-red-salamander-cb355ff', 0, 'creature');
+
+    const withSave = evaluateStateForBot(state, 'p1', deps);
+    expect(withSave).toBeLessThan(90_000);
+
+    const usedSave = structuredClone(state);
+    usedSave.players.p2!.heroOncePerGameUsed = true;
+    const withoutSave = evaluateStateForBot(usedSave, 'p1', deps);
+    expect(withoutSave).toBeGreaterThanOrEqual(90_000);
+  });
+
+  it('предпочитает выставлять существо в линию напротив замороженной пустой земли врага', () => {
+    const state = makeCustomMatch(
+      'jake-e93a01c',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('giant-red-salamander-cb355ff', 3), ...rep('cool-baby-4b8e6d3', 37)],
+      'jake-e93a01c',
+      ['ice', 'ice', 'ice', 'ice'],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 2;
+    // Zone 1 on p1 faces p2's zone 2 (flipped mirror in 1v1: opponentZoneFor(p1, z) = 3 - z).
+    state.players.p2!.lands[2]!.frozen = true;
+    state.players.p2!.lands[2]!.iceTokens = 1;
+    const [attId] = setHand(state, 'p1', ['giant-red-salamander-cb355ff']);
+
+    const view = viewFor(deps, state, 'p1');
+    const plays = decideBotCandidates(view, deps).filter(
+      (c): c is Extract<typeof c, { type: 'play_card' }> => c.type === 'play_card' && c.instanceId === attId,
+    );
+    expect(plays.length).toBeGreaterThan(0);
+    expect(plays[0]!.zone).toBe(1);
+  });
+
+  it('предлагает замену существа с Поглощением даже при наличии пустой зоны', () => {
+    const state = makeCustomMatch(
+      'jake-e93a01c',
+      ['corn', 'corn', 'corn', 'corn'],
+      [...rep('corn-goblin-0afa570', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 2;
+    putCardOnField(state, 'p1', 'corn-goblin-0afa570', 0, 'creature');
+    const [newId] = setHand(state, 'p1', ['cool-baby-4b8e6d3']);
+
+    const view = viewFor(deps, state, 'p1');
+    const playsOnAbsorb = decideBotCandidates(view, deps).some(
+      (c) => c.type === 'play_card' && c.instanceId === newId && c.zone === 0,
+    );
+    expect(playsOnAbsorb).toBe(true);
+  });
+
+  it('разрешает обновлять сильно побитый Батутный домик свежим Батутным домиком', () => {
+    const state = makeCustomMatch(
+      'jake-e93a01c',
+      ['sand', 'sand', 'sand', 'sand'],
+      [...rep('bounce-house-742c381', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 2;
+    const bhId = putCardOnField(state, 'p1', 'bounce-house-742c381', 0, 'building');
+    state.instances[bhId]!.damage = 6;
+    const [freshId] = setHand(state, 'p1', ['bounce-house-742c381']);
+
+    const view = viewFor(deps, state, 'p1');
+    const canRefresh = decideBotCandidates(view, deps).some(
+      (c) => c.type === 'play_card' && c.instanceId === freshId && c.zone === 0,
+    );
+    expect(canRefresh).toBe(true);
+  });
+
+  it('умный муллиган сбрасывает руку без ранних существ/кирпичи и оставляет ровную кривую', () => {
+    const brick = makeCustomMatch(
+      'jake-e93a01c',
+      ['corn', 'corn', 'corn', 'corn'],
+      [...rep('adovyy-golem-b0d5783', 3), ...rep('pie-rain-ca1d4d3', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    brick.status = 'mulligan';
+    delete brick.mulliganDecisions.p1;
+    setHand(brick, 'p1', [
+      'adovyy-golem-b0d5783',
+      'adovyy-golem-b0d5783',
+      'pie-rain-ca1d4d3',
+      'pie-rain-ca1d4d3',
+      'pie-rain-ca1d4d3',
+    ]);
+    const brickView = viewFor(deps, brick, 'p1');
+    expect(decideBotCandidates(brickView, deps)[0]?.type).toBe('mulligan');
+
+    const smooth = makeCustomMatch(
+      'jake-e93a01c',
+      ['corn', 'corn', 'corn', 'corn'],
+      [...rep('corn-goblin-0afa570', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    smooth.status = 'mulligan';
+    delete smooth.mulliganDecisions.p1;
+    setHand(smooth, 'p1', [
+      'corn-goblin-0afa570',
+      'corn-goblin-0afa570',
+      'cool-baby-4b8e6d3',
+      'cool-baby-4b8e6d3',
+      'cool-baby-4b8e6d3',
+    ]);
+    const smoothView = viewFor(deps, smooth, 'p1');
+    expect(decideBotCandidates(smoothView, deps)[0]?.type).toBe('keep_hand');
+  });
 });

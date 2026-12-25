@@ -3,7 +3,9 @@ import {
   computeCombatForecast,
   computeEff,
   isLethalDamage,
+  mutedInstanceIds,
   opponentZoneFor,
+  zoneBuildings,
   type AbilitySpec,
   type Command as DomainCommand,
   type LandType,
@@ -157,6 +159,17 @@ function heroHasMechanic(deps: BotDeps, heroId: string, mechanic: string): boole
   return heroAbilitiesOf(deps, heroId).some((a) => a.mechanic === mechanic);
 }
 
+function heroHasUnusedLethalSave(
+  player: { heroId: string; heroOncePerGameUsed?: boolean },
+  deps: BotDeps,
+): boolean {
+  if (player.heroOncePerGameUsed) return false;
+  return (
+    heroHasMechanic(deps, player.heroId, 'ricardio_lethal_save') ||
+    heroHasMechanic(deps, player.heroId, 'king_of_mars_coin_save')
+  );
+}
+
 function ownZoneMultiplier(
   deps: BotDeps,
   cardId: string,
@@ -214,6 +227,7 @@ function hasComplexCombatTriggers(state: MatchState, botId: string, deps: BotDep
 interface CombatProjection {
   myWin: boolean;
   burnWin: boolean;
+  poppedLethalSaves: Set<string>;
   oppLifeDelta: Map<string, number>;
   deadIds: Set<string>;
   extraDmg: Map<string, number>;
@@ -265,8 +279,60 @@ function projectCombatAndCounterattack(
   const extraDmg = new Map<string, number>();
   const myDeadInReply = new Set<string>();
   const oppDeadInReply = new Set<string>();
+  const poppedLethalSaves = new Set<string>();
   let myWin = false;
   let burnWin = false;
+
+  // Track active (non-muted) Bounce House-style player-damage interceptor buildings per player.
+  const muted = mutedInstanceIds(state, deps);
+  interface BounceTracker {
+    id: string;
+    damage: number;
+    defense: number;
+    shield: number;
+    dead: boolean;
+  }
+  const bounceByPlayer = new Map<string, BounceTracker[]>();
+  for (const pid of state.order) {
+    const p = state.players[pid];
+    if (!p || p.eliminated) continue;
+    const list: BounceTracker[] = [];
+    for (const z of p.zones) {
+      for (const bid of zoneBuildings(z)) {
+        if (muted.has(bid)) continue;
+        const bInst = state.instances[bid];
+        if (!bInst) continue;
+        const bCard = deps.catalog.getCard(bInst.cardId);
+        if (bCard?.abilities?.some((a) => a.mechanic === 'bounce_house_intercept_player_damage')) {
+          const bEff = getEff(bid);
+          list.push({
+            id: bid,
+            damage: bInst.damage,
+            defense: bEff.defense,
+            shield: bInst.shield,
+            dead: false,
+          });
+        }
+      }
+    }
+    if (list.length > 0) bounceByPlayer.set(pid, list);
+  }
+  const absorbPlayerDamage = (targetPid: string, amount: number): number => {
+    if (amount <= 0) return 0;
+    const list = bounceByPlayer.get(targetPid);
+    if (!list) return amount;
+    const active = list.find((b) => !b.dead);
+    if (!active) return amount;
+    const effDmg = Math.max(0, amount - active.shield);
+    active.damage += effDmg;
+    extraDmg.set(active.id, (extraDmg.get(active.id) ?? 0) + effDmg);
+    if (isLethalDamage(state, active.damage, active.defense)) {
+      active.dead = true;
+      deadIds.add(active.id);
+    }
+    // Matching packages/domain/src/damage.ts: the hit is redirected in full onto the interceptor building.
+    return 0;
+  };
 
   const opponents = state.order.filter((pid) => {
     const p = state.players[pid];
@@ -332,8 +398,11 @@ function projectCombatAndCounterattack(
       }
 
       if (entry.isFace) {
-        const key = lifeKey(entry.defenderPlayer);
-        oppLifeDelta.set(key, (oppLifeDelta.get(key) ?? 0) + totalDmg);
+        const unblockedDmg = absorbPlayerDamage(entry.defenderPlayer, totalDmg);
+        if (unblockedDmg > 0) {
+          const key = lifeKey(entry.defenderPlayer);
+          oppLifeDelta.set(key, (oppLifeDelta.get(key) ?? 0) + unblockedDmg);
+        }
       } else if (entry.defenderInstanceId) {
         const defInst = state.instances[entry.defenderInstanceId];
         if (defInst) {
@@ -348,13 +417,18 @@ function projectCombatAndCounterattack(
       }
     }
 
-    // Check immediate lethal from our combat forecast.
+    // Check immediate lethal from our combat forecast (respecting unused Ricardio / King of Mars saves).
     for (const oppId of opponents) {
+      const opp = state.players[oppId]!;
       const key = lifeKey(oppId);
       const afterCombat = baseLivesForKey(key) - (oppLifeDelta.get(key) ?? 0);
       if (afterCombat <= 0) {
-        myWin = true;
-        break;
+        if (heroHasUnusedLethalSave(opp, deps)) {
+          poppedLethalSaves.add(oppId);
+        } else {
+          myWin = true;
+          break;
+        }
       }
     }
 
@@ -366,7 +440,11 @@ function projectCombatAndCounterattack(
         const oppBurn = opp.burnTokens ?? 0;
         const afterCombat = baseLivesForKey(key) - (oppLifeDelta.get(key) ?? 0);
         if (oppBurn > 0 && afterCombat - oppBurn <= 0) {
-          burnWin = true;
+          if (heroHasUnusedLethalSave(opp, deps)) {
+            poppedLethalSaves.add(oppId);
+          } else {
+            burnWin = true;
+          }
         }
         for (const z of opp.zones) {
           const cId = z.creature;
@@ -388,6 +466,18 @@ function projectCombatAndCounterattack(
   let incomingFaceDamage = 0;
   let incomingHeroReach = 0;
   const nextTurn = state.turn + 1;
+  const myBounce = bounceByPlayer.get(botId)?.map((b) => ({ ...b })) ?? [];
+  const absorbIncomingOnMyBounce = (amount: number): number => {
+    if (amount <= 0 || myBounce.length === 0) return amount;
+    const active = myBounce.find((b) => !b.dead);
+    if (!active) return amount;
+    const effDmg = Math.max(0, amount - active.shield);
+    active.damage += effDmg;
+    if (isLethalDamage(state, active.damage, active.defense)) {
+      active.dead = true;
+    }
+    return 0;
+  };
 
   for (const oppId of opponents) {
     const opp = state.players[oppId]!;
@@ -441,7 +531,7 @@ function projectCombatAndCounterattack(
       }
 
       if (unblocked) {
-        incomingFaceDamage += oppAtk;
+        incomingFaceDamage += absorbIncomingOnMyBounce(oppAtk);
       } else {
         const myInst = state.instances[myCid];
         if (!myInst) continue;
@@ -459,13 +549,14 @@ function projectCombatAndCounterattack(
     }
 
     if (oppHasBabyBuff && bestOppBuffTargetIsFace) {
-      incomingFaceDamage += bestOppBuffGain;
+      incomingFaceDamage += absorbIncomingOnMyBounce(bestOppBuffGain);
     }
   }
 
   return {
     myWin,
     burnWin,
+    poppedLethalSaves,
     oppLifeDelta,
     deadIds,
     extraDmg,
@@ -518,16 +609,24 @@ export function evaluateStateForBot(
 
   const seenEnemyTeams = new Set<string>();
   let projectedMinOppLives = Infinity;
+  let totalOppFaceDelta = 0;
   let oppBurnTotal = 0;
   let oppHandTotal = 0;
   let oppFrozenTotal = 0;
+  let oppHasIce = false;
+  let oppHasSwamp = false;
 
   for (const oppId of opponents) {
     const opp = state.players[oppId]!;
     const key = lifeKey(oppId);
     const oppTeam = opp.teamId && state.teams ? state.teams[opp.teamId] : null;
     const baseOppLives = oppTeam ? oppTeam.lives : opp.lives;
-    const afterDmg = Math.max(0, baseOppLives - (proj.oppLifeDelta.get(key) ?? 0));
+    const faceDmg = proj.oppLifeDelta.get(key) ?? 0;
+    totalOppFaceDelta += faceDmg;
+    let afterDmg = Math.max(0, baseOppLives - faceDmg);
+    if (proj.poppedLethalSaves.has(oppId)) {
+      afterDmg = heroHasMechanic(deps, opp.heroId, 'ricardio_lethal_save') ? 10 : 4;
+    }
     if (oppTeam) {
       if (!seenEnemyTeams.has(oppTeam.id)) {
         seenEnemyTeams.add(oppTeam.id);
@@ -538,24 +637,42 @@ export function evaluateStateForBot(
     }
     oppBurnTotal += opp.burnTokens ?? 0;
     oppHandTotal += opp.hand.length;
+    let oppSwampCount = 0;
     for (const l of opp.lands) {
       if (l.frozen) oppFrozenTotal += 1;
+      if (!l.flipped && l.type === 'ice') oppHasIce = true;
+      if (!l.flipped && l.type === 'swamp') oppSwampCount++;
     }
+    if (oppSwampCount >= 2) oppHasSwamp = true;
   }
 
   const w = getBotEvalWeights(deps.evalWeights);
   const totalIncoming = proj.incomingFaceDamage + proj.incomingHeroReach;
   const projectedMyLives = myLives - totalIncoming - (me.burnTokens ?? 0);
-  const dangerMode = projectedMyLives <= 6;
-  const killMode = projectedMinOppLives <= 8 && projectedMyLives > 6;
+  const myVisibleClockDmg = Math.max(1, totalOppFaceDelta + oppBurnTotal);
+  const oppVisibleClockDmg = Math.max(1, totalIncoming + (me.burnTokens ?? 0));
+  const turnsToKillOpp = projectedMinOppLives / myVisibleClockDmg;
+  const turnsToDie = Math.max(0.5, projectedMyLives) / oppVisibleClockDmg;
+  const dangerMode =
+    projectedMyLives <= 6 ||
+    (projectedMyLives <= 14 && turnsToDie <= 2.5 && turnsToDie < turnsToKillOpp);
+  const killMode =
+    !dangerMode &&
+    (projectedMinOppLives <= 8 ||
+      (projectedMinOppLives <= 14 && turnsToKillOpp <= 2.5 && turnsToKillOpp + 0.5 < turnsToDie));
 
   let score =
     myLives * (dangerMode ? w.myLifeDanger : w.myLifeNormal) -
     projectedMinOppLives * (killMode ? w.oppLifeKill : w.oppLifeNormal) -
     totalIncoming * (dangerMode ? w.incomingDanger : w.incomingNormal);
 
+  // Reward popping an enemy's one-time lethal save cleanly without dumping the hand for fake lethal.
+  score += proj.poppedLethalSaves.size * 65;
+
   // Strong survival penalty when the opponent's public board + hero reach threatens lethal next turn.
-  if (projectedMyLives <= 0) score -= 40_000;
+  if (projectedMyLives <= 0) {
+    score -= heroHasUnusedLethalSave(me, deps) ? 120 : 40_000;
+  }
   if (projectedMinOppLives <= 4) score += 18;
   if (myLives <= 4) score -= 25;
 
@@ -601,6 +718,7 @@ export function evaluateStateForBot(
               engineThreat * w.allyEngineMult +
               learnedThreat * 0.5 +
               Math.max(0, learnedHeroCardSynergy(me.heroId, inst.cardId)) * 0.4;
+            if (remDef === 1 && inst.shield === 0 && oppHandTotal >= 2) val -= 2.5; // Fragile vs enemy hand
             if (proj.myDeadInReply.has(zone.creature)) val *= 0.4;
             boardScore += val;
           } else {
@@ -617,7 +735,7 @@ export function evaluateStateForBot(
       }
       const buildings = zone.buildings?.length ? zone.buildings : (zone.building ? [zone.building] : []);
       for (const bId of buildings) {
-        if (!bId) continue;
+        if (!bId || proj.deadIds.has(bId)) continue;
         const bInst = state.instances[bId];
         if (!bInst) continue;
         const hasCreature = Boolean(zone.creature && !proj.deadIds.has(zone.creature));
@@ -646,16 +764,55 @@ export function evaluateStateForBot(
   score += oppFrozenTotal * w.frozenLand;
 
   // Cards drawn & diminishing hand value (avoid double-counting draw + handCard).
+  const hellbentNow = hasHellbentOnState(state, botId, deps);
   if (initialDeckCount !== undefined) {
     const cardsDrawn = Math.max(0, initialDeckCount - me.deck.length);
     score += cardsDrawn * (w.cardDraw * 0.45);
+    // Option value: prefer drawing while unspent actions remain (information-first sequencing).
+    if (cardsDrawn > 0 && me.actions > 0 && !hellbentNow) {
+      score += Math.min(cardsDrawn, 2) * Math.min(me.actions, 2) * 3.5;
+    }
   }
-  if (hasHellbentOnState(state, botId, deps) && me.hand.length <= 1) {
+  if (hellbentNow && me.hand.length <= 1) {
     score += w.hellbentBonus;
   } else {
     const fullCards = Math.min(me.hand.length, 4);
     const extraCards = Math.max(0, Math.min(me.hand.length, 6) - 4);
     score += fullCards * w.handCard + extraCards * (w.handCard * 0.4);
+    // Value holding high-leverage cards (mass-buffs, removal, ramp, recursion) when not pushing lethal.
+    if (!killMode) {
+      let leverageBonus = 0;
+      for (const hcId of me.hand) {
+        const hcInst = state.instances[hcId];
+        const hcMeta = hcInst ? deps.catalog.getCard(hcInst.cardId) : undefined;
+        if (!hcMeta?.abilities) continue;
+        const isHighLeverage = hcMeta.abilities.some((ab) => {
+          const tKind = ab.targets?.[0]?.kind;
+          const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+          return effs.some((e) => {
+            const effTarget = (e as { target?: { kind?: string } }).target?.kind ?? tKind;
+            return (
+              e.op === 'destroy' ||
+              e.op === 'deal_damage' ||
+              e.op === 'gain_actions' ||
+              e.op === 'return_from_discard' ||
+              e.op === 'play_from_discard' ||
+              (e.op === 'stat_buff' && effTarget === 'each_creature_yours')
+            );
+          });
+        });
+        if (isHighLeverage) leverageBonus += w.handCard * 0.35;
+      }
+      score += Math.min(w.handCard * 2.1, leverageBonus);
+    }
+    // Honest opponent modeling from public lands only:
+    // keep >= 1 unfreeze fodder against Ice; avoid hoarding oversized hands against Swamp discard.
+    if (oppHasIce && me.hand.length >= 1) {
+      score += w.handCard * 0.6;
+    }
+    if (oppHasSwamp && me.hand.length > 3) {
+      score -= (me.hand.length - 3) * (w.handCard * 0.25);
+    }
   }
   score -= oppHandTotal * w.oppHandDisruption;
 

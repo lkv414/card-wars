@@ -34,6 +34,12 @@ describe('canonical catalog', () => {
       if (card.type === 'creature') {
         expect(typeof card.attack, card.id).toBe('number');
         expect(typeof card.defense, card.id).toBe('number');
+      } else if (card.type === 'building') {
+        expect(card.attack, card.id).toBeUndefined();
+        if (card.defense !== undefined) {
+          expect(typeof card.defense, card.id).toBe('number');
+          expect(card.defense, card.id).toBeGreaterThan(0);
+        }
       } else {
         expect(card.attack, card.id).toBeUndefined();
         expect(card.defense, card.id).toBeUndefined();

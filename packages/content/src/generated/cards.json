@@ -2465,6 +2465,7 @@
     "cost": 2,
     "landType": "sand",
     "image": "/content/cards/sandy/bounce-house-742c381.webp",
+    "defense": 8,
     "description": "Когда тебе наносят урон, вместо себя нанеси урон батутному домику.",
     "abilities": [
       {

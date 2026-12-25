@@ -79,11 +79,15 @@ function parseArgs(argv) {
     stage2Pop: 40,
     allLandsOut: path.resolve(ROOT, 'tools/all-lands-overdrive-report.json'),
     stage1Checkpoint: path.resolve(ROOT, 'tools/all-lands-stage1-checkpoint.json'),
+    plannerFinalGens: 0,
     comboOut: path.resolve(ROOT, 'tools/combo-report.json'),
     smartOut: path.resolve(ROOT, 'apps/client/src/decks/smart-deck-data.json'),
     exportSmartOnly: false,
     spsaIters: 6,
     spsaPairsPerIter: 8,
+    spsaOnly: false,
+    spsaCheckpoint: path.resolve(ROOT, 'tools/spsa-checkpoint.json'),
+    spsaValPairs: 16,
     workers: Math.max(1, Math.min(os.cpus().length - 1, 10)),
     seed: 42,
     out: path.resolve(ROOT, 'apps/server/src/bot-weights.json'),
@@ -115,8 +119,12 @@ function parseArgs(argv) {
     else if (raw.startsWith('--stage2-pop=')) args.stage2Pop = Math.max(12, Number.parseInt(raw.slice(13), 10) || args.stage2Pop);
     else if (raw.startsWith('--all-lands-out=')) args.allLandsOut = path.resolve(ROOT, raw.slice(16));
     else if (raw.startsWith('--stage1-checkpoint=')) args.stage1Checkpoint = path.resolve(ROOT, raw.slice(20));
+    else if (raw.startsWith('--planner-final-gens=')) args.plannerFinalGens = Math.max(0, Number.parseInt(raw.slice(21), 10) || 0);
     else if (raw === '--resume') args.resume = true;
     else if (raw === '--export-smart-only') args.exportSmartOnly = true;
+    else if (raw === '--spsa-only') args.spsaOnly = true;
+    else if (raw.startsWith('--spsa-checkpoint=')) args.spsaCheckpoint = path.resolve(ROOT, raw.slice(18));
+    else if (raw.startsWith('--spsa-val-pairs=')) args.spsaValPairs = Math.max(1, Number.parseInt(raw.slice(17), 10) || args.spsaValPairs);
     else if (raw.startsWith('--games=')) args.games = Math.max(1, Number.parseInt(raw.slice(8), 10) || args.games);
     else if (raw.startsWith('--waves=')) args.waves = Math.max(1, Number.parseInt(raw.slice(8), 10) || 1);
     else if (raw.startsWith('--wave-games=')) args.waveGames = Math.max(1, Number.parseInt(raw.slice(13), 10) || 0);
@@ -405,6 +413,45 @@ function loadOfficialDecks() {
   }
 }
 
+function loadHumanBenchmarkDecks() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'tools/human-benchmark-decks.json'), 'utf8'));
+    const items = Array.isArray(raw?.decks) ? raw.decks : [];
+    const allDecks = items
+      .filter((d) => d?.heroId && Array.isArray(d.lands) && Array.isArray(d.cards) && d.cards.length === 40)
+      .map((d) => ({
+        id: String(d.id ?? ''),
+        isHuman: String(d.id ?? '').startsWith('human-') || String(d.source ?? '').startsWith('user-link'),
+        label: `Human: ${d.name ?? d.id}`,
+        deck: { heroId: d.heroId, lands: [...d.lands], cards: [...d.cards], archetype: `human:${d.id}` },
+      }));
+    return {
+      humanDecks: allDecks.filter((d) => d.isHuman),
+      allDecks,
+    };
+  } catch {
+    return { humanDecks: [], allDecks: [] };
+  }
+}
+
+function buildDiverseSpsaDeckPool(kothJson, humanBench) {
+  const pool = [];
+  const seen = new Set();
+  const push = (d) => {
+    if (!d?.heroId || !Array.isArray(d.lands) || !Array.isArray(d.cards) || d.cards.length !== 40) return;
+    const spec = { heroId: d.heroId, lands: [...d.lands], cards: [...d.cards], archetype: d.archetype ?? 'spsa' };
+    const k = deckIdentityKey(spec);
+    if (seen.has(k)) return;
+    seen.add(k);
+    pool.push(spec);
+  };
+  for (const h of humanBench.humanDecks) push(h.deck);
+  if (kothJson?.currentKing) push(kothJson.currentKing);
+  for (const d of Object.values(kothJson?.landChampions ?? {})) push(d);
+  for (const off of loadOfficialDecks().slice(0, 4)) push(off.deck);
+  return pool;
+}
+
 function writeSmartDeckData(smartOutPath, params) {
   const { gamesSimulated, cardPlayValue, boardThreat, pairEntries, tripleEntries, quadEntries, quintEntries, loopEntries, heroCardEntries, landCounters } = params;
 
@@ -548,8 +595,8 @@ function computeAggregatedStats(maps, cardMeta, heroNames) {
   for (const [id, [wins, games]] of cardBoard.entries()) {
     if (games < minCardGames) continue;
     const wr = smoothedWr(wins, games, 12);
-    const val = round2(clamp((wr - 0.5) * 65, -10, 16));
-    if (Math.abs(val) >= 0.5) boardThreat[id] = val;
+    const val = round2(clamp((wr - 0.5) * 65, 0, 16));
+    if (val >= 0.5) boardThreat[id] = val;
   }
 
   const pairEntries = [];
@@ -816,7 +863,7 @@ async function runTitleMatch(pool, workers, challenger, king, pairsCount, seedOf
   };
 }
 
-async function runSpsaMatch(pool, workers, pairsCount, seedOffset, weightsA, weightsB) {
+async function runSpsaMatch(pool, workers, pairsCount, seedOffset, weightsA, weightsB, decks) {
   const workerCount = Math.min(workers, pairsCount);
   const perWorker = Math.floor(pairsCount / workerCount);
   const rem = pairsCount % workerCount;
@@ -831,6 +878,7 @@ async function runSpsaMatch(pool, workers, pairsCount, seedOffset, weightsA, wei
         seedOffset: seedOffset + w * 1009,
         weightsA,
         weightsB,
+        ...(decks && decks.length > 0 ? { decks } : {}),
       }),
     );
   }
@@ -870,10 +918,16 @@ function buildPowerMapFromAgg(agg) {
 async function runGlobalKoth(pool, opts, heroNames, initialKing, initialHof, comboPackages, cardPower) {
   const usePlannerTitle = opts.kothTitleMode === 'planner';
   const tKoth = performance.now();
+  const humanBench = loadHumanBenchmarkDecks();
   const hallOfFame = initialHof.length > 0 ? [...initialHof] : [initialKing];
   let currentKing = initialKing;
   if (!hallOfFame.some((d) => deckIdentityKey(d) === deckIdentityKey(currentKing))) {
     hallOfFame.unshift(currentKing);
+  }
+  for (const h of humanBench.humanDecks) {
+    if (!hallOfFame.some((d) => deckIdentityKey(d) === deckIdentityKey(h.deck))) {
+      hallOfFame.push(h.deck);
+    }
   }
   const reignHistory = [];
   const landChampions = new Map();
@@ -1050,6 +1104,12 @@ async function runGlobalKoth(pool, opts, heroNames, initialKing, initialHof, com
     if (seenOppKeys.has(k)) continue;
     seenOppKeys.add(k);
     gauntletOpponents.push(off);
+  }
+  for (const h of humanBench.humanDecks) {
+    const k = deckIdentityKey(h.deck);
+    if (seenOppKeys.has(k)) continue;
+    seenOppKeys.add(k);
+    gauntletOpponents.push({ label: h.label, deck: h.deck });
   }
 
   let gauntlet = [];
@@ -2245,8 +2305,8 @@ async function runFocusLandOverdrive(pool, opts, heroNames, cardMeta) {
     const pv = round2(clamp((wr - 0.5) * 48, -10, 14));
     focusCardPlayValue[cid] = pv;
     const b = mBoard.get(cid);
-    const bt = b ? round2(clamp((smoothedWr(b[0], b[1], 25) - 0.5) * 56, -12, 16)) : 0;
-    if (b) focusBoardThreat[cid] = bt;
+    const bt = b ? round2(clamp((smoothedWr(b[0], b[1], 25) - 0.5) * 56, 0, 16)) : 0;
+    if (b && bt >= 0.5) focusBoardThreat[cid] = bt;
     focusCardPower[cid] = round2(pv + 0.7 * bt);
     if (targetCardIds.has(cid)) {
       landCardRankings.push({
@@ -2914,8 +2974,8 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
       const pv = round2(clamp((wr - 0.5) * 48, -10, 14));
       cardPlayValue[cid] = pv;
       const b = mBoard.get(cid);
-      const bt = b ? round2(clamp((smoothedWr(b[0], b[1], 25) - 0.5) * 56, -12, 16)) : 0;
-      if (b) boardThreat[cid] = bt;
+      const bt = b ? round2(clamp((smoothedWr(b[0], b[1], 25) - 0.5) * 56, 0, 16)) : 0;
+      if (b && bt >= 0.5) boardThreat[cid] = bt;
       cardPower[cid] = round2(pv + 0.7 * bt);
       if (targetIds.has(cid)) {
         const rawWr = round2((w / Math.max(1, g)) * 100);
@@ -3075,6 +3135,10 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
     seenMeta.add(k);
     metaBenchmarks.push({ label, deck });
   };
+  const humanBench = loadHumanBenchmarkDecks();
+  for (const h of humanBench.humanDecks) {
+    pushBench(h.label, h.deck);
+  }
   if (kothJson?.currentKing) pushBench(`King: ${kothJson.currentKing.heroName} [${kothJson.currentKing.lands.join('/')}]`, kothJson.currentKing);
   if (kothJson?.landChampions?.good) pushBench(`Good: ${kothJson.landChampions.good.heroName} [${kothJson.landChampions.good.lands.join('/')}]`, kothJson.landChampions.good);
   const lavaHof = (kothJson?.hallOfFame ?? []).find((d) => d.lands.every((x) => x === 'lava'));
@@ -3088,12 +3152,13 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
   const evoIce = (evoJson?.archetypeChampions ?? []).find((d) => d.lands.filter((x) => x === 'ice').length >= 3);
   if (evoIce) pushBench(`Ice: ${evoIce.heroName} [${evoIce.lands.join('/')}]`, evoIce);
   for (const d of kothJson?.hallOfFame ?? []) {
-    if (metaBenchmarks.length >= 8) break;
+    if (metaBenchmarks.length >= 12) break;
     pushBench(`HoF: ${d.heroName} [${d.lands.join('/')}]`, d);
   }
+  const bossBenchmarks = metaBenchmarks.slice(0, 12);
 
-  console.log(`\n[bot:train] === STAGE 2A: CROSS-LAND EVOLUTION (7 lands x ${opts.stage2Gens} gens x pop=${opts.stage2Pop}, unbucketed Top-3) ===`);
-  console.log(`[bot:train] Meta benchmarks (8): ${metaBenchmarks.map((b) => b.label).join(' | ')}`);
+  console.log(`\n[bot:train] === STAGE 2A: CROSS-LAND EVOLUTION (7 lands x ${opts.stage2Gens} gens x pop=${opts.stage2Pop}, unbucketed Top-3, plannerFinalGens=${opts.plannerFinalGens}) ===`);
+  console.log(`[bot:train] Meta + Human benchmarks (${bossBenchmarks.length}): ${bossBenchmarks.map((b) => b.label).join(' | ')}`);
 
   const byLandResult = {};
   const all21Champs = [];
@@ -3121,13 +3186,14 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
     let finalRanked = [];
     for (let gen = 1; gen <= opts.stage2Gens; gen++) {
       const tGen = performance.now();
+      const usePlannerGen = opts.plannerFinalGens > 0 && gen > opts.stage2Gens - opts.plannerFinalGens;
       const wc = Math.min(opts.workers, population.length);
       const bk = Array.from({ length: wc }, () => []);
       for (let i = 0; i < population.length; i++) {
         bk[i % wc].push({
           idx: i,
-          vsKingPairs: 3,
-          vsFieldPairs: 11,
+          vsKingPairs: usePlannerGen ? 1 : 3,
+          vsFieldPairs: usePlannerGen ? 4 : Math.max(11, bossBenchmarks.length - 1),
           seed: ((opts.seed + 13500000 + lIdx * 100000 + gen * 10000 + i * 97) >>> 0) || 1,
         });
       }
@@ -3136,9 +3202,10 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
           pool.run(w, {
             job: 'koth_eval',
             challengers: population,
-            king: metaBenchmarks[0].deck,
-            hallOfFame: metaBenchmarks.slice(1).map((b) => b.deck),
+            king: bossBenchmarks[0].deck,
+            hallOfFame: bossBenchmarks.slice(1).map((b) => b.deck),
             tasks,
+            usePlanner: usePlannerGen,
           }),
         ),
       );
@@ -3167,7 +3234,7 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
       finalRanked = ranked;
       const top = ranked[0];
       console.log(
-        `[bot:train]   ${L} g${gen}/${opts.stage2Gens}: ${genGames}g in ${((performance.now() - tGen) / 1000).toFixed(1)}s (err=${genErr}) | top ${(top.rawWr * 100).toFixed(1)}% ${heroNames.get(top.deck.heroId) ?? top.deck.heroId} [${top.deck.lands.join('/')}]`,
+        `[bot:train]   ${L} g${gen}/${opts.stage2Gens}${usePlannerGen ? ' [planner]' : ''}: ${genGames}g in ${((performance.now() - tGen) / 1000).toFixed(1)}s (err=${genErr}) | top ${(top.rawWr * 100).toFixed(1)}% ${heroNames.get(top.deck.heroId) ?? top.deck.heroId} [${top.deck.lands.join('/')}]`,
       );
 
       if (gen < opts.stage2Gens) {
@@ -3226,13 +3293,13 @@ async function runAllLandsOverdrive(pool, opts, heroNames, cardMeta) {
       if (!seenF.has(k)) { seenF.add(k); finalists.push(r.deck); }
     }
 
-    // Verify all 6 finalists with real 1.5-ply Planner Gauntlet (4 pairs x 8 bosses = 64 games each).
+    // Verify all 6 finalists with real 1.5-ply Planner Gauntlet (4 pairs x all human+meta bosses).
     const verified = await Promise.all(
       finalists.map(async (deck, fi) => {
         const gRes = await pool.run(fi % opts.workers, {
           job: 'koth_gauntlet',
           king: deck,
-          opponents: metaBenchmarks,
+          opponents: bossBenchmarks,
           pairsPerOpponent: 4,
           seedOffset: opts.seed + 14000000 + lIdx * 100003 + fi * 10007,
           usePlanner: true,
@@ -3580,8 +3647,8 @@ async function main() {
       }
     }
 
-    // Phase 0: Niche-Preserving Evolution (skip if resuming past wave 0 or running polishKing/topByLand/focusLand/allLandsOverdrive)
-    if (opts.evolveGens > 0 && !opts.polishKing && !opts.topByLand && !opts.focusLand && !opts.allLandsOverdrive && !(opts.resume && fs.existsSync(opts.checkpoint))) {
+    // Phase 0: Niche-Preserving Evolution (skip if resuming past wave 0 or running standalone modes)
+    if (opts.evolveGens > 0 && !opts.spsaOnly && !opts.kothOnly && !opts.polishKing && !opts.topByLand && !opts.focusLand && !opts.allLandsOverdrive && !(opts.resume && fs.existsSync(opts.checkpoint))) {
       const tEvo = performance.now();
       const seedRes = await pool.run(0, { job: 'seed_population', count: opts.evolvePop, seed: opts.seed + 777 });
       let population = seedRes.decks;
@@ -3734,6 +3801,130 @@ async function main() {
       return;
     }
 
+    const humanBench = loadHumanBenchmarkDecks();
+    const kothJsonForSpsa = fs.existsSync(opts.kothOut) ? JSON.parse(fs.readFileSync(opts.kothOut, 'utf8')) : null;
+    const spsaDecks = buildDiverseSpsaDeckPool(kothJsonForSpsa, humanBench);
+
+    if (opts.spsaOnly) {
+      const existingPayload = fs.existsSync(opts.out)
+        ? JSON.parse(fs.readFileSync(opts.out, 'utf8'))
+        : { version: 2, gamesSimulated: 0, boardThreat: {}, cardPlayValue: {}, pairSynergies: {}, heroCardSynergies: {} };
+      const initialWeights = { ...DEFAULT_EVAL_WEIGHTS, ...(existingPayload.evalWeights ?? {}) };
+      for (const k of Object.keys(DEFAULT_EVAL_WEIGHTS)) {
+        if (typeof initialWeights[k] !== 'number' || !Number.isFinite(initialWeights[k]) || initialWeights[k] < 0) {
+          initialWeights[k] = DEFAULT_EVAL_WEIGHTS[k];
+        }
+      }
+      let weights = { ...initialWeights };
+      let bestWeights = { ...initialWeights };
+      let bestScore = -Infinity;
+      let startIter = 0;
+
+      if (opts.resume && fs.existsSync(opts.spsaCheckpoint)) {
+        try {
+          const ck = JSON.parse(fs.readFileSync(opts.spsaCheckpoint, 'utf8'));
+          if (ck.weights && typeof ck.completedIters === 'number') {
+            weights = { ...initialWeights, ...ck.weights };
+            bestWeights = { ...initialWeights, ...(ck.bestWeights ?? ck.weights) };
+            bestScore = typeof ck.bestScore === 'number' ? ck.bestScore : -Infinity;
+            startIter = ck.completedIters;
+            console.log(`[bot:train] RESUMED SPSA checkpoint: completedIters=${startIter}/${opts.spsaIters}`);
+          }
+        } catch {
+          // start fresh if checkpoint unreadable
+        }
+      }
+
+      const tSpsa = performance.now();
+      const keys = Object.keys(DEFAULT_EVAL_WEIGHTS);
+      const useSpall = opts.spsaIters >= 20;
+      console.log(
+        `[bot:train] === SPSA-ONLY (${opts.spsaIters} iters x ${opts.spsaPairsPerIter} pairs, decks=${spsaDecks.length}, schedule=${useSpall ? 'spall' : 'fast'}, valPairs=${opts.spsaValPairs}) ===`,
+      );
+
+      for (let iter = startIter; iter < opts.spsaIters; iter++) {
+        const rand = makeRng(opts.seed + 99991 + iter * 1009);
+        const decay = useSpall ? 1 / Math.pow(1 + iter * 0.08, 0.602) : 1 / (1 + iter * 0.25);
+        const stepScale = (useSpall ? 0.14 : 0.12) * decay;
+        const delta = {};
+        const wPlus = {};
+        const wMinus = {};
+        for (const k of keys) {
+          const sign = rand() < 0.5 ? 1 : -1;
+          delta[k] = sign;
+          const baseVal = weights[k];
+          wPlus[k] = round2(clamp(baseVal * (1 + sign * stepScale), 0.2, DEFAULT_EVAL_WEIGHTS[k] * 2.5));
+          wMinus[k] = round2(clamp(baseVal * (1 - sign * stepScale), 0.2, DEFAULT_EVAL_WEIGHTS[k] * 2.5));
+        }
+        const evalRes = await runSpsaMatch(pool, opts.workers, opts.spsaPairsPerIter, opts.seed + 500000 + iter * 10000, wPlus, wMinus, spsaDecks);
+        const diff = evalRes.winsA - evalRes.winsB;
+        if (diff !== 0) {
+          const norm = diff / Math.max(1, evalRes.winsA + evalRes.winsB);
+          const lr = (useSpall ? 0.09 : 0.08) * decay * norm;
+          for (const k of keys) {
+            weights[k] = round2(clamp(weights[k] * (1 + lr * delta[k]), 0.2, DEFAULT_EVAL_WEIGHTS[k] * 2.5));
+          }
+        }
+        console.log(
+          `[bot:train] spsa iter ${iter + 1}/${opts.spsaIters}: W+ ${evalRes.winsA} - ${evalRes.winsB} W- (D=${evalRes.draws}, avg=${(evalRes.totalMs / Math.max(1, evalRes.calls)).toFixed(1)}ms/call)`,
+        );
+
+        const isCheckpoint = (iter + 1) % 5 === 0 || iter + 1 === opts.spsaIters;
+        if (isCheckpoint && !opts.dryRun) {
+          fs.writeFileSync(
+            opts.spsaCheckpoint,
+            JSON.stringify({ completedIters: iter + 1, weights, bestWeights, bestScore, updatedAt: new Date().toISOString() }, null, 2) + '\n',
+            'utf8',
+          );
+        }
+        // Periodic snapshot check every 20 iterations for long Spall runs.
+        if (useSpall && (iter + 1) % 20 === 0 && iter + 1 < opts.spsaIters) {
+          const chk = await runSpsaMatch(pool, opts.workers, Math.min(12, opts.spsaValPairs), opts.seed + 850000 + iter * 101, weights, bestWeights, spsaDecks);
+          const margin = chk.winsA - chk.winsB;
+          console.log(`[bot:train] spsa checkpoint @${iter + 1}: cand vs best = ${chk.winsA}-${chk.winsB} (D=${chk.draws})`);
+          if (margin > 0) {
+            bestWeights = { ...weights };
+            bestScore = margin;
+          }
+        }
+      }
+
+      // Compare final weights against best periodic candidate, initialWeights, and DEFAULT_EVAL_WEIGHTS.
+      let candidate = weights;
+      if (bestScore > -Infinity) {
+        const cb = await runSpsaMatch(pool, opts.workers, opts.spsaValPairs, opts.seed + 880000, weights, bestWeights, spsaDecks);
+        if (cb.winsB > cb.winsA) {
+          console.log(`[bot:train] selecting best periodic checkpoint (${cb.winsB}-${cb.winsA} over final)`);
+          candidate = bestWeights;
+        }
+      }
+      const valDefault = await runSpsaMatch(pool, opts.workers, opts.spsaValPairs, opts.seed + 900000, candidate, DEFAULT_EVAL_WEIGHTS, spsaDecks);
+      const valInit = await runSpsaMatch(pool, opts.workers, opts.spsaValPairs, opts.seed + 950000, candidate, initialWeights, spsaDecks);
+      const spsaSec = (performance.now() - tSpsa) / 1000;
+      const accepted = valDefault.winsA >= valDefault.winsB && valInit.winsA >= valInit.winsB;
+      const finalEvalWeights = accepted ? candidate : initialWeights;
+      console.log(
+        `[bot:train] final SPSA-ONLY validation: ${accepted ? 'ACCEPTED' : 'REVERTED'} | vsDefault=${valDefault.winsA}-${valDefault.winsB} vsInit=${valInit.winsA}-${valInit.winsB} (${spsaSec.toFixed(1)}s)`,
+      );
+
+      if (!opts.dryRun) {
+        const nonNegBoardThreat = {};
+        for (const [id, v] of Object.entries(existingPayload.boardThreat ?? {})) {
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 0.5) nonNegBoardThreat[id] = v;
+        }
+        const nextPayload = {
+          ...existingPayload,
+          version: 2,
+          generatedAt: new Date().toISOString(),
+          evalWeights: finalEvalWeights,
+          boardThreat: nonNegBoardThreat,
+        };
+        fs.writeFileSync(opts.out, JSON.stringify(nextPayload, null, 2) + '\n', 'utf8');
+        console.log(`[bot:train] updated evalWeights in ${opts.out}`);
+      }
+      return;
+    }
+
     // --- Iterative Waves (e.g. 5 x 200,000 = 1,000,000 games) ---
     let maps;
     let weights = { ...DEFAULT_EVAL_WEIGHTS };
@@ -3793,6 +3984,7 @@ async function main() {
               seedDecks: evolvedChampions.length > 0 ? evolvedChampions : undefined,
               kothDecks: kothDecks.length > 0 ? kothDecks : undefined,
               archetypeChampions: archetypeChampions.length > 0 ? archetypeChampions : undefined,
+              humanDecks: humanBench.humanDecks.length > 0 ? humanBench.humanDecks.map((h) => h.deck) : undefined,
               comboPackages,
               cardPower,
               expandTriples,
@@ -3873,9 +4065,10 @@ async function main() {
       const tSpsa = performance.now();
       const rand = makeRng(opts.seed + 99991);
       const keys = Object.keys(DEFAULT_EVAL_WEIGHTS);
+      const useSpall = opts.spsaIters >= 20;
       for (let iter = 0; iter < opts.spsaIters; iter++) {
-        const decay = 1 / (1 + iter * 0.25);
-        const stepScale = 0.12 * decay;
+        const decay = useSpall ? 1 / Math.pow(1 + iter * 0.08, 0.602) : 1 / (1 + iter * 0.25);
+        const stepScale = (useSpall ? 0.14 : 0.12) * decay;
         const delta = {};
         const wPlus = {};
         const wMinus = {};
@@ -3887,11 +4080,11 @@ async function main() {
           wMinus[k] = round2(clamp(baseVal * (1 - sign * stepScale), 0.2, DEFAULT_EVAL_WEIGHTS[k] * 2.5));
         }
 
-        const evalRes = await runSpsaMatch(pool, opts.workers, opts.spsaPairsPerIter, opts.seed + 500000 + iter * 10000, wPlus, wMinus);
+        const evalRes = await runSpsaMatch(pool, opts.workers, opts.spsaPairsPerIter, opts.seed + 500000 + iter * 10000, wPlus, wMinus, spsaDecks);
         const diff = evalRes.winsA - evalRes.winsB;
         if (diff !== 0) {
           const norm = diff / Math.max(1, evalRes.winsA + evalRes.winsB);
-          const lr = 0.08 * decay * norm;
+          const lr = (useSpall ? 0.09 : 0.08) * decay * norm;
           for (const k of keys) {
             weights[k] = round2(clamp(weights[k] * (1 + lr * delta[k]), 0.2, DEFAULT_EVAL_WEIGHTS[k] * 2.5));
           }
@@ -3900,7 +4093,7 @@ async function main() {
           `[bot:train] spsa iter ${iter + 1}/${opts.spsaIters}: W+ ${evalRes.winsA} - ${evalRes.winsB} W- (avg=${(evalRes.totalMs / Math.max(1, evalRes.calls)).toFixed(1)}ms/call)`,
         );
       }
-      const valRes = await runSpsaMatch(pool, opts.workers, 8, opts.seed + 900000, weights, DEFAULT_EVAL_WEIGHTS);
+      const valRes = await runSpsaMatch(pool, opts.workers, Math.min(16, opts.spsaValPairs), opts.seed + 900000, weights, DEFAULT_EVAL_WEIGHTS, spsaDecks);
       const spsaSec = (performance.now() - tSpsa) / 1000;
       if (valRes.winsA >= valRes.winsB) {
         validationSummary = `ACCEPTED (${valRes.winsA}-${valRes.winsB}, ${spsaSec.toFixed(1)}s)`;

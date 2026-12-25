@@ -403,4 +403,31 @@ describe('golden: expansion mechanics audit fixes', () => {
     expect(s2.instances[heavy]!.damage).toBe(1);
     expect(s2.players.p1!.hand.length).toBe(handBefore2);
   });
+
+  it('bounce-house-742c381 preserves defense=8 in catalog and is destroyed after absorbing 8 damage', () => {
+    expect(catalog.getCard('bounce-house-742c381')?.defense).toBe(8);
+
+    const m = setupHumanBugMatch(217, ['bounce-house-742c381', 'giant-red-salamander-cb355ff', 'giant-red-salamander-cb355ff'], ['sand', 'sand', 'lava', 'lava']);
+    const bhId = putInHand(m, 'p1', 'bounce-house-742c381');
+    const bhInst = m.instances[bhId]!;
+    bhInst.location = 'field';
+    bhInst.zone = 0;
+    bhInst.slot = 'building';
+    m.players.p1!.hand = m.players.p1!.hand.filter((id) => id !== bhId);
+    m.players.p1!.zones[0]!.building = bhId;
+
+    // Two 4-ATK p2 attackers hit empty lanes -> redirected to p1's Bounce House (4 + 4 = 8 >= 8 -> destroyed).
+    putCreature(m, 'p2', 'giant-red-salamander-cb355ff', 0);
+    putCreature(m, 'p2', 'giant-red-salamander-cb355ff', 1);
+    m.activePlayer = 'p2';
+    m.activePlayers = ['p2'];
+    m.round = 2;
+    m.turn = 2;
+    const livesBefore = m.players.p1!.lives;
+
+    const after = mustOk(applyCommand(m, { type: 'go_battle', player: 'p2' }, deps)).state;
+    expect(after.players.p1!.lives).toBe(livesBefore);
+    expect(after.players.p1!.zones[0]!.building).toBeNull();
+    expect(after.players.p1!.discard).toContain(bhId);
+  });
 });

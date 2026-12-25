@@ -71,6 +71,8 @@ const cards = rawCards
     if (type === 'creature') {
       record.attack = typeof card.attack === 'number' ? card.attack : 0;
       record.defense = typeof card.defense === 'number' ? card.defense : 0;
+    } else if (type === 'building' && typeof card.defense === 'number') {
+      record.defense = card.defense;
     }
 
     if (card.description) record.description = card.description;

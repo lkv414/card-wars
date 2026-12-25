@@ -14,6 +14,7 @@
     "build": "pnpm -r build",
     "dev:server": "pnpm --filter @card-wars/server dev",
     "bot:train": "node tools/train-bot.mjs",
+    "bot:train:overnight": "node tools/train-overnight.mjs",
     "version:auto": "node tools/bump-version.mjs auto",
     "version:bump": "node tools/bump-version.mjs patch",
     "version:sync": "node tools/bump-version.mjs sync",

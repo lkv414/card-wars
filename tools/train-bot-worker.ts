@@ -708,6 +708,65 @@ function legalPoolForLands(lands: PhysicalLand[]): string[] {
   return out;
 }
 
+/**
+ * Replace any dead/unused land types with the deck's primary used land unless a card
+ * cares about distinct land diversity (e.g. while_distinct_lands / per_distinct_lands).
+ */
+function pruneUnusedLands(lands: PhysicalLand[], deckCards: string[]): PhysicalLand[] {
+  const usedLands = new Set<PhysicalLand>();
+  const countsByLand = new Map<PhysicalLand, number>();
+  const noteUsed = (lt: LandType | undefined, bumpCount = false) => {
+    if (!lt || lt === 'rainbow') return;
+    const pl = lt as PhysicalLand;
+    usedLands.add(pl);
+    if (bumpCount) countsByLand.set(pl, (countsByLand.get(pl) ?? 0) + 1);
+  };
+
+  for (const cid of deckCards) {
+    const meta = catalog.getCard(cid);
+    if (!meta) continue;
+    noteUsed(meta.landType, true);
+    for (const ab of meta.abilities ?? []) {
+      for (const cond of ab.conditions ?? []) {
+        if (cond.kind === 'while_distinct_lands') return lands;
+        if (
+          cond.kind === 'while_on_land_type' ||
+          cond.kind === 'while_own_creature_on_land_type' ||
+          cond.kind === 'while_land_count' ||
+          cond.kind === 'if_payload_land_type' ||
+          cond.kind === 'if_payload_zone_land_type'
+        ) {
+          noteUsed(cond.landType);
+        }
+      }
+      const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+      for (const eff of effs) {
+        if (eff.op === 'attack_mod' && eff.landType) noteUsed(eff.landType);
+        else if (eff.op === 'land_count_mod' && eff.landType) noteUsed(eff.landType);
+        else if (eff.op === 'stat_buff' && typeof eff.amount === 'object' && eff.amount !== null) {
+          if (eff.amount.kind === 'per_distinct_lands') return lands;
+          if (eff.amount.kind === 'per_lands') {
+            if (!eff.amount.landType) return lands;
+            noteUsed(eff.amount.landType);
+          }
+        }
+      }
+    }
+  }
+
+  if (usedLands.size === 0) return lands;
+  let primaryLand: PhysicalLand = [...usedLands][0]!;
+  let bestCount = countsByLand.get(primaryLand) ?? 0;
+  for (const lt of usedLands) {
+    const c = countsByLand.get(lt) ?? 0;
+    if (c > bestCount) {
+      bestCount = c;
+      primaryLand = lt;
+    }
+  }
+  return lands.map((lt) => (usedLands.has(lt) ? lt : primaryLand));
+}
+
 function repairDeckForLands(heroId: string, lands: PhysicalLand[], rawCards: string[], rand: () => number, archetype?: string): DeckSpec {
   const landSet = new Set<LandType>([...lands, 'rainbow']);
   const counts = new Map<string, number>();
@@ -728,6 +787,11 @@ function repairDeckForLands(heroId: string, lands: PhysicalLand[], rawCards: str
     if (cur >= config.copyLimit) continue;
     counts.set(cid, cur + 1);
     valid.push(cid);
+  }
+  const cleanedLands = pruneUnusedLands(lands, valid);
+  const cleanedCandidate: DeckSpec = { heroId, lands: cleanedLands, cards: valid, archetype };
+  if (validateDeckRules(cleanedCandidate, { config, catalog }).length === 0) {
+    return cleanedCandidate;
   }
   const candidate: DeckSpec = { heroId, lands, cards: valid, archetype };
   return validateDeckRules(candidate, { config, catalog }).length === 0

@@ -20,11 +20,25 @@
       "kind": "passive",
       "trigger": "on_cast",
       "effect": {
-        "op": "unflip",
+        "op": "stat_buff",
         "target": {
-          "kind": "each_creature_yours"
-        }
+          "kind": "choice",
+          "index": 0
+        },
+        "stat": "attack",
+        "amount": {
+          "kind": "per_counter",
+          "counter": "spell_cast",
+          "scope": "own",
+          "amount": 2
+        },
+        "duration": "this_turn"
       },
+      "targets": [
+        {
+          "kind": "own_creature"
+        }
+      ],
       "text": "Выбранное существо под твоим контролем получает в этом ходу +2 к атаке за каждое сыгранное тобой в этом ходу заклинание (включая это)."
     }
   ]

@@ -18,24 +18,7 @@
   "abilities": [
     {
       "kind": "passive",
-      "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "this_creature"
-        },
-        "stat": "attack",
-        "amount": {
-          "kind": "per_target",
-          "target": {
-            "kind": "adjacent_creatures"
-          },
-          "amount": 1,
-          "filter": {
-            "landType": "lava"
-          }
-        },
-        "duration": "aura"
-      },
+      "mechanic": "mudana_oppressor_low_hand_aura",
       "text": "Грязекатана получает +2 к атаке за каждого игрока с не более 1 картой на руке."
     }
   ]

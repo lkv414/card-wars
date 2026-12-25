@@ -20,14 +20,7 @@
       "kind": "passive",
       "trigger": "on_enters_play",
       "optional": true,
-      "effect": {
-        "op": "heal",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "amount": 3
-      },
+      "mechanic": "dapper_armadillo_heal_draw",
       "targets": [
         {
           "kind": "any_creature"

@@ -22,22 +22,13 @@
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "choice",
-          "index": 0
+          "kind": "each_own_creature_damaged"
         },
         "stat": "attack",
         "amount": 2,
         "duration": "this_turn"
       },
-      "text": "Каждое существо под твоим контролем, которое получило урон в этом ходу, получает +2 к атаке в этот ход.",
-      "targets": [
-        {
-          "kind": "own_creature",
-          "filter": {
-            "landType": "blue"
-          }
-        }
-      ]
+      "text": "Каждое существо под твоим контролем, которое получило урон в этом ходу, получает +2 к атаке в этот ход."
     }
   ]
 }

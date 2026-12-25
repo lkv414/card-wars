@@ -18,15 +18,10 @@
   "abilities": [
     {
       "kind": "passive",
-      "conditions": [
-        {
-          "kind": "while_lives_even"
-        }
-      ],
       "effect": {
         "op": "stat_buff",
-        "stat": "attack",
-        "amount": 2,
+        "stat": "defense",
+        "amount": 3,
         "duration": "aura",
         "target": {
           "kind": "this_lane_own_creature"

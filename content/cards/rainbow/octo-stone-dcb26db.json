@@ -24,7 +24,7 @@
           "kind": "this_creature"
         },
         "vs": "defenderZone",
-        "landType": "corn",
+        "landType": "sand",
         "atkBonus": 1
       },
       "text": "Осьмикамень получает +1 к атаке, пока атакует существо на песчаной земле."

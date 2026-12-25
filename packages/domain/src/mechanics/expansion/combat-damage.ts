@@ -10,6 +10,7 @@ import type { EffectSource, MechanicHandler } from '../registry';
 import type { TargetChoice, TriggerPayload } from '../types';
 import {
   addBonus,
+  bounceToHand,
   healCreature,
   healPlayer,
   sourceZone,
@@ -940,3 +941,62 @@ export const wizardTowerSpellDamage: MechanicHandler = (
   }
 };
 
+
+/** Грязекатана угнетатель (mudana-oppressor-d23663c): +2 к атаке за каждого игрока с не более 1 картой на руке. */
+export const mudanaOppressorLowHandAura: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+  beneficiary: PlayerId,
+): void => {
+  // Passive query modifier handled at point of use in modifiers.ts
+  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Песчаный вампир (peschanyy-vampir-db7bfcd): в начале хода вернуть на руку -> 2 урона всем существам соперника, вылечиться на нанесённый урон. */
+export const sandVampireBounceDrain: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+): void => {
+  if (!source.instanceId) return;
+  const srcInst = draft.instances[source.instanceId];
+  if (!srcInst || srcInst.location !== 'field') return;
+  bounceToHand(draft, ctx, source.instanceId);
+  let totalDealt = 0;
+  for (const opp of opponentsOf(draft, source.player)) {
+    for (const z of draft.players[opp]!.zones) {
+      if (!z.creature) continue;
+      const target = draft.instances[z.creature];
+      if (!target || target.location !== 'field') continue;
+      const before = target.damage;
+      dealToCreature(draft, ctx, z.creature, 2, source.instanceId);
+      const after = draft.instances[z.creature]?.damage ?? before;
+      if (after > before) totalDealt += after - before;
+    }
+  }
+  if (totalDealt > 0) {
+    healPlayer(draft, ctx, source.player, totalDealt);
+  }
+};
+
+/** Галантный броненосец (dapper-armadillo-87ab3cd): снять 3 урона с другого существа; если урон ещё остался, взять 1 карту. */
+export const dapperArmadilloHealDraw: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature' || pick.instanceId === source.instanceId) return;
+  const target = draft.instances[pick.instanceId];
+  if (!target || target.location !== 'field') return;
+  healCreature(draft, ctx, pick.instanceId, 3);
+  if ((draft.instances[pick.instanceId]?.damage ?? 0) > 0) {
+    drawCards(draft, ctx, source.player, 1);
+  }
+};

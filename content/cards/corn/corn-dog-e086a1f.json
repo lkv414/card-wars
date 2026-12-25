@@ -42,12 +42,7 @@
           "kind": "this_creature"
         },
         "stat": "attack",
-        "amount": {
-          "kind": "per_lands",
-          "where": "own",
-          "amount": 1,
-          "landType": "corn"
-        },
+        "amount": 1,
         "duration": "aura",
         "conditions": [
           {

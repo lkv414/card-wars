@@ -3319,11 +3319,25 @@
         "kind": "passive",
         "trigger": "on_cast",
         "effect": {
-          "op": "unflip",
+          "op": "stat_buff",
           "target": {
-            "kind": "each_creature_yours"
-          }
+            "kind": "choice",
+            "index": 0
+          },
+          "stat": "attack",
+          "amount": {
+            "kind": "per_counter",
+            "counter": "spell_cast",
+            "scope": "own",
+            "amount": 2
+          },
+          "duration": "this_turn"
         },
+        "targets": [
+          {
+            "kind": "own_creature"
+          }
+        ],
         "text": "Выбранное существо под твоим контролем получает в этом ходу +2 к атаке за каждое сыгранное тобой в этом ходу заклинание (включая это)."
       }
     ]
@@ -3354,28 +3368,23 @@
             "kind": "own_creature"
           },
           {
-            "kind": "own_landscape",
-            "filter": {
-              "landType": "blue"
-            }
+            "kind": "opponent_creature"
           }
         ],
         "effect": [
           {
-            "op": "move_creature",
+            "op": "return_to_owner",
             "target": {
               "kind": "choice",
               "index": 0
-            },
-            "destination": {
-              "kind": "choice",
-              "index": 1
-            },
-            "side": "own"
+            }
           },
           {
-            "op": "draw_cards",
-            "count": 1
+            "op": "return_to_owner",
+            "target": {
+              "kind": "choice",
+              "index": 1
+            }
           }
         ],
         "text": "Верни выбранное дружественное существо на руку владельца. Верни выбранное существо под контролем соперника на руку владельца."
@@ -4741,12 +4750,7 @@
             "kind": "this_creature"
           },
           "stat": "attack",
-          "amount": {
-            "kind": "per_lands",
-            "where": "own",
-            "amount": 1,
-            "landType": "corn"
-          },
+          "amount": 1,
           "duration": "aura",
           "conditions": [
             {
@@ -6489,11 +6493,13 @@
             "kind": "each_creature_yours"
           },
           "stat": "attack",
-          "amount": 2,
-          "duration": "this_turn",
-          "filter": {
-            "zoneBuilding": true
-          }
+          "amount": {
+            "kind": "per_lands",
+            "where": "all",
+            "flipped": true,
+            "amount": 1
+          },
+          "duration": "this_turn"
         },
         "text": "Каждое твоё существо получает +1 к атаке в этом ходу за каждую перевёрнутую лицевой стороной вниз землю в игре."
       }
@@ -8624,22 +8630,13 @@
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "choice",
-            "index": 0
+            "kind": "each_own_creature_damaged"
           },
           "stat": "attack",
           "amount": 2,
           "duration": "this_turn"
         },
-        "text": "Каждое существо под твоим контролем, которое получило урон в этом ходу, получает +2 к атаке в этот ход.",
-        "targets": [
-          {
-            "kind": "own_creature",
-            "filter": {
-              "landType": "blue"
-            }
-          }
-        ]
+        "text": "Каждое существо под твоим контролем, которое получило урон в этом ходу, получает +2 к атаке в этот ход."
       }
     ]
   },
@@ -8914,18 +8911,7 @@
         "kind": "passive",
         "trigger": "start_of_turn",
         "optional": true,
-        "effect": [
-          {
-            "op": "return_to_owner",
-            "target": {
-              "kind": "this_creature"
-            }
-          },
-          {
-            "op": "draw_cards",
-            "count": 2
-          }
-        ],
+        "mechanic": "sand_vampire_bounce_drain",
         "text": "В начале своего хода можешь вернуть песчаного вампира на руку владельца. Тогда нанеси 2 урона всем существам под контролем соперника, и ты восстанавливаешь столько же здоровья, сколько нанес урона."
       }
     ]
@@ -15006,14 +14992,7 @@
         "kind": "passive",
         "trigger": "on_enters_play",
         "optional": true,
-        "effect": {
-          "op": "heal",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "amount": 3
-        },
+        "mechanic": "dapper_armadillo_heal_draw",
         "targets": [
           {
             "kind": "any_creature"
@@ -16628,17 +16607,16 @@
       {
         "kind": "passive",
         "effect": {
-          "op": "grant_modifier",
-          "duration": "this_turn",
-          "modifier": {
-            "op": "attack_mod",
-            "target": {
-              "kind": "each_creature_yours"
-            },
-            "vs": "defenderZone",
-            "landType": "corn",
-            "atkBonus": 2
-          }
+          "op": "stat_buff",
+          "target": {
+            "kind": "each_creature_yours"
+          },
+          "filter": {
+            "undamaged": true
+          },
+          "stat": "attack",
+          "amount": 2,
+          "duration": "this_turn"
         },
         "text": "Каждое твоё существо, которому не нанесено урона, получает +2 к атаке в этом ходу.",
         "trigger": "on_cast"
@@ -18235,15 +18213,15 @@
             "index": 0
           },
           "stat": "attack",
-          "duration": "this_turn",
-          "amount": {
-            "kind": "per_opponent_distinct_lands",
-            "amount": 1
-          }
+          "amount": 2,
+          "duration": "this_turn"
         },
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "own_creature",
+            "filter": {
+              "landType": "blue"
+            }
           }
         ],
         "text": "Выбранное равнинное существо под твоим контролем получает +2 к атаке в этом ходу."
@@ -19190,14 +19168,8 @@
             "kind": "each_creature_yours"
           },
           "stat": "attack",
-          "amount": {
-            "kind": "per_distinct_lands",
-            "amount": 1
-          },
-          "duration": "this_turn",
-          "filter": {
-            "landType": "corn"
-          }
+          "amount": 2,
+          "duration": "this_turn"
         },
         "text": "Каждое существо под твоим контролем получает +2 к атаке в этот ход."
       }
@@ -19229,7 +19201,7 @@
             "kind": "this_creature"
           },
           "vs": "defenderZone",
-          "landType": "sand",
+          "landType": "corn",
           "atkBonus": 1
         },
         "text": "Стильный волчара получает +1 к атаке пока атакует существо на кукурузном поле."
@@ -19322,13 +19294,18 @@
     "abilities": [
       {
         "kind": "passive",
+        "conditions": [
+          {
+            "kind": "while_lives_even"
+          }
+        ],
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_lane_opponent_creature"
+            "kind": "this_lane_own_creature"
           },
-          "stat": "defense",
-          "amount": -2,
+          "stat": "attack",
+          "amount": 2,
           "duration": "aura"
         },
         "text": "Пока у тебя чётное число жизней, существо под твоим контролем в этой зоне получает +2 к атаке."
@@ -19459,7 +19436,7 @@
         "effect": {
           "op": "deal_damage",
           "target": {
-            "kind": "adjacent_creatures"
+            "kind": "each_creature_opponent"
           },
           "amount": 1
         },
@@ -21145,7 +21122,7 @@
             "kind": "this_creature"
           },
           "vs": "defenderZone",
-          "landType": "corn",
+          "landType": "sand",
           "atkBonus": 1
         },
         "text": "Осьмикамень получает +1 к атаке, пока атакует существо на песчаной земле."
@@ -22315,15 +22292,10 @@
     "abilities": [
       {
         "kind": "passive",
-        "conditions": [
-          {
-            "kind": "while_lives_even"
-          }
-        ],
         "effect": {
           "op": "stat_buff",
-          "stat": "attack",
-          "amount": 2,
+          "stat": "defense",
+          "amount": 3,
           "duration": "aura",
           "target": {
             "kind": "this_lane_own_creature"
@@ -22813,7 +22785,7 @@
             "kind": "this_creature"
           },
           "vs": "defenderZone",
-          "landType": "sand",
+          "landType": "blue",
           "atkBonus": 1
         },
         "text": "Тимми волшебные глазки получает +1 к атаке пока атакует существо на синих равнинах."
@@ -25378,24 +25350,26 @@
     "abilities": [
       {
         "kind": "passive",
+        "trigger": "on_enters_play",
+        "conditions": [
+          {
+            "kind": "if_payload_player_self"
+          },
+          {
+            "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_creature"
+          }
+        ],
         "effect": {
           "op": "stat_buff",
           "target": {
             "kind": "this_creature"
           },
           "stat": "defense",
-          "amount": {
-            "kind": "per_target",
-            "target": {
-              "kind": "each_creature_yours"
-            },
-            "amount": 1,
-            "excludeSelf": true,
-            "filter": {
-              "enteredThisTurn": true
-            }
-          },
-          "duration": "aura"
+          "amount": 1,
+          "duration": "permanent"
         },
         "text": "Когда другое существо входит в игру под твоим контролем, песчаный крылоглаз получает +1 к защите."
       }
@@ -28338,24 +28312,7 @@
     "abilities": [
       {
         "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": {
-            "kind": "per_target",
-            "target": {
-              "kind": "adjacent_creatures"
-            },
-            "amount": 1,
-            "filter": {
-              "landType": "lava"
-            }
-          },
-          "duration": "aura"
-        },
+        "mechanic": "mudana_oppressor_low_hand_aura",
         "text": "Грязекатана получает +2 к атаке за каждого игрока с не более 1 картой на руке."
       }
     ]
@@ -29484,16 +29441,19 @@
     "image": "/content/cards/swamp/swamp-fountain-0e51cbb.webp",
     "abilities": [
       {
-        "kind": "passive",
+        "kind": "active",
+        "cost": 0,
+        "additionalCost": {
+          "discardFromHand": 1
+        },
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_lane_opponent_creature"
+            "kind": "this_lane_own_creature"
           },
-          "stat": "defense",
-          "amount": -2,
-          "duration": "aura",
-          "floorDefense": 1
+          "stat": "attack",
+          "amount": 1,
+          "duration": "this_turn"
         },
         "text": "Сбрось карту >>> Твоё существо в этой зоне получает +1 к атаке в этом ходу."
       }
@@ -29872,27 +29832,13 @@
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_lane_creature"
+            "kind": "this_lane_opponent_creature"
           },
           "stat": "attack",
-          "amount": 3,
+          "amount": -2,
           "duration": "aura"
         },
-        "text": "Твое Существо в этой зоне получает +3 к атаке."
-      },
-      {
-        "kind": "passive",
-        "trigger": "start_of_turn",
-        "effect": {
-          "op": "discard_from_hand",
-          "count": 1
-        },
-        "text": "В начале каждого своего хода, сбрось карту.",
-        "targets": [
-          {
-            "kind": "own_hand_card"
-          }
-        ]
+        "text": "Существо под контролем соперника в этой зоне получает -2 к атаке."
       }
     ]
   },

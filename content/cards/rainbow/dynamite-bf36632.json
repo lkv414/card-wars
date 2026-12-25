@@ -22,7 +22,7 @@
       "effect": {
         "op": "deal_damage",
         "target": {
-          "kind": "adjacent_creatures"
+          "kind": "each_creature_opponent"
         },
         "amount": 1
       },

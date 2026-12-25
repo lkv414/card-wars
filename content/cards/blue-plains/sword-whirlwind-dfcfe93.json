@@ -24,28 +24,23 @@
           "kind": "own_creature"
         },
         {
-          "kind": "own_landscape",
-          "filter": {
-            "landType": "blue"
-          }
+          "kind": "opponent_creature"
         }
       ],
       "effect": [
         {
-          "op": "move_creature",
+          "op": "return_to_owner",
           "target": {
             "kind": "choice",
             "index": 0
-          },
-          "destination": {
-            "kind": "choice",
-            "index": 1
-          },
-          "side": "own"
+          }
         },
         {
-          "op": "draw_cards",
-          "count": 1
+          "op": "return_to_owner",
+          "target": {
+            "kind": "choice",
+            "index": 1
+          }
         }
       ],
       "text": "Верни выбранное дружественное существо на руку владельца. Верни выбранное существо под контролем соперника на руку владельца."

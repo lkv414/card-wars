@@ -77,6 +77,12 @@ export function auraContributions(
             if (zeros > 0) out.push({ stat: 'attack', amount: zeros });
           }
           break;
+        case 'mudana_oppressor_low_hand_aura':
+          if (source.instanceId === forInstanceId) {
+            const lowHandPlayers = alivePlayerIds(draft).filter((pid) => draft.players[pid]!.hand.length <= 1).length;
+            if (lowHandPlayers > 0) out.push({ stat: 'attack', amount: lowHandPlayers * 2 });
+          }
+          break;
         case 'raging_phoenix_burn_attack':
           if (source.instanceId === forInstanceId) {
             let burns = 0;

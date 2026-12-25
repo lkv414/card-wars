@@ -18,24 +18,26 @@
   "abilities": [
     {
       "kind": "passive",
+      "trigger": "on_enters_play",
+      "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_other"
+        },
+        {
+          "kind": "if_payload_creature"
+        }
+      ],
       "effect": {
         "op": "stat_buff",
         "target": {
           "kind": "this_creature"
         },
         "stat": "defense",
-        "amount": {
-          "kind": "per_target",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "amount": 1,
-          "excludeSelf": true,
-          "filter": {
-            "enteredThisTurn": true
-          }
-        },
-        "duration": "aura"
+        "amount": 1,
+        "duration": "permanent"
       },
       "text": "Когда другое существо входит в игру под твоим контролем, песчаный крылоглаз получает +1 к защите."
     }

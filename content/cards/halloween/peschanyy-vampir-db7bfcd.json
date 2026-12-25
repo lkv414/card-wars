@@ -20,18 +20,7 @@
       "kind": "passive",
       "trigger": "start_of_turn",
       "optional": true,
-      "effect": [
-        {
-          "op": "return_to_owner",
-          "target": {
-            "kind": "this_creature"
-          }
-        },
-        {
-          "op": "draw_cards",
-          "count": 2
-        }
-      ],
+      "mechanic": "sand_vampire_bounce_drain",
       "text": "В начале своего хода можешь вернуть песчаного вампира на руку владельца. Тогда нанеси 2 урона всем существам под контролем соперника, и ты восстанавливаешь столько же здоровья, сколько нанес урона."
     }
   ]

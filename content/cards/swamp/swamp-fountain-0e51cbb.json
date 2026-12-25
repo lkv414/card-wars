@@ -17,16 +17,19 @@
   "image": "/content/cards/swamp/swamp-fountain-0e51cbb.webp",
   "abilities": [
     {
-      "kind": "passive",
+      "kind": "active",
+      "cost": 0,
+      "additionalCost": {
+        "discardFromHand": 1
+      },
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "this_lane_opponent_creature"
+          "kind": "this_lane_own_creature"
         },
-        "stat": "defense",
-        "amount": -2,
-        "duration": "aura",
-        "floorDefense": 1
+        "stat": "attack",
+        "amount": 1,
+        "duration": "this_turn"
       },
       "text": "Сбрось карту >>> Твоё существо в этой зоне получает +1 к атаке в этом ходу."
     }

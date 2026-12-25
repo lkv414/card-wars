@@ -26,15 +26,15 @@
           "index": 0
         },
         "stat": "attack",
-        "duration": "this_turn",
-        "amount": {
-          "kind": "per_opponent_distinct_lands",
-          "amount": 1
-        }
+        "amount": 2,
+        "duration": "this_turn"
       },
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "own_creature",
+          "filter": {
+            "landType": "blue"
+          }
         }
       ],
       "text": "Выбранное равнинное существо под твоим контролем получает +2 к атаке в этом ходу."

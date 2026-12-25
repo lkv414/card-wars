@@ -25,14 +25,8 @@
           "kind": "each_creature_yours"
         },
         "stat": "attack",
-        "amount": {
-          "kind": "per_distinct_lands",
-          "amount": 1
-        },
-        "duration": "this_turn",
-        "filter": {
-          "landType": "corn"
-        }
+        "amount": 2,
+        "duration": "this_turn"
       },
       "text": "Каждое существо под твоим контролем получает +2 к атаке в этот ход."
     }

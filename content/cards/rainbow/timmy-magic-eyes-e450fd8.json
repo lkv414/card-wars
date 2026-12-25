@@ -24,7 +24,7 @@
           "kind": "this_creature"
         },
         "vs": "defenderZone",
-        "landType": "sand",
+        "landType": "blue",
         "atkBonus": 1
       },
       "text": "Тимми волшебные глазки получает +1 к атаке пока атакует существо на синих равнинах."

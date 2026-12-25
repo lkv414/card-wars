@@ -18,13 +18,18 @@
   "abilities": [
     {
       "kind": "passive",
+      "conditions": [
+        {
+          "kind": "while_lives_even"
+        }
+      ],
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "this_lane_opponent_creature"
+          "kind": "this_lane_own_creature"
         },
-        "stat": "defense",
-        "amount": -2,
+        "stat": "attack",
+        "amount": 2,
         "duration": "aura"
       },
       "text": "Пока у тебя чётное число жизней, существо под твоим контролем в этой зоне получает +2 к атаке."

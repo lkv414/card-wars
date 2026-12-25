@@ -21,27 +21,13 @@
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "this_lane_creature"
+          "kind": "this_lane_opponent_creature"
         },
         "stat": "attack",
-        "amount": 3,
+        "amount": -2,
         "duration": "aura"
       },
-      "text": "Твое Существо в этой зоне получает +3 к атаке."
-    },
-    {
-      "kind": "passive",
-      "trigger": "start_of_turn",
-      "effect": {
-        "op": "discard_from_hand",
-        "count": 1
-      },
-      "text": "В начале каждого своего хода, сбрось карту.",
-      "targets": [
-        {
-          "kind": "own_hand_card"
-        }
-      ]
+      "text": "Существо под контролем соперника в этой зоне получает -2 к атаке."
     }
   ]
 }

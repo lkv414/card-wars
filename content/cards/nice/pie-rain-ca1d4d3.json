@@ -19,17 +19,16 @@
     {
       "kind": "passive",
       "effect": {
-        "op": "grant_modifier",
-        "duration": "this_turn",
-        "modifier": {
-          "op": "attack_mod",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "vs": "defenderZone",
-          "landType": "corn",
-          "atkBonus": 2
-        }
+        "op": "stat_buff",
+        "target": {
+          "kind": "each_creature_yours"
+        },
+        "filter": {
+          "undamaged": true
+        },
+        "stat": "attack",
+        "amount": 2,
+        "duration": "this_turn"
       },
       "text": "Каждое твоё существо, которому не нанесено урона, получает +2 к атаке в этом ходу.",
       "trigger": "on_cast"

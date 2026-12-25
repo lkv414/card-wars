@@ -4,9 +4,14 @@ import { viewFor } from '@card-wars/application';
 import { catalog, deckPresets } from '@card-wars/content';
 import type { PlayerView } from '@card-wars/protocol';
 import {
+  ACTIVE_BOT_DATA,
   decideBotCandidates,
   decideBotCommand,
+  evaluateStateForBot,
   isBeneficialAbility,
+  learnedBoardThreat,
+  learnedCardPlayValue,
+  learnedPairSynergy,
   opponentZoneForView,
   planBotCandidates,
 } from './bot';
@@ -1225,5 +1230,35 @@ describe('продвинутый бот и планировщик (bot-planner)'
     }
     const elapsed = performance.now() - start;
     expect(elapsed).toBeLessThan(600);
+  });
+
+  it('загружает обученные веса bot-weights.json и поддерживает evalWeights без мутации', () => {
+    expect(ACTIVE_BOT_DATA.version).toBe(1);
+    expect(ACTIVE_BOT_DATA.gamesSimulated).toBeGreaterThanOrEqual(1000);
+    for (const val of Object.values(ACTIVE_BOT_DATA.evalWeights)) {
+      expect(typeof val).toBe('number');
+      expect(Number.isFinite(val)).toBe(true);
+      expect(val).toBeGreaterThanOrEqual(0);
+    }
+
+    expect(learnedBoardThreat('nonexistent-card-id')).toBe(0);
+    expect(learnedCardPlayValue('nonexistent-card-id')).toBe(0);
+    expect(learnedPairSynergy('card-a', 'card-a')).toBe(0);
+    expect(learnedPairSynergy('card-a', 'card-b')).toBe(learnedPairSynergy('card-b', 'card-a'));
+
+    const state = makeCustomMatch(
+      'death-8c73b80',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('cool-baby-4b8e6d3', 3)],
+    );
+    state.players.p2!.burnTokens = 2;
+    const beforeBurnWeight = ACTIVE_BOT_DATA.evalWeights.playerBurn;
+    const scoreDefault = evaluateStateForBot(state, 'p1', deps);
+    const scoreBoosted = evaluateStateForBot(state, 'p1', {
+      ...deps,
+      evalWeights: { playerBurn: beforeBurnWeight + 50 },
+    });
+    expect(scoreBoosted).toBeGreaterThan(scoreDefault);
+    expect(ACTIVE_BOT_DATA.evalWeights.playerBurn).toBe(beforeBurnWeight);
   });
 });

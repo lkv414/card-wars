@@ -17,6 +17,11 @@ import {
   decideBotCandidates,
   type BotDeps,
 } from './bot';
+import {
+  getBotEvalWeights,
+  learnedBoardThreat,
+  learnedPairSynergy,
+} from './bot-weights';
 
 // Bounded, cheat-free 1.5-ply beam search planner for server-side bots.
 // Uses fast `computeCombatForecast` + cached `computeEff` + public-board opponent
@@ -518,15 +523,16 @@ export function evaluateStateForBot(
     }
   }
 
+  const w = getBotEvalWeights(deps.evalWeights);
   const totalIncoming = proj.incomingFaceDamage + proj.incomingHeroReach;
   const projectedMyLives = myLives - totalIncoming - (me.burnTokens ?? 0);
   const dangerMode = projectedMyLives <= 6;
   const killMode = projectedMinOppLives <= 8 && projectedMyLives > 6;
 
   let score =
-    myLives * (dangerMode ? 16 : 10) -
-    projectedMinOppLives * (killMode ? 20 : 14) -
-    totalIncoming * (dangerMode ? 14 : 9);
+    myLives * (dangerMode ? w.myLifeDanger : w.myLifeNormal) -
+    projectedMinOppLives * (killMode ? w.oppLifeKill : w.oppLifeNormal) -
+    totalIncoming * (dangerMode ? w.incomingDanger : w.incomingNormal);
 
   // Strong survival penalty when the opponent's public board + hero reach threatens lethal next turn.
   if (projectedMyLives <= 0) score -= 40_000;
@@ -534,9 +540,10 @@ export function evaluateStateForBot(
   if (myLives <= 4) score -= 25;
 
   // Permanent player burn tokens (ticks every turn).
-  score += oppBurnTotal * 22 - (me.burnTokens ?? 0) * 22;
+  score += oppBurnTotal * w.playerBurn - (me.burnTokens ?? 0) * w.playerBurn;
 
   let boardScore = 0;
+  const survivingAllyCardIds: string[] = [];
   for (const pid of state.order) {
     const p = state.players[pid];
     if (!p || p.eliminated) continue;
@@ -553,22 +560,29 @@ export function evaluateStateForBot(
           const landObj = p.lands[z];
           const landType = landObj && !landObj.flipped ? landObj.type : null;
           const engineThreat = creaturePassiveThreat(deps, inst.cardId, landType, isAlly);
+          const learnedThreat = learnedBoardThreat(inst.cardId);
 
           if (isAlly) {
+            survivingAllyCardIds.push(inst.cardId);
             let val =
-              cached.attack * 4 +
-              remDef * 2.5 +
+              cached.attack * w.allyAttack +
+              remDef * w.allyDefense +
               (inst.flipped ? -2 : 2) -
-              burns * 4 +
+              burns * w.myCreatureBurn +
               inst.shield * 3 +
-              engineThreat * 0.7;
+              engineThreat * w.allyEngineMult +
+              learnedThreat * 0.5;
             if (proj.myDeadInReply.has(zone.creature)) val *= 0.4;
             boardScore += val;
           } else {
-            let threatVal = cached.attack * 4.5 + remDef * 2.5 + engineThreat;
+            let threatVal =
+              cached.attack * w.enemyAttack +
+              remDef * w.enemyDefense +
+              engineThreat +
+              learnedThreat;
             if (proj.oppDeadInReply.has(zone.creature)) threatVal *= 0.5;
             boardScore -= threatVal;
-            boardScore += burns * 7;
+            boardScore += burns * w.enemyCreatureBurn;
           }
         }
       }
@@ -576,33 +590,42 @@ export function evaluateStateForBot(
       for (const bId of buildings) {
         if (!bId) continue;
         if (isAlly) {
-          boardScore += zone.creature && !proj.deadIds.has(zone.creature) ? 10 : 6;
+          const bInst = state.instances[bId];
+          if (bInst) survivingAllyCardIds.push(bInst.cardId);
+          boardScore += zone.creature && !proj.deadIds.has(zone.creature)
+            ? w.buildingWithCreature
+            : w.buildingEmpty;
         } else {
-          boardScore -= 6;
+          boardScore -= w.buildingEmpty;
         }
       }
+    }
+  }
+  for (let i = 0; i < survivingAllyCardIds.length; i++) {
+    for (let j = i + 1; j < survivingAllyCardIds.length; j++) {
+      boardScore += learnedPairSynergy(survivingAllyCardIds[i]!, survivingAllyCardIds[j]!) * 0.5;
     }
   }
   score += boardScore;
 
   // Land state (small flip penalty so flipping a land for 4 face damage is still net positive).
   for (const l of me.lands) {
-    if (l.frozen) score -= 6;
+    if (l.frozen) score -= w.frozenLand;
     if (l.flipped) score -= 2;
   }
-  score += oppFrozenTotal * 6;
+  score += oppFrozenTotal * w.frozenLand;
 
   // Cards drawn & hand state.
   if (initialDeckCount !== undefined) {
     const cardsDrawn = Math.max(0, initialDeckCount - me.deck.length);
-    score += cardsDrawn * 11;
+    score += cardsDrawn * w.cardDraw;
   }
   if (hasHellbentOnState(state, botId, deps) && me.hand.length <= 1) {
-    score += 18;
+    score += w.hellbentBonus;
   } else {
-    score += Math.min(me.hand.length, 6) * 4;
+    score += Math.min(me.hand.length, 6) * w.handCard;
   }
-  score -= oppHandTotal * 4;
+  score -= oppHandTotal * w.oppHandDisruption;
 
   return score;
 }

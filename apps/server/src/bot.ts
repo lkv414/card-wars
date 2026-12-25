@@ -9,6 +9,12 @@ import type {
   TargetAsk,
 } from '@card-wars/domain';
 import type { CardView, Command, HandCardView, PlayerView, TargetChoice } from '@card-wars/protocol';
+import {
+  learnedBoardThreat,
+  learnedCardPlayValue,
+  learnedPairSynergy,
+  type BotEvalWeights,
+} from './bot-weights';
 
 // Server-side bot heuristic (docs/NETWORK.md «Боты»). Purely a function of the
 // bot's personal view + public catalog: hidden cards of other players are never used.
@@ -17,6 +23,7 @@ import type { CardView, Command, HandCardView, PlayerView, TargetChoice } from '
 export interface BotDeps {
   catalog: CardCatalog;
   config: GameConfig;
+  evalWeights?: Partial<BotEvalWeights>;
 }
 
 type CardSlot = 'creature' | 'building';
@@ -767,6 +774,7 @@ function scoreCreatureTarget(
   if (isMine) return -1000;
   let score = card.effAttack * 3 + remDef;
   score += creaturePassiveThreat(deps, card.cardId, view.players[pid]?.lands[zone]?.type ?? null, false);
+  score += learnedBoardThreat(card.cardId) * 0.6;
   if (facingMine) score += 10;
   if (remDef <= 2) score += 6;
   if (card.damage > 0) score += 3;
@@ -856,6 +864,7 @@ function handCardDiscardValue(view: PlayerView, deps: BotDeps, card: HandCardVie
   const canPay = effCost <= me.actions;
   const landsOk = view.anyLand || effCost === 0 || landRequirementMet(view, deps, meta.landType, effCost);
   let score = (meta.attack ?? 0) + (meta.defense ?? 0) + effCost * 5;
+  score += learnedCardPlayValue(card.cardId) * 0.5;
   if (meta.type === 'creature') score += 8;
   if (canPay && landsOk) score += 12;
   return score;
@@ -2119,7 +2128,7 @@ function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, cast
       const maxOppHand = Math.max(0, ...opponentsOfView(view).map((pid) => view.players[pid]!.handCount));
       return 8 + maxOppHand * 4 + meta.cost * 4;
     }
-    return 4;
+    return 8 + meta.cost * 4;
   }
 
   const selfDamage = effs
@@ -2176,6 +2185,18 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
   const me = view.players[view.me]!;
   const out: ScoredCommand[] = [];
   const freeIds = new Set((view as PlayerView & { playableFreeIds?: string[] }).playableFreeIds ?? []);
+  const myBoardCardIds: string[] = [];
+  for (const z of me.zones) {
+    if (z.creature) myBoardCardIds.push(z.creature.cardId);
+    for (const b of zoneBuildings(z)) myBoardCardIds.push(b.cardId);
+  }
+  const learnedBonusFor = (cardId: string): number => {
+    let bonus = learnedCardPlayValue(cardId) * 0.2;
+    for (const boardCid of myBoardCardIds) {
+      bonus += learnedPairSynergy(cardId, boardCid) * 0.6;
+    }
+    return bonus;
+  };
 
   for (const card of view.myHand) {
     const meta = cardOf(deps, card.cardId);
@@ -2214,7 +2235,7 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
       if (utility <= 0) continue;
       const allTargets = [...costPicks, ...targets];
       out.push({
-        score: 12 + utility,
+        score: 12 + utility + learnedBonusFor(meta.id),
         command:
           allTargets.length > 0
             ? { type: 'play_card', player: view.me, instanceId: card.instanceId, targets: allTargets }
@@ -2266,7 +2287,7 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
           score += 4;
         }
         out.push({
-          score,
+          score: score + learnedBonusFor(meta.id),
           command: { type: 'play_card', player: view.me, instanceId: card.instanceId, zone: z },
         });
       }
@@ -2283,7 +2304,7 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
 
       const zoned = scoreZoneForCreature(view, deps, card, meta, z, baseEffective);
       if (!zoned) continue;
-      const score = 16 + (meta.attack ?? 0) * 2 + (meta.defense ?? 0) + meta.cost * 8 + zoned.score;
+      const score = 16 + (meta.attack ?? 0) * 2 + (meta.defense ?? 0) + meta.cost * 8 + zoned.score + learnedBonusFor(meta.id);
       out.push({
         score,
         command: {
@@ -2398,3 +2419,12 @@ export function decideBotCommand(view: PlayerView, deps: BotDeps): Command | nul
 }
 
 export { planBotCandidates, maskStateForBot, evaluateStateForBot } from './bot-planner';
+export {
+  DEFAULT_EVAL_WEIGHTS,
+  ACTIVE_BOT_DATA,
+  learnedBoardThreat,
+  learnedCardPlayValue,
+  learnedPairSynergy,
+  type BotEvalWeights,
+  type BotTrainedData,
+} from './bot-weights';

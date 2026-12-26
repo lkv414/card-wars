@@ -915,18 +915,22 @@
 
     .ui-v2 .decks-chests-sidebar {
       padding: 8px 10px;
-      gap: 6px;
-      max-height: 152px;
+      gap: 8px;
+      max-height: none;
+      overflow: visible;
     }
 
     .ui-v2 .decks-chests-list {
+      flex: 0 0 auto;
+      min-height: auto;
       flex-direction: row;
       flex-wrap: nowrap;
       overflow-x: auto;
       overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
       align-items: center;
       gap: 6px;
-      padding-bottom: 2px;
+      padding: 2px 0 4px;
     }
 
     .ui-v2 .decks-chests-divider {
@@ -939,10 +943,16 @@
 
     .ui-v2 .decks-chest-item {
       width: auto;
+      flex: 0 0 auto;
+      white-space: nowrap;
+      min-height: 36px;
       padding: 5px 10px;
     }
 
     .ui-v2 .decks-chest-row {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      min-height: 36px;
       padding: 2px 4px 2px 8px;
     }
 
@@ -966,6 +976,11 @@
       gap: 6px;
     }
 
+    .ui-v2 .decks-back-btn {
+      min-width: 42px;
+      min-height: 40px;
+    }
+
     .ui-v2 .decks-title h1 {
       font-size: 22px;
     }
@@ -975,6 +990,11 @@
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
+    }
+
+    .ui-v2 .decks-header-actions .cw-btn-3d.btn-sm {
+      min-height: 40px;
+      font-size: 13px;
     }
 
     .ui-v2 .decks-toolbar-row {
@@ -992,14 +1012,21 @@
       width: auto;
       flex: 1 1 0;
       min-width: 0;
+      min-height: 38px;
       padding: 6px 6px;
       font-size: 12px;
     }
 
     .ui-v2 .decks-import-trigger {
       flex: 0 0 auto;
+      min-height: 38px;
       padding: 6px 10px;
       font-size: 12px;
+    }
+
+    .ui-v2 .deck-actions.deck-actions--compact > button {
+      min-height: 42px;
+      font-size: 13px;
     }
   }
 
@@ -1673,15 +1700,6 @@
     width: auto;
   }
 
-  /* Fullscreen toggle button (optional, shown when Fullscreen API supported) */
-  .ui-v2 .cw-fs-toggle-btn {
-    flex: 0 0 auto;
-    min-width: 34px;
-    padding: 4px 8px;
-    font-size: 15px;
-    line-height: 1;
-  }
-
   /* Deck description input (DeckEditor & Composition modal) */
   .ui-v2 .cw-deck-desc-input {
     width: 100%;
@@ -1705,6 +1723,32 @@
   .ui-v2 .deck-card {
     gap: 8px;
     padding: 10px 11px;
+  }
+
+  .ui-v2 .deck-card-top {
+    gap: 6px;
+    align-items: center;
+  }
+
+  .ui-v2 .deck-name {
+    font-size: 14.5px;
+    line-height: 1.2;
+    word-break: normal;
+    overflow-wrap: break-word;
+    hyphens: none;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ui-v2 .deck-hero-label {
+    font-size: 11.5px;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .ui-v2 .deck-card-note {
@@ -1760,22 +1804,29 @@
   .ui-v2 .deck-actions.deck-actions--compact {
     display: flex;
     flex-wrap: nowrap;
-    gap: 5px;
+    align-items: stretch;
+    gap: 6px;
   }
 
   .ui-v2 .deck-actions.deck-actions--compact > button {
     flex: 1 1 0;
     min-width: 0;
-    padding: 6px 6px;
-    font-size: 12px;
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    line-height: 1.1;
     white-space: nowrap;
   }
 
+  .ui-v2 .deck-actions.deck-actions--compact > button:first-child {
+    flex: 1.35 1 0;
+  }
+
   .ui-v2 .deck-actions.deck-actions--compact > button.deck-more-btn {
-    flex: 0 0 34px;
-    min-width: 34px;
+    flex: 0 0 38px;
+    min-width: 38px;
     padding: 6px 0;
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1;
   }
 
@@ -1793,37 +1844,171 @@
     white-space: nowrap;
   }
 
-  /* Composition modal (full 40-card DeckPreview + inline description edit) */
+  /* Composition modal (side-by-side: left info/controls column + full-height card grid) */
   .ui-v2 .decks-inspect-dialog {
-    width: min(860px, 95vw);
-    max-height: 92dvh;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .ui-v2 .decks-inspect-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
+    width: min(960px, 96vw);
+    height: min(600px, 92dvh);
+    max-height: 94dvh;
     padding: 10px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    overflow: hidden;
+  }
+
+  .ui-v2 .decks-inspect-layout {
+    display: grid;
+    grid-template-columns: clamp(236px, 33vw, 292px) minmax(0, 1fr);
+    gap: 10px;
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .ui-v2 .decks-inspect-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+  }
+
+  .ui-v2 .decks-inspect-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1.5px dashed rgba(207, 224, 200, 0.35);
+  }
+
+  .ui-v2 .decks-inspect-title-wrap {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ui-v2 .decks-inspect-title-wrap h2 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.15;
+    color: var(--cw-cream);
+    overflow-wrap: break-word;
+  }
+
+  .ui-v2 .decks-inspect-hero {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--cw-sage-muted);
   }
 
   .ui-v2 .decks-inspect-desc-edit {
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .ui-v2 .decks-inspect-desc-textarea {
+    resize: none;
+    min-height: 46px;
+    line-height: 1.25;
+    padding: 5px 8px;
+  }
+
+  .ui-v2 .decks-inspect-save-btn {
+    align-self: flex-end;
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12px;
   }
 
   .ui-v2 .decks-inspect-desc-readonly {
     margin: 0;
     font-size: 13px;
     font-weight: 600;
-    color: var(--cw-ink);
+    color: var(--cw-cream);
     line-height: 1.35;
+  }
+
+  .ui-v2 .decks-inspect-actions {
+    margin-top: auto;
+    display: flex;
+    gap: 6px;
+    padding-top: 4px;
+  }
+
+  .ui-v2 .decks-inspect-actions > button {
+    flex: 1 1 0;
+    min-height: 34px;
+    font-size: 12.5px;
+  }
+
+  .ui-v2 .decks-inspect-cards-pane {
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+    background: var(--cw-paper);
+  }
+
+  .ui-v2 .decks-inspect-cards-pane .deck-preview--cards-only {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .ui-v2 .decks-inspect-cards-pane .deck-preview__cards {
+    grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+    gap: 5px;
+  }
+
+  @media (max-width: 679.98px) {
+    .ui-v2 .decks-inspect-dialog {
+      width: 96vw;
+      height: 92dvh;
+      padding: 10px;
+    }
+
+    .ui-v2 .decks-inspect-layout {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ui-v2 .decks-inspect-sidebar {
+      flex: 0 0 auto;
+      max-height: 44%;
+      overflow-y: auto;
+      gap: 6px;
+    }
+
+    .ui-v2 .decks-inspect-desc-edit {
+      flex-direction: row;
+      align-items: stretch;
+    }
+
+    .ui-v2 .decks-inspect-desc-textarea {
+      min-height: 36px;
+    }
+
+    .ui-v2 .decks-inspect-save-btn {
+      align-self: stretch;
+    }
+
+    .ui-v2 .decks-inspect-cards-pane {
+      flex: 1 1 0;
+      min-height: 0;
+      height: auto;
+    }
+
+    .ui-v2 .decks-inspect-cards-pane .deck-preview__cards {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+    }
   }
 
   /* Short-height mobile landscape DecksScreen: compact 3-row left column (>60% height for chests), right column full-height Option A deck scroll */
@@ -1864,7 +2049,7 @@
     .ui-v2.decks-page .decks-back-btn {
       grid-column: 1;
       grid-row: 1;
-      min-height: 30px;
+      min-height: 32px;
       padding: 4px 6px;
       font-size: 12px;
       justify-content: center;
@@ -1875,23 +2060,16 @@
     }
 
     .ui-v2.decks-page .decks-title {
-      grid-column: 2;
+      grid-column: 2 / 4;
       grid-row: 1;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;
+      padding-left: 6px;
     }
 
     .ui-v2.decks-page .decks-title h1 {
-      font-size: 16px;
+      font-size: 17px;
       line-height: 1.05;
-    }
-
-    .ui-v2.decks-page .cw-fs-toggle-btn {
-      grid-column: 3;
-      grid-row: 1;
-      min-height: 30px;
-      padding: 4px 6px;
-      font-size: 14px;
     }
 
     .ui-v2.decks-page .decks-header-actions {
@@ -1915,8 +2093,8 @@
     .ui-v2.decks-page .decks-header-actions .cw-btn-3d.btn-sm,
     .ui-v2.decks-page .decks-import-trigger {
       padding: 4px 5px;
-      font-size: 11px;
-      min-height: 30px;
+      font-size: 11.5px;
+      min-height: 32px;
       white-space: nowrap;
     }
 
@@ -1952,7 +2130,7 @@
       width: 100%;
       padding: 3px 6px;
       font-size: 11.5px;
-      min-height: 28px;
+      min-height: 30px;
     }
 
     .ui-v2.decks-page .decks-list-toolbar {
@@ -2058,6 +2236,28 @@
       gap: 8px;
       max-width: none;
       margin: 0;
+    }
+
+    .ui-v2.decks-page .deck-actions.deck-actions--compact > button {
+      min-height: 34px;
+      padding: 5px 6px;
+      font-size: 12px;
+    }
+
+    .ui-v2 .decks-inspect-dialog {
+      width: 97vw;
+      height: 94dvh;
+      padding: 8px;
+    }
+
+    .ui-v2 .decks-inspect-layout {
+      grid-template-columns: clamp(224px, 34vw, 272px) minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    .ui-v2 .decks-inspect-cards-pane .deck-preview__cards {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
     }
   }
 

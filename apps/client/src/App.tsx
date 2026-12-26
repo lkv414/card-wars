@@ -6,7 +6,6 @@ import { PwaInstallButton, PwaInstallPrompt } from './pwa';
 import { soundEngine } from './sound/SoundEngine';
 import { CwDialog } from './components/CwDialog';
 import { RulesDialog } from './components/RulesDialog';
-import { useFullscreen } from './components/useFullscreen';
 import { IconBook, IconBot, IconMusic, IconScroll, IconSettings, IconSword, IconVolumeOff, IconVolumeOn } from './components/Icons';
 import './styles/fonts.css';
 import './styles.css';
@@ -253,7 +252,6 @@ function MainMenu({
   onOpenDesignLab: () => void;
 }) {
   const quality = useQuality((s) => s.quality);
-  const fullscreen = useFullscreen();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundEngine.getSettings().muted);
@@ -404,21 +402,6 @@ function MainMenu({
                 <IconSettings size={15} /> Настройки
               </button>
               <PwaInstallButton />
-              {fullscreen.supported && (
-                <button
-                  type="button"
-                  className="cw-btn-3d btn-paper btn-sm cw-fs-toggle-btn"
-                  aria-pressed={fullscreen.isFullscreen}
-                  aria-label={fullscreen.isFullscreen ? 'Выйти из полного экрана' : 'Полный экран'}
-                  title={fullscreen.isFullscreen ? 'Выйти из полного экрана' : 'Полный экран'}
-                  onClick={() => {
-                    soundEngine.playButtonClick();
-                    fullscreen.toggle();
-                  }}
-                >
-                  {fullscreen.isFullscreen ? '✕' : '⛶'}
-                </button>
-              )}
             </div>
             <span className="main-menu-version">Версия {APP_VERSION}</span>
           </div>

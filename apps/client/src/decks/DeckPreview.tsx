@@ -27,10 +27,12 @@ export function DeckPreview({
   deck,
   compact = false,
   summaryOnly = false,
+  cardsOnly = false,
 }: {
   deck: DeckPreviewData;
   compact?: boolean;
   summaryOnly?: boolean;
+  cardsOnly?: boolean;
 }) {
   const hero = catalog.getHero(deck.heroId) ?? heroes[0];
   const [holdKey, setHoldKey] = useState<string | null>(null);
@@ -90,6 +92,46 @@ export function DeckPreview({
   const onMouseEnter = (e: ReactMouseEvent<HTMLElement>) => {
     applyDynamicZoom(e.currentTarget);
   };
+
+  if (cardsOnly) {
+    return (
+      <div className={`deck-preview deck-preview--cards-only ${compact ? 'deck-preview--compact' : ''}`}>
+        <div className="deck-preview__cards">
+          {deck.cards.map((cardId, idx) => {
+            const card: CardData | undefined = catalog.getCard(cardId);
+            const key = `card-${idx}`;
+            return (
+              <div
+                key={`${cardId}-${idx}`}
+                className={`deck-preview__card ${holdKey === key ? 'is-zoomed' : ''}`}
+                onMouseEnter={onMouseEnter}
+                onPointerDown={(e) => onPointerDown(key, e)}
+                onPointerMove={onPointerMove}
+                onPointerUp={clearHold}
+                onPointerCancel={clearHold}
+                onPointerLeave={clearHold}
+                title={card ? `${card.name} (${card.cost})` : cardId}
+              >
+                <div className="deck-preview__visual">
+                  {card?.image ? (
+                    <img
+                      src={card.image}
+                      alt={card.name}
+                      loading={idx < 10 ? 'eager' : 'lazy'}
+                      decoding="async"
+                      draggable={false}
+                    />
+                  ) : (
+                    <span className="deck-preview__card-fallback">{card?.name ?? cardId}</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`deck-preview ${compact ? 'deck-preview--compact' : ''} ${summaryOnly ? 'deck-preview--summary' : ''}`}>

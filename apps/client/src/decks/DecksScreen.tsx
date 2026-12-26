@@ -31,7 +31,6 @@ import { DeckEditor, clearEditorDraft, countUnplayableCards, loadEditorDraft } f
 import { DeckPreview } from './DeckPreview';
 import { soundEngine } from '../sound/SoundEngine';
 import { CwDialog } from '../components/CwDialog';
-import { useFullscreen } from '../components/useFullscreen';
 import {
   IconArrowLeft,
   IconCheck,
@@ -63,7 +62,6 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
   const [inspectingDeck, setInspectingDeck] = useState<{ deck: SavedDeck; readOnly: boolean } | null>(null);
   const [inspectDescDraft, setInspectDescDraft] = useState('');
   const [openMenuDeckId, setOpenMenuDeckId] = useState<string | null>(null);
-  const fullscreen = useFullscreen();
 
   // Deck multi-select state
   const [deckSelectMode, setDeckSelectMode] = useState(false);
@@ -725,21 +723,6 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
           <div className="decks-title">
             <h1 className="cw-ink-title">Колоды</h1>
           </div>
-          {fullscreen.supported && (
-            <button
-              type="button"
-              className="cw-btn-3d btn-dark btn-sm cw-fs-toggle-btn"
-              aria-pressed={fullscreen.isFullscreen}
-              aria-label={fullscreen.isFullscreen ? 'Выйти из полного экрана' : 'Полный экран'}
-              title={fullscreen.isFullscreen ? 'Выйти из полного экрана' : 'Полный экран'}
-              onClick={() => {
-                soundEngine.playButtonClick();
-                fullscreen.toggle();
-              }}
-            >
-              {fullscreen.isFullscreen ? '✕' : '⛶'}
-            </button>
-          )}
           <div className="decks-header-actions">
             <button type="button" className="cw-btn-3d btn-purple btn-sm" onClick={createRandomDeck}>
               + <span className="decks-action-full">Случайная колода</span>
@@ -1568,32 +1551,49 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
         }}
         onOpen={() => soundEngine.playModalOpen()}
         className="decks-inspect-dialog cw-felt-box"
-        title={inspectingDeck ? `${inspectingDeck.deck.name} · ${heroName(inspectingDeck.deck.heroId)}` : 'Состав колоды'}
-        titleId="inspect-deck-dialog-title"
+        ariaLabel={inspectingDeck ? `Состав колоды: ${inspectingDeck.deck.name}` : 'Состав колоды'}
       >
         {inspectingDeck && (
-          <>
-            <div className="decks-inspect-body cw-paper-box">
+          <div className="decks-inspect-layout">
+            <aside className="decks-inspect-sidebar">
+              <div className="decks-inspect-head">
+                <div className="decks-inspect-title-wrap">
+                  <h2 id="inspect-deck-dialog-title">{inspectingDeck.deck.name}</h2>
+                  <span className="decks-inspect-hero">{heroName(inspectingDeck.deck.heroId)}</span>
+                </div>
+                <button
+                  type="button"
+                  className="cw-btn-3d btn-dark btn-sm cw-dialog__close"
+                  aria-label="Закрыть"
+                  onClick={() => setInspectingDeck(null)}
+                >
+                  <IconClose size={14} />
+                </button>
+              </div>
+              <DeckPreview deck={inspectingDeck.deck} compact summaryOnly />
               {!inspectingDeck.readOnly && !inspectingDeck.deck.locked ? (
                 <div className="decks-inspect-desc-edit">
-                  <input
+                  <textarea
                     id="inspect-deck-description"
                     name="inspectDeckDescription"
-                    type="text"
-                    className="cw-control cw-deck-desc-input"
-                    placeholder="Добавьте описание колоды…"
+                    rows={2}
                     maxLength={200}
+                    className="cw-control cw-deck-desc-input decks-inspect-desc-textarea"
+                    placeholder="Добавьте описание колоды…"
                     style={{ fontSize: '16px', borderRadius: '8px' }}
                     value={inspectDescDraft}
                     onChange={(e) => setInspectDescDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') saveInspectDescription();
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        saveInspectDescription();
+                      }
                     }}
                     aria-label="Описание колоды"
                   />
                   <button
                     type="button"
-                    className="cw-btn-3d btn-green btn-sm"
+                    className="cw-btn-3d btn-green btn-sm decks-inspect-save-btn"
                     onClick={saveInspectDescription}
                   >
                     Сохранить
@@ -1604,31 +1604,33 @@ export function DecksScreen({ onBack }: { onBack: () => void }) {
                   <p className="decks-inspect-desc-readonly">{inspectingDeck.deck.description}</p>
                 )
               )}
-              <DeckPreview deck={inspectingDeck.deck} />
-            </div>
-            <div className="cw-dialog__actions">
-              {!inspectingDeck.readOnly && !inspectingDeck.deck.locked && (
+              <div className="decks-inspect-actions">
+                {!inspectingDeck.readOnly && !inspectingDeck.deck.locked && (
+                  <button
+                    type="button"
+                    className="cw-btn-3d btn-blue btn-sm"
+                    onClick={() => {
+                      const target = inspectingDeck.deck;
+                      setInspectingDeck(null);
+                      openEditDeck(target);
+                    }}
+                  >
+                    Редактировать
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="cw-btn-3d btn-blue btn-sm"
-                  onClick={() => {
-                    const target = inspectingDeck.deck;
-                    setInspectingDeck(null);
-                    openEditDeck(target);
-                  }}
+                  className="cw-btn-3d btn-dark btn-sm"
+                  onClick={() => setInspectingDeck(null)}
                 >
-                  Редактировать
+                  Закрыть
                 </button>
-              )}
-              <button
-                type="button"
-                className="cw-btn-3d btn-dark btn-sm"
-                onClick={() => setInspectingDeck(null)}
-              >
-                Закрыть
-              </button>
+              </div>
+            </aside>
+            <div className="decks-inspect-cards-pane cw-paper-box">
+              <DeckPreview deck={inspectingDeck.deck} cardsOnly />
             </div>
-          </>
+          </div>
         )}
       </CwDialog>
 

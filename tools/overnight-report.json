@@ -1,0 +1,41 @@
+{
+  "completedAt": "2026-12-26T02:39:06.034Z",
+  "startedAt": "2026-12-25T23:55:36.813Z",
+  "totalElapsedSec": 9809.2,
+  "totalElapsedHuman": "2h 43m 29s",
+  "hoursTarget": 7,
+  "workers": 7,
+  "smoke": false,
+  "dryRun": false,
+  "plan": {
+    "phase1Waves": 4,
+    "phase1WaveGames": 100000,
+    "phase2SpsaIters": 360,
+    "phase2SpsaPairs": 14,
+    "phase2SpsaValPairs": 28,
+    "phase3Stage1Games": 60000,
+    "phase3Stage2Gens": 16,
+    "phase3Stage2Pop": 52,
+    "phase3PlannerFinalGens": 1,
+    "phase4KothRounds": 8,
+    "phase4KothGens": 8,
+    "phase4KothPop": 36,
+    "phase4KothMatches": 12,
+    "phase4KothTitlePairs": 24,
+    "benchPairs": 20
+  },
+  "phaseDurationsSec": {
+    "phase1_stats": 2600.1,
+    "phase2_spsa": 2483.6,
+    "phase3_overdrive": 4299.1,
+    "phase4_koth": 331.9,
+    "phase5_benchmark": 94.4
+  },
+  "outputs": {
+    "weights": "apps/server/src/bot-weights.json",
+    "smartDeckData": "apps/client/src/decks/smart-deck-data.json",
+    "combos": "tools/combo-report.json",
+    "allLands": "tools/all-lands-overdrive-report.json",
+    "koth": "tools/koth-champions.json"
+  }
+}

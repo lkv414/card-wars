@@ -91,6 +91,7 @@ export function DeckEditorDeckPanel({
   isActiveMobileTab,
   isCoarsePointer,
   name,
+  description,
   cardsList,
   isDeckValid,
   isDeckFull,
@@ -100,6 +101,7 @@ export function DeckEditorDeckPanel({
   poolCheck,
   getCardMaxCopies,
   onNameChange,
+  onDescriptionChange,
   onSave,
   onViewModeChange,
   onSmartFill,
@@ -114,6 +116,7 @@ export function DeckEditorDeckPanel({
   isActiveMobileTab: boolean;
   isCoarsePointer: boolean;
   name: string;
+  description: string;
   cardsList: readonly string[];
   isDeckValid: boolean;
   isDeckFull: boolean;
@@ -123,6 +126,7 @@ export function DeckEditorDeckPanel({
   poolCheck: { disallowed: number; overLimit: number } | null;
   getCardMaxCopies: (cardId: string) => number;
   onNameChange: (name: string) => void;
+  onDescriptionChange: (description: string) => void;
   onSave: () => void;
   onViewModeChange: (mode: 'grid' | 'list') => void;
   onSmartFill: () => void;
@@ -193,6 +197,19 @@ export function DeckEditorDeckPanel({
             <IconCheck size={15} /> <span className="cw-save-btn-label">Сохранить</span>
           </button>
         </div>
+
+        <input
+          id="editor-deck-description"
+          name="deckDescription"
+          type="text"
+          className="cw-control cw-deck-desc-input"
+          placeholder="Описание колоды…"
+          maxLength={200}
+          style={{ fontSize: '16px', borderRadius: '8px' }}
+          value={description}
+          onChange={(e) => onDescriptionChange(e.target.value)}
+          aria-label="Описание колоды"
+        />
 
         <div className="cw-right-utility-row">
           <span className={`cw-deck-counter-pill ${isDeckValid ? 'is-ok' : ''}`}>

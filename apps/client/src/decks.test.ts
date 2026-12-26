@@ -269,6 +269,21 @@ describe('v1 legacy compatibility', () => {
       expect(result.deck.lands).toEqual(preset.lands);
       expect(result.deck.cards).toEqual(preset.cards);
       expect(result.deck.name).toBe('Импортированная колода');
+      expect(result.deck.description).toBeUndefined();
+    }
+  });
+
+  it('round-trips optional deck description in encodeDeckCode/decodeDeckCode', () => {
+    const preset: SavedDeck = {
+      ...sampleDeck(),
+      name: 'Огнеминго Burn',
+      description: 'Быстрая лава на ожогах и Hellbent',
+    };
+    const code = encodeDeckCode(preset);
+    const decoded = decodeDeckCode(code);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      expect(decoded.deck.description).toBe('Быстрая лава на ожогах и Hellbent');
     }
   });
 });

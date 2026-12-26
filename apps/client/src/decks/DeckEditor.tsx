@@ -74,6 +74,7 @@ function normalizeDraftLands(deck: SavedDeck): SavedDeck {
 function serializeDraft(d: SavedDeck): string {
   return JSON.stringify({
     name: d.name.trim(),
+    description: (d.description ?? '').trim(),
     heroId: d.heroId,
     lands: d.lands,
     landIds: d.landIds ?? [],
@@ -100,9 +101,14 @@ export function loadEditorDraft(storageKey = DEFAULT_EDITOR_DRAFT_KEY): SavedDec
             return typeof id === 'string' ? id : null;
           })
         : undefined;
+      const description =
+        typeof parsed.description === 'string' && parsed.description.trim()
+          ? parsed.description.trim().slice(0, 200)
+          : undefined;
       return {
         id: parsed.id,
         name: parsed.name,
+        ...(description ? { description } : {}),
         heroId: parsed.heroId,
         lands,
         ...(landIds ? { landIds } : {}),
@@ -428,9 +434,11 @@ export function DeckEditor({
       return;
     }
     soundEngine.playDeckSave();
+    const cleanDesc = draft.description?.trim().slice(0, 200);
     onSave({
       ...draft,
       name: draft.name.trim(),
+      description: cleanDesc || undefined,
       cards: [...draft.cards],
       lands: [...draft.lands],
       landIds: Array.from({ length: draft.lands.length }, (_, i) => draft.landIds?.[i] ?? null),
@@ -574,6 +582,7 @@ export function DeckEditor({
         isActiveMobileTab={mobileTab === 'deck'}
         isCoarsePointer={isCoarsePointer}
         name={draft.name}
+        description={draft.description ?? ''}
         cardsList={draft.cards}
         isDeckValid={isDeckValid}
         isDeckFull={isDeckFull}
@@ -583,6 +592,7 @@ export function DeckEditor({
         poolCheck={poolCheck}
         getCardMaxCopies={getCardMaxCopies}
         onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
+        onDescriptionChange={(description) => setDraft((d) => ({ ...d, description }))}
         onSave={save}
         onViewModeChange={setDeckViewMode}
         onSmartFill={handleOpenSmartFill}

@@ -1,7 +1,7 @@
 // Service Worker for Card Wars v3
 // Provides offline shell caching and static asset caching.
 
-const CACHE_VERSION = 'v3.1.161';
+const CACHE_VERSION = 'v3.1.185';
 const CACHE_NAME = `card-wars-${CACHE_VERSION}`;
 const CONTENT_CACHE_NAME = 'card-wars-content-v1';
 const MAX_CONTENT_CACHE_ENTRIES = 300;
@@ -154,7 +154,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Other static assets (icons, manifest) -> Stale-While-Revalidate
+  // 3b. Web App Manifest -> Network First so display/orientation updates apply immediately
+  if (url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      fetch(req)
+        .then((networkRes) => {
+          if (networkRes && networkRes.status === 200) {
+            const copy = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => safeCachePut(cache, req, copy));
+          }
+          return networkRes;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // 4. Other static assets (icons) -> Stale-While-Revalidate
   event.respondWith(
     caches.match(req).then((cached) => {
       const fetchPromise = fetch(req)

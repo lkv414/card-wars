@@ -18,6 +18,7 @@ import {
 export interface SavedDeck {
   id: string;
   name: string;
+  description?: string;
   heroId: string;
   lands: LandType[];
   landIds?: (string | null)[];
@@ -72,10 +73,15 @@ function normalizeDeck(raw: unknown): SavedDeck | null {
 
   const locked = candidate.locked === true ? true : undefined;
   const chestId = typeof candidate.chestId === 'string' && candidate.chestId.trim() ? candidate.chestId : undefined;
+  const description =
+    typeof candidate.description === 'string' && candidate.description.trim()
+      ? candidate.description.trim().slice(0, 200)
+      : undefined;
 
   return {
     id: candidate.id,
     name: candidate.name,
+    ...(description ? { description } : {}),
     heroId: candidate.heroId,
     lands,
     ...(landIds ? { landIds } : {}),
@@ -489,6 +495,10 @@ export function encodeDeckCode(deck: SavedDeck): string {
   if (deck.landIds?.some(Boolean)) {
     payloadObj.li = deck.landIds;
   }
+  const cleanDesc = deck.description?.trim();
+  if (cleanDesc) {
+    payloadObj.d = cleanDesc.slice(0, 200);
+  }
   const payload = JSON.stringify(payloadObj);
   const crc = crc32(payload).toString(16).padStart(8, '0');
   return `${base64UrlEncode(payload)}.${crc}`;
@@ -526,7 +536,7 @@ export function decodeDeckCode(code: string): DeckCodeResult {
     return { ok: false, error: 'Неверный формат или поврежденный код колоды' };
   }
 
-  const data = parsed as { v?: unknown; n?: unknown; h?: unknown; l?: unknown; c?: unknown; li?: unknown };
+  const data = parsed as { v?: unknown; n?: unknown; d?: unknown; h?: unknown; l?: unknown; c?: unknown; li?: unknown };
 
   if (typeof data.h !== 'string' || !Array.isArray(data.l) || !Array.isArray(data.c)) {
     return { ok: false, error: 'Неверный формат или поврежденный код колоды' };
@@ -572,9 +582,13 @@ export function decodeDeckCode(code: string): DeckCodeResult {
   const lands: LandType[] = data.l.map((l) => (l === 'rainbow' ? 'blue' : (l as LandType)));
   const landIds = normalizeLandIds(lands, data.li);
 
+  const description =
+    typeof data.d === 'string' && data.d.trim() ? data.d.trim().slice(0, 200) : undefined;
+
   const deck: SavedDeck = {
     id: `deck-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
     name,
+    ...(description ? { description } : {}),
     heroId: data.h,
     lands,
     ...(landIds ? { landIds } : {}),

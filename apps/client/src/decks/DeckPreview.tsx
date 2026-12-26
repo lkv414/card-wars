@@ -26,9 +26,11 @@ export interface DeckPreviewData {
 export function DeckPreview({
   deck,
   compact = false,
+  summaryOnly = false,
 }: {
   deck: DeckPreviewData;
   compact?: boolean;
+  summaryOnly?: boolean;
 }) {
   const hero = catalog.getHero(deck.heroId) ?? heroes[0];
   const [holdKey, setHoldKey] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export function DeckPreview({
   };
 
   return (
-    <div className={`deck-preview ${compact ? 'deck-preview--compact' : ''}`}>
+    <div className={`deck-preview ${compact ? 'deck-preview--compact' : ''} ${summaryOnly ? 'deck-preview--summary' : ''}`}>
       <div className="deck-preview__top">
         {hero && (
           <div
@@ -174,6 +176,7 @@ export function DeckPreview({
         </div>
       </div>
 
+      {!summaryOnly && (
       <div className="deck-preview__cards">
         {deck.cards.map((cardId, idx) => {
           const card: CardData | undefined = catalog.getCard(cardId);
@@ -207,6 +210,7 @@ export function DeckPreview({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

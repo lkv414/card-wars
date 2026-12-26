@@ -13,6 +13,8 @@ import { viewFor } from '@card-wars/application';
 import { cards, catalog, heroes, officialDecks } from '@card-wars/content';
 import { config } from '../apps/server/src/config';
 import {
+  BURN_APPLY_MECHANICS,
+  BURN_SCALING_MECHANICS,
   decideBotCandidates,
   planBotCandidates,
   type BotEvalWeights,
@@ -1088,6 +1090,175 @@ function pruneUnusedLands(lands: PhysicalLand[], deckCards: string[]): PhysicalL
   return lands.map((lt) => (keepLands.has(lt) ? lt : primaryLand));
 }
 
+const FREEZE_PRODUCER_MECHANIC_RE = /freeze|ice_token|avalanche_leopard|ghost_bunny|thin_ice/i;
+
+function cardFreezesOrPlacesIceToken(cardId: string): boolean {
+  const meta = catalog.getCard(cardId);
+  if (!meta) return false;
+  for (const ab of meta.abilities ?? []) {
+    if (ab.mechanic && FREEZE_PRODUCER_MECHANIC_RE.test(ab.mechanic)) return true;
+    const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+    for (const eff of effs) {
+      if ((eff as { op?: string }).op === 'freeze_land' || (eff as { op?: string }).op === 'add_ice_token') return true;
+    }
+  }
+  return false;
+}
+
+function cardIsIceTokenConsumerOnly(cardId: string): boolean {
+  if (cardFreezesOrPlacesIceToken(cardId)) return false;
+  const meta = catalog.getCard(cardId);
+  if (!meta) return false;
+  for (const ab of meta.abilities ?? []) {
+    for (const cond of ab.conditions ?? []) {
+      if (cond.kind === 'while_zone_ice_token') return true;
+    }
+    const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+    for (const eff of effs) {
+      if ((eff as { filter?: { zoneToken?: boolean } }).filter?.zoneToken) return true;
+    }
+  }
+  return false;
+}
+
+function heroFreezesOrPlacesIceToken(heroId: string): boolean {
+  const hero = catalog.getHero(heroId);
+  if (!hero) return false;
+  const abs = [...(hero.ability ? [hero.ability] : []), ...(hero.abilities ?? [])];
+  for (const ab of abs) {
+    if (ab.mechanic && FREEZE_PRODUCER_MECHANIC_RE.test(ab.mechanic)) return true;
+    const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+    for (const eff of effs) {
+      if ((eff as { op?: string }).op === 'freeze_land' || (eff as { op?: string }).op === 'add_ice_token') return true;
+    }
+  }
+  return false;
+}
+
+function deckHasFreezeSource(heroId: string, deckCards: string[]): boolean {
+  if (heroFreezesOrPlacesIceToken(heroId)) return true;
+  return deckCards.some((cid) => cardFreezesOrPlacesIceToken(cid));
+}
+
+function cardAppliesBurn(cardId: string): boolean {
+  const meta = catalog.getCard(cardId);
+  if (!meta) return false;
+  for (const ab of meta.abilities ?? []) {
+    if (ab.mechanic && BURN_APPLY_MECHANICS.has(ab.mechanic)) return true;
+    const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+    for (const eff of effs) {
+      const op = (eff as { op?: string }).op;
+      if (op === 'burn_creature' || op === 'burn_player') return true;
+    }
+  }
+  return false;
+}
+
+function cardIsBurnPayoffOnly(cardId: string): boolean {
+  if (cardAppliesBurn(cardId)) return false;
+  const meta = catalog.getCard(cardId);
+  if (!meta) return false;
+  for (const ab of meta.abilities ?? []) {
+    if (ab.mechanic && BURN_SCALING_MECHANICS.has(ab.mechanic)) return true;
+  }
+  return false;
+}
+
+function heroAppliesBurn(heroId: string): boolean {
+  const hero = catalog.getHero(heroId);
+  if (!hero) return false;
+  const abs = [...(hero.ability ? [hero.ability] : []), ...(hero.abilities ?? [])];
+  for (const ab of abs) {
+    if (ab.mechanic && BURN_APPLY_MECHANICS.has(ab.mechanic)) return true;
+    const effs = ab.effect ? (Array.isArray(ab.effect) ? ab.effect : [ab.effect]) : [];
+    for (const eff of effs) {
+      const op = (eff as { op?: string }).op;
+      if (op === 'burn_creature' || op === 'burn_player') return true;
+    }
+  }
+  return false;
+}
+
+function deckHasBurnSource(heroId: string, deckCards: string[]): boolean {
+  if (heroAppliesBurn(heroId)) return true;
+  return deckCards.some((cid) => cardAppliesBurn(cid));
+}
+
+/** True if a synergy payoff card has zero enablers in this hero+deck (e.g. Snow Avalanche with no freeze). */
+function isCardDeadInDeck(heroId: string, deckCards: string[], cardId: string): boolean {
+  if (cardIsIceTokenConsumerOnly(cardId) && !deckHasFreezeSource(heroId, deckCards)) return true;
+  if (cardIsBurnPayoffOnly(cardId) && !deckHasBurnSource(heroId, deckCards)) return true;
+  return false;
+}
+
+/** Strip dead-synergy cards and refill to deckSize from legal, non-dead cards. */
+function stripDeadSynergyCards(
+  heroId: string,
+  lands: PhysicalLand[],
+  deckCards: string[],
+  rand: () => number,
+  cardPower?: Record<string, number>,
+): string[] {
+  const hasFreeze = deckHasFreezeSource(heroId, deckCards);
+  const hasBurn = deckHasBurnSource(heroId, deckCards);
+  const kept: string[] = [];
+  const counts = new Map<string, number>();
+  let removed = 0;
+
+  for (const cid of deckCards) {
+    const deadIce = !hasFreeze && cardIsIceTokenConsumerOnly(cid);
+    const deadBurn = !hasBurn && cardIsBurnPayoffOnly(cid);
+    if (deadIce || deadBurn) {
+      removed++;
+      continue;
+    }
+    kept.push(cid);
+    counts.set(cid, (counts.get(cid) ?? 0) + 1);
+  }
+  if (removed === 0 && kept.length >= config.deckSize) return kept;
+
+  const landCounts = new Map<PhysicalLand, number>();
+  for (const lt of lands) landCounts.set(lt, (landCounts.get(lt) ?? 0) + 1);
+
+  const isLegalRefill = (cid: string): boolean => {
+    const c = catalog.getCard(cid);
+    if (!c || c.type === 'companion') return false;
+    if (c.landType !== 'rainbow' && c.cost > (landCounts.get(c.landType) ?? 0)) return false;
+    if (!hasFreeze && cardIsIceTokenConsumerOnly(cid)) return false;
+    if (!hasBurn && cardIsBurnPayoffOnly(cid)) return false;
+    return true;
+  };
+
+  // Prefer bumping strong existing cards in the deck first, then top legal cards.
+  const existingCandidates = [...counts.keys()]
+    .filter((cid) => (counts.get(cid) ?? 0) < config.copyLimit && isLegalRefill(cid))
+    .sort((a, b) => (cardPower?.[b] ?? 0) - (cardPower?.[a] ?? 0));
+
+  for (const cid of existingCandidates) {
+    while (kept.length < config.deckSize && (counts.get(cid) ?? 0) < config.copyLimit && rand() < 0.7) {
+      kept.push(cid);
+      counts.set(cid, (counts.get(cid) ?? 0) + 1);
+    }
+  }
+
+  const legalPool = legalPoolForLands(lands).filter(isLegalRefill);
+  if (cardPower) {
+    legalPool.sort((a, b) => (cardPower[b] ?? 0) - (cardPower[a] ?? 0));
+  } else {
+    shuffle(legalPool, rand);
+  }
+
+  for (const cid of legalPool) {
+    while (kept.length < config.deckSize && (counts.get(cid) ?? 0) < config.copyLimit) {
+      kept.push(cid);
+      counts.set(cid, (counts.get(cid) ?? 0) + 1);
+    }
+    if (kept.length >= config.deckSize) break;
+  }
+
+  return kept;
+}
+
 function repairDeckForLands(heroId: string, lands: PhysicalLand[], rawCards: string[], rand: () => number, archetype?: string): DeckSpec {
   const landSet = new Set<LandType>([...lands, 'rainbow']);
   const counts = new Map<string, number>();
@@ -1133,6 +1304,7 @@ function repairDeckForLands(heroId: string, lands: PhysicalLand[], rawCards: str
       cleanedCards.push(cid);
     }
   }
+  cleanedCards = stripDeadSynergyCards(heroId, cleanedLands, cleanedCards, rand);
   const cleanedCandidate: DeckSpec = { heroId, lands: cleanedLands, cards: cleanedCards, archetype };
   if (validateDeckRules(cleanedCandidate, { config, catalog }).length === 0) {
     return cleanedCandidate;
@@ -1593,6 +1765,15 @@ function runPolishSeedVariantsJob(job: PolishSeedVariantsJob): { decks: DeckSpec
   const maxTries = job.count * 10;
   let tries = 0;
 
+  // Seed a cleaned version of job.base right away so dead-synergy cards (e.g. Snow Avalanche with no freeze) are immediately purged.
+  const cleanedBaseCards = stripDeadSynergyCards(heroId, job.base.lands, job.base.cards, rand, job.cardPower);
+  const cleanedBase: DeckSpec = { heroId, lands: [...job.base.lands], cards: cleanedBaseCards, archetype: job.base.archetype };
+  if (validateDeckRules(cleanedBase, { config, catalog }).length === 0 && deckKey(cleanedBase) !== deckKey(job.base)) {
+    const ck = deckKey(cleanedBase);
+    seen.add(ck);
+    out.push(cleanedBase);
+  }
+
   while (out.length < job.count && tries < maxTries) {
     tries++;
 
@@ -1764,6 +1945,7 @@ function runPolishSeedVariantsJob(job: PolishSeedVariantsJob): { decks: DeckSpec
     }
 
     const repaired = repairDeckForLands(heroId, nextLands, nextCards, rand, job.base.archetype);
+    if (repaired.cards.some((cid) => isCardDeadInDeck(heroId, repaired.cards, cid))) continue;
     if (validateDeckRules(repaired, { config, catalog }).length !== 0) continue;
     const k = deckKey(repaired);
     if (seen.has(k)) continue;
@@ -1832,6 +2014,7 @@ function runLandSeedVariantsJob(job: LandSeedVariantsJob): { decks: DeckSpec[] }
     if (countLandCards(deck.cards, L) < minLandCardsFor(deck.lands)) return false;
     if (!deck.cards.every((id) => isCastableOn(id, lc))) return false;
     if (!isSplashJustified(deck.lands, deck.cards)) return false;
+    if (deck.cards.some((id) => isCardDeadInDeck(deck.heroId, deck.cards, id))) return false;
     return validateDeckRules(deck, { config, catalog }).length === 0;
   };
 

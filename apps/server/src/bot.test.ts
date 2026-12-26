@@ -1599,4 +1599,20 @@ describe('продвинутый бот и планировщик (bot-planner)'
     const smoothView = viewFor(deps, smooth, 'p1');
     expect(decideBotCandidates(smoothView, deps)[0]?.type).toBe('keep_hand');
   });
+
+  it('не тратит Снежную лавину (filter.zoneToken) без замороженных земель врага и без Hellbent', () => {
+    const state = makeCustomMatch(
+      'death-8c73b80',
+      ['lava', 'lava', 'lava', 'lava'],
+      [...rep('snow-avalanche-b00dd42', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 2;
+    putCardOnField(state, 'p2', 'giant-red-salamander-cb355ff', 0, 'creature');
+    const [avId] = setHand(state, 'p1', ['snow-avalanche-b00dd42']);
+
+    const view = viewFor(deps, state, 'p1');
+    expect(decideBotCandidates(view, deps).some((c) => c.type === 'play_card' && c.instanceId === avId)).toBe(false);
+  });
 });

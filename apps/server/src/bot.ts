@@ -2613,7 +2613,21 @@ function spellUtilityBonus(view: PlayerView, deps: BotDeps, meta: CardData, cast
         return -100;
       }
       bonus += maxOppHand > 0 ? 10 + Math.min(maxOppHand, 4) * 5 : 0;
-    } else if (eff.op === 'draw_cards' || eff.op === 'destroy' || eff.op === 'deal_damage') {
+    } else if (eff.op === 'deal_damage' || eff.op === 'destroy') {
+      const f = (eff as { filter?: { zoneToken?: boolean } }).filter;
+      if (f?.zoneToken) {
+        const hasFrozenEnemyCreature = opponentsOfView(view).some((oppId) => {
+          const opp = view.players[oppId]!;
+          return opp.zones.some((z, zIdx) => Boolean(z.creature && (opp.lands[zIdx]?.iceTokens ?? 0) > 0));
+        });
+        const isExactHellbentTrigger =
+          meta.cost === 0 && hasHellbentSynergyOnBoard(view, deps) && view.myHand.length === 2;
+        if (!hasFrozenEnemyCreature && !isExactHellbentTrigger) {
+          return -100;
+        }
+      }
+      bonus += 10;
+    } else if (eff.op === 'draw_cards') {
       bonus += 10;
     } else if (eff.op === 'redistribute_damage') {
       const damagedCount = me.zones.filter((z) => z.creature && z.creature.damage > 0).length;

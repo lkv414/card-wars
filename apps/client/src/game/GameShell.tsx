@@ -18,11 +18,25 @@ export function GameShell({ code, nickname }: { code: string; nickname: string }
   const conn = useMemo(() => new GameConnection(code, nickname, create), [code, nickname, create]);
   const status = useGame((s) => s.status);
   const view = useGame((s) => s.view);
+  const inActiveMatch = Boolean(view) && !location.search.includes('debug=1');
 
   useEffect(() => {
     conn.connect();
     return () => conn.close();
   }, [conn]);
+
+  useEffect(() => {
+    if (!inActiveMatch || typeof screen === 'undefined') return;
+    const orient = screen.orientation as { lock?: (o: string) => Promise<void>; unlock?: () => void } | undefined;
+    orient?.lock?.('landscape')?.catch(() => {});
+    return () => {
+      try {
+        orient?.unlock?.();
+      } catch {
+        // ignore unsupported unlock
+      }
+    };
+  }, [inActiveMatch]);
 
   if (status === 'closed') {
     return (

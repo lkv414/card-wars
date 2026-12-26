@@ -1160,72 +1160,6 @@
       gap: 6px;
     }
 
-    .ui-v2.decks-page {
-      height: 100dvh;
-      max-height: 100dvh;
-      overflow: hidden;
-      padding: 8px 12px 6px;
-    }
-
-    .ui-v2 .decks-top-chrome {
-      gap: 6px;
-      padding-bottom: 6px;
-    }
-
-    .ui-v2 .decks-header {
-      gap: 8px;
-    }
-
-    .ui-v2 .decks-title h1 {
-      font-size: 20px;
-    }
-
-    .ui-v2 .decks-grid {
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: 10px;
-    }
-
-    .ui-v2 .decks-workspace {
-      grid-template-columns: 204px minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-      gap: 8px;
-    }
-
-    .ui-v2 .decks-chests-sidebar {
-      padding: 8px;
-      gap: 6px;
-      max-height: none;
-    }
-
-    .ui-v2 .decks-chests-list {
-      flex-direction: column;
-      overflow-x: hidden;
-      overflow-y: auto;
-      align-items: stretch;
-      gap: 4px;
-    }
-
-    .ui-v2 .decks-chests-divider {
-      width: auto;
-      height: 1px;
-      margin: 3px 2px;
-      border-left: 0;
-      border-top: 1.5px dashed rgba(207, 224, 200, 0.35);
-    }
-
-    .ui-v2 .decks-chest-item {
-      width: 100%;
-    }
-
-    .ui-v2 .decks-list-toolbar {
-      gap: 6px;
-    }
-
-    .ui-v2 .decks-bulk-bar {
-      padding: 6px 8px;
-      gap: 6px;
-    }
-
     .ui-v2.lobby-room {
       height: 100dvh;
       max-height: 100dvh;
@@ -1728,6 +1662,206 @@
       height: 40px;
       min-width: 40px;
       min-height: 40px;
+    }
+  }
+
+  /* Keep non-tab action pills intrinsic width across all viewports */
+  .ui-v2 .cw-pill.decks-select-toggle,
+  .ui-v2 .cw-pill.decks-chest-mode-btn,
+  .ui-v2 .cw-pill.decks-bulk-pill,
+  .ui-v2 .cw-pill.decks-chests-bulk-pill {
+    width: auto;
+  }
+
+  /* Short-height mobile landscape DecksScreen: left column controls + chests, right column full-height deck scroll */
+  @media (min-width: 560px) and (orientation: landscape) and (max-height: 540px) {
+    .ui-v2.decks-page {
+      display: grid;
+      grid-template-columns: clamp(232px, 33vw, 290px) minmax(0, 1fr);
+      grid-template-rows: auto auto auto minmax(0, 1fr);
+      column-gap: 10px;
+      row-gap: 0;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+      padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+        max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    }
+
+    .ui-v2.decks-page .decks-workspace,
+    .ui-v2.decks-page .decks-main-pane {
+      display: contents;
+    }
+
+    .ui-v2.decks-page .decks-top-chrome {
+      grid-column: 1;
+      grid-row: 1;
+      max-width: none;
+      margin: 0 0 6px 0;
+      padding-bottom: 0;
+      gap: 5px;
+    }
+
+    .ui-v2.decks-page .decks-header {
+      flex-wrap: wrap;
+      gap: 5px 8px;
+    }
+
+    .ui-v2.decks-page .decks-title h1 {
+      font-size: 18px;
+      line-height: 1.1;
+    }
+
+    .ui-v2.decks-page .decks-header-actions {
+      flex: 1 0 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+
+    .ui-v2.decks-page .decks-action-full,
+    .ui-v2.decks-page .decks-tab-full {
+      display: none;
+    }
+
+    .ui-v2.decks-page .decks-action-short,
+    .ui-v2.decks-page .decks-tab-short {
+      display: inline;
+    }
+
+    .ui-v2.decks-page .decks-header .cw-btn-3d.btn-sm,
+    .ui-v2.decks-page .decks-import-trigger {
+      padding: 5px 8px;
+      font-size: 12px;
+      min-height: 34px;
+    }
+
+    .ui-v2.decks-page .decks-toolbar-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 5px;
+    }
+
+    .ui-v2.decks-page .decks-mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+      width: 100%;
+    }
+
+    .ui-v2.decks-page .cw-pill.decks-mode-tab {
+      width: 100%;
+      padding: 5px 6px;
+      font-size: 12px;
+      min-height: 32px;
+    }
+
+    .ui-v2.decks-page .decks-import-trigger {
+      width: 100%;
+    }
+
+    .ui-v2.decks-page .official-scope-bar {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+
+    .ui-v2.decks-page .decks-list-toolbar {
+      grid-column: 1;
+      grid-row: 2;
+      margin: 0 0 5px 0;
+      gap: 6px;
+      flex-wrap: nowrap;
+      align-items: center;
+    }
+
+    .ui-v2.decks-page .decks-current-folder {
+      font-size: 13px;
+      gap: 5px;
+    }
+
+    .ui-v2.decks-page .cw-pill.decks-select-toggle {
+      padding: 4px 8px;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+
+    .ui-v2.decks-page .decks-bulk-bar {
+      grid-column: 1;
+      grid-row: 3;
+      margin: 0 0 6px 0;
+      padding: 6px;
+      gap: 5px;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .ui-v2.decks-page .decks-bulk-bar-left,
+    .ui-v2.decks-page .decks-bulk-bar-right {
+      width: 100%;
+      justify-content: space-between;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .ui-v2.decks-page .decks-chests-sidebar {
+      grid-column: 1;
+      grid-row: 4;
+      min-height: 0;
+      height: 100%;
+      padding: 6px 8px;
+      gap: 5px;
+      overflow: hidden;
+    }
+
+    .ui-v2.decks-page .decks-chests-list {
+      flex: 1 1 0;
+      min-height: 0;
+      flex-direction: column;
+      overflow-x: hidden;
+      overflow-y: auto;
+      align-items: stretch;
+      gap: 4px;
+    }
+
+    .ui-v2.decks-page .decks-chests-divider {
+      width: auto;
+      height: 1px;
+      margin: 2px 0;
+      border-left: 0;
+      border-top: 1.5px dashed rgba(207, 224, 200, 0.35);
+    }
+
+    .ui-v2.decks-page .decks-chest-item {
+      width: 100%;
+      padding: 5px 8px;
+      font-size: 12.5px;
+    }
+
+    .ui-v2.decks-page .decks-chests-empty-hint {
+      display: block;
+      font-size: 11px;
+      margin: 4px 2px 0;
+    }
+
+    .ui-v2.decks-page .decks-scroll-area {
+      grid-column: 2;
+      grid-row: 1 / -1;
+      height: 100%;
+      min-height: 0;
+      max-width: none;
+      margin: 0;
+      padding: 0 4px 8px 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .ui-v2.decks-page .decks-grid {
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+      max-width: none;
+      margin: 0;
     }
   }
 

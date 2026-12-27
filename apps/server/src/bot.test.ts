@@ -617,7 +617,7 @@ describe('бот', () => {
         kind: 'target' as const,
         askIndex: 0,
         askCount: 1,
-        cardId: 'miss-vampiya-42fcb3d',
+        cardId: 'frostbitten-98c4682',
         instanceId: 'c_vamp',
         abilityIndex: 0,
         tokenRemoval: {
@@ -1054,17 +1054,17 @@ describe('продвинутый бот и планировщик (bot-planner)'
     expect(suicidePlanned[0]?.type).toBe('hero_ability');
   });
 
-  it('Хансон Абадир с Демонолопендарой жертвует Козлика Сатаны, а не сильного бойца', () => {
+  it('Хансон Абадир с Яростным фениксом жертвует Дэви Боунса, а не сильного бойца', () => {
     const state = makeCustomMatch(
       'hunson-abadeer-3613a3a',
       ['lava', 'lava', 'lava', 'lava'],
-      [...rep('demonolopendara-272c40a', 3), ...rep('kozlik-satany-e606e8e', 3), ...rep('cool-baby-4b8e6d3', 34)],
+      [...rep('raging-phoenix-dac392a', 3), ...rep('davy-bones-42de7e8', 3), ...rep('cool-baby-4b8e6d3', 34)],
     );
     state.round = 2;
     state.turn = 3;
     state.players.p1!.actions = 0;
-    putCardOnField(state, 'p1', 'demonolopendara-272c40a', 0, 'creature');
-    const goatId = putCardOnField(state, 'p1', 'kozlik-satany-e606e8e', 1, 'creature');
+    putCardOnField(state, 'p1', 'raging-phoenix-dac392a', 0, 'creature');
+    const goatId = putCardOnField(state, 'p1', 'davy-bones-42de7e8', 1, 'creature');
     putCardOnField(state, 'p1', 'xylophonosaurus-6a47799', 2, 'creature');
     setHand(state, 'p1', []);
 
@@ -1085,7 +1085,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     baseState.round = 2;
     baseState.turn = 3;
     baseState.players.p1!.actions = 2;
-    setHand(baseState, 'p1', ['cool-baby-4b8e6d3', 'fantomnyy-mladenets-cf9c417', 'firm-handshake-975645a']);
+    setHand(baseState, 'p1', ['cool-baby-4b8e6d3', 'cow-f986abe', 'firm-handshake-975645a']);
 
     const mutated = structuredClone(baseState);
     // Swap every hidden deck card and opponent hand card to completely different cards
@@ -1111,7 +1111,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     const state = makeCustomMatch(
       'death-8c73b80',
       ['lava', 'lava', 'lava', 'lava'],
-      [...rep('cool-baby-4b8e6d3', 10), ...rep('fantomnyy-mladenets-cf9c417', 10), ...rep('firm-handshake-975645a', 10), ...rep('sword-river-59e6cd9', 10)],
+      [...rep('cool-baby-4b8e6d3', 10), ...rep('cow-f986abe', 10), ...rep('firm-handshake-975645a', 10), ...rep('sword-river-59e6cd9', 10)],
     );
     state.round = 2;
     state.turn = 3;
@@ -1133,7 +1133,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     const state = makeCustomMatch(
       'hunson-abadeer-3613a3a',
       ['lava', 'lava', 'lava', 'lava'],
-      [...rep('kozlik-satany-e606e8e', 3), ...rep('fantomnyy-mladenets-cf9c417', 3)],
+      [...rep('davy-bones-42de7e8', 3), ...rep('cow-f986abe', 3)],
       deckPresets[0]!.heroId,
       ['corn', 'corn', 'corn', 'corn'],
     );
@@ -1144,8 +1144,8 @@ describe('продвинутый бот и планировщик (bot-planner)'
     state.players.p1!.actions = 0;
     // Enemy has Immortal Corn Walker on corn in zone 0 (= 6 lethal face damage against p1 zone 3).
     putCardOnField(state, 'p2', 'immortal-corn-walker-41a53c6', 0, 'creature');
-    // Kozlik (1/4, cost 0) survives the 2-dmg retaliation during p1's combat and stays up to block p2's 6-dmg reply!
-    const [blockerId] = setHand(state, 'p1', ['kozlik-satany-e606e8e']);
+    // Davy Bones (1/4, cost 0) survives the 2-dmg retaliation during p1's combat and stays up to block p2's 6-dmg reply!
+    const [blockerId] = setHand(state, 'p1', ['davy-bones-42de7e8']);
 
     const view = viewFor(deps, state, 'p1');
     const planned = planBotCandidates(state, 'p1', view, deps);
@@ -1159,7 +1159,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
 
   it('приоритизирует снятие опасного пассивного движка вместо обычного существа с теми же статами', () => {
     const state = makeCustomMatch(
-      'hunson-abadeer-3613a3a',
+      'bmo-f0dc351',
       ['lava', 'lava', 'lava', 'lava'],
       [...rep('all-metal-racket-dbf0f7c', 3), ...rep('cool-baby-4b8e6d3', 3)],
     );
@@ -1170,7 +1170,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 3, 'creature');
     putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 1, 'creature');
     const benignId = putCardOnField(state, 'p2', 'cool-baby-4b8e6d3', 0, 'creature', { damage: 0 });
-    const engineId = putCardOnField(state, 'p2', 'demonolopendara-272c40a', 2, 'creature', { damage: 2 });
+    const engineId = putCardOnField(state, 'p2', 'rainbow-wing-eye-1de5376', 2, 'creature', { damage: 2 });
     const [racketId] = setHand(state, 'p1', ['all-metal-racket-dbf0f7c']);
 
     const view = viewFor(deps, state, 'p1');
@@ -1188,12 +1188,12 @@ describe('продвинутый бот и планировщик (bot-planner)'
       'hunson-abadeer-3613a3a',
       ['lava', 'lava', 'lava', 'lava'],
       [
-        ...rep('demonolopendara-272c40a', 3),
+        ...rep('erupting-colossus-1e53408', 3),
         ...rep('raging-phoenix-dac392a', 3),
-        ...rep('vulkanogolovyy-f1a1947', 3),
+        ...rep('fire-flamingo-5eb6a0d', 3),
         ...rep('fire-dog-386e256', 3),
-        ...rep('kozlik-satany-e606e8e', 3),
-        ...rep('prizrachnaya-pechnaya-84b90dc', 3),
+        ...rep('davy-bones-42de7e8', 3),
+        ...rep('fiery-crater-fortress-db3c606', 3),
         ...rep('geyser-cannon-c5841fb', 3),
       ],
       'death-8c73b80',
@@ -1207,11 +1207,11 @@ describe('продвинутый бот и планировщик (bot-planner)'
     state.players.p2!.burnTokens = 3;
 
     // 8 creatures + 4 buildings + burn tokens across the entire board.
-    putCardOnField(state, 'p1', 'demonolopendara-272c40a', 0, 'creature', { burnTokens: 1 });
+    putCardOnField(state, 'p1', 'erupting-colossus-1e53408', 0, 'creature', { burnTokens: 1 });
     putCardOnField(state, 'p1', 'raging-phoenix-dac392a', 1, 'creature', { burnTokens: 1 });
-    putCardOnField(state, 'p1', 'vulkanogolovyy-f1a1947', 2, 'creature');
-    putCardOnField(state, 'p1', 'kozlik-satany-e606e8e', 3, 'creature');
-    putCardOnField(state, 'p1', 'prizrachnaya-pechnaya-84b90dc', 0, 'building');
+    putCardOnField(state, 'p1', 'fire-flamingo-5eb6a0d', 2, 'creature');
+    putCardOnField(state, 'p1', 'davy-bones-42de7e8', 3, 'creature');
+    putCardOnField(state, 'p1', 'fiery-crater-fortress-db3c606', 0, 'building');
     putCardOnField(state, 'p1', 'geyser-cannon-c5841fb', 1, 'building');
 
     putCardOnField(state, 'p2', 'raging-phoenix-dac392a', 0, 'creature', { burnTokens: 2 });
@@ -1568,13 +1568,13 @@ describe('продвинутый бот и планировщик (bot-planner)'
     const brick = makeCustomMatch(
       'jake-e93a01c',
       ['corn', 'corn', 'corn', 'corn'],
-      [...rep('adovyy-golem-b0d5783', 3), ...rep('pie-rain-ca1d4d3', 3), ...rep('cool-baby-4b8e6d3', 34)],
+      [...rep('wandering-golem-0af756f', 3), ...rep('pie-rain-ca1d4d3', 3), ...rep('cool-baby-4b8e6d3', 34)],
     );
     brick.status = 'mulligan';
     delete brick.mulliganDecisions.p1;
     setHand(brick, 'p1', [
-      'adovyy-golem-b0d5783',
-      'adovyy-golem-b0d5783',
+      'wandering-golem-0af756f',
+      'wandering-golem-0af756f',
       'pie-rain-ca1d4d3',
       'pie-rain-ca1d4d3',
       'pie-rain-ca1d4d3',
@@ -1614,5 +1614,110 @@ describe('продвинутый бот и планировщик (bot-planner)'
 
     const view = viewFor(deps, state, 'p1');
     expect(decideBotCandidates(view, deps).some((c) => c.type === 'play_card' && c.instanceId === avId)).toBe(false);
+  });
+
+  it('Stage 1: 4 зоны одного существа не вытесняют ключевой флюп/спелл из корня planBotCandidates', () => {
+    const state = makeCustomMatch(
+      'bmo-f0dc351',
+      ['corn', 'corn', 'corn', 'corn'],
+      [
+        ...rep('cool-baby-4b8e6d3', 3),
+        ...rep('giant-red-salamander-cb355ff', 3),
+        ...rep('all-metal-racket-dbf0f7c', 3),
+        ...rep('corn-president-8022fdb', 3),
+      ],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 2;
+    state.players.p1!.lives = 20;
+    state.players.p2!.lives = 4;
+    // All 4 lanes of p1 are occupied; p2 blocks lane 0 with a 1/2 creature (facing p1's 4-ATK salamander).
+    // Replacing any lane with a hand creature won't give lethal — only 0-cost racket on blockerId wins immediately!
+    putCardOnField(state, 'p1', 'giant-red-salamander-cb355ff', 0, 'creature');
+    putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 1, 'creature', { flipped: true });
+    putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 2, 'creature', { flipped: true });
+    putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 3, 'creature', { flipped: true });
+    const blockerId = putCardOnField(state, 'p2', 'cool-baby-4b8e6d3', 3, 'creature');
+    // Put 3 creatures in hand (12 replacement variants across 4 lanes) PLUS the winning 0-cost spell.
+    const [, , , racketId] = setHand(state, 'p1', [
+      'cool-baby-4b8e6d3',
+      'cool-baby-4b8e6d3',
+      'corn-president-8022fdb',
+      'all-metal-racket-dbf0f7c',
+    ]);
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]).toMatchObject({
+      type: 'play_card',
+      instanceId: racketId,
+      targets: [{ kind: 'creature', instanceId: blockerId }],
+    });
+  });
+
+  it('Stage 1: planBotCandidates оценивает несколько целей одноцелевого заклинания', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['corn', 'corn', 'corn', 'corn'],
+      [...rep('all-metal-racket-dbf0f7c', 3), ...rep('giant-red-salamander-cb355ff', 3), ...rep('cool-baby-4b8e6d3', 34)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 0;
+    state.players.p1!.lives = 20;
+    state.players.p2!.lives = 4;
+    // Lane 0 (facing p2 lane 3) has lethal 4 ATK vs 2-HP blocker; lane 1 has non-lethal 1 ATK vs 2-HP blocker.
+    putCardOnField(state, 'p1', 'giant-red-salamander-cb355ff', 0, 'creature');
+    const lethalBlockerId = putCardOnField(state, 'p2', 'cool-baby-4b8e6d3', 3, 'creature');
+    putCardOnField(state, 'p2', 'cool-baby-4b8e6d3', 2, 'creature');
+    const [racketId] = setHand(state, 'p1', ['all-metal-racket-dbf0f7c']);
+
+    const view = viewFor(deps, state, 'p1');
+    const heuristic = decideBotCandidates(view, deps);
+    const racketVariants = heuristic.filter(
+      (c) => c.type === 'play_card' && c.instanceId === racketId,
+    );
+    expect(racketVariants.length).toBeGreaterThanOrEqual(2);
+
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]).toMatchObject({
+      type: 'play_card',
+      instanceId: racketId,
+      targets: [{ kind: 'creature', instanceId: lethalBlockerId }],
+    });
+  });
+
+  it('Stage 1: planBotCandidates сравнивает proceed true/false у optional pending', () => {
+    const state = makeCustomMatch(
+      'hunson-abadeer-3613a3a',
+      ['blue', 'blue', 'blue', 'blue'],
+      [...rep('psychic-cutthroat-7cf4efc', 3), ...rep('cool-baby-4b8e6d3', 37)],
+    );
+    state.round = 3;
+    state.turn = 5;
+    state.players.p1!.actions = 0;
+    // Only our own flipped creature is on the board — proceeding would deal 3 lethal damage to ourselves!
+    const ownId = putCardOnField(state, 'p1', 'cool-baby-4b8e6d3', 0, 'creature', { flipped: true });
+    state.pending = {
+      player: 'p1',
+      ask: { kind: 'optional' },
+      current: {
+        player: 'p1',
+        instanceId: ownId,
+        cardId: 'psychic-cutthroat-7cf4efc',
+        abilityIndex: 0,
+        trigger: 'on_enters_play',
+      },
+      queue: [],
+    };
+
+    const view = viewFor(deps, state, 'p1');
+    const planned = planBotCandidates(state, 'p1', view, deps);
+    expect(planned[0]).toMatchObject({
+      type: 'resolve_choice',
+      player: 'p1',
+      answer: { proceed: false },
+    });
   });
 });

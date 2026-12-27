@@ -73,13 +73,13 @@ describe('canonical catalog', () => {
     }
   });
 
-  it('has 841 structured cards, 12 flavorOnly cards, 8 absorb creatures, and 74/74 synced heroes', () => {
+  it('has 786 structured cards, 12 flavorOnly cards, 7 absorb creatures, and 74/74 synced heroes', () => {
     const structured = cards.filter((c) => (c.abilities?.length ?? 0) > 0);
-    expect(structured).toHaveLength(841);
+    expect(structured).toHaveLength(786);
     expect(cards.length - structured.length).toBe(12);
 
     const absorbCards = cards.filter((c) => (c as { absorb?: boolean }).absorb === true);
-    expect(absorbCards).toHaveLength(8);
+    expect(absorbCards).toHaveLength(7);
 
     const bmo = catalog.getHero('bmo-f0dc351');
     expect(bmo?.ability?.oncePerTurn).toBeUndefined();
@@ -135,7 +135,7 @@ describe('canonical catalog', () => {
     }
 
     const cardFiles = walkJsonFiles(join(CONTENT_ROOT, 'cards'));
-    expect(cardFiles).toHaveLength(853);
+    expect(cardFiles).toHaveLength(798);
     for (const file of cardFiles) {
       const data = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
       expect(data).toEqual(byId.get(data.id as string));

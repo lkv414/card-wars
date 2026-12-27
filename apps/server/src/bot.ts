@@ -1623,6 +1623,34 @@ function buildTargetsList(
   return out;
 }
 
+function buildTargetVariants(
+  view: PlayerView,
+  deps: BotDeps,
+  asks: TargetAsk[] | undefined,
+  sourceZone: number | null,
+  ability: AbilitySpec | undefined,
+  abilityKind: 'spell' | 'creature' | 'building' | 'hero',
+  maxVariants = 4,
+): TargetChoice[][] {
+  if (!asks || asks.length === 0) return [[]];
+  if (asks.length === 1) {
+    const candidates = pickTargetCandidatesForAsk(view, deps, asks[0]!, sourceZone, ability, [], abilityKind);
+    if (candidates.length === 0) return [];
+    const seen = new Set<string>();
+    const out: TargetChoice[][] = [];
+    for (const cand of candidates) {
+      const key = targetChoiceKey(cand);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push([cand]);
+      if (out.length >= maxVariants) break;
+    }
+    return out;
+  }
+  const single = buildTargetsList(view, deps, asks, sourceZone, ability, abilityKind);
+  return single ? [single] : [];
+}
+
 function buildAdditionalCostPicks(
   view: PlayerView,
   deps: BotDeps,
@@ -2160,22 +2188,25 @@ function floopCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
     if (costPicks === null) return;
 
     const interactiveArray = Array.isArray(active.effect);
-    const abilityTargets = interactiveArray
-      ? []
-      : buildTargetsList(view, deps, active.targets, zone, active, slot);
-    if (abilityTargets === null) return;
+    const targetVariants = interactiveArray
+      ? [[]]
+      : buildTargetVariants(view, deps, active.targets, zone, active, slot, 4);
+    if (targetVariants.length === 0) return;
 
-    const score = evaluateFloopScore(view, deps, slot, zone, card, active, abilityTargets, costPicks);
-    if (score <= 0) return;
+    for (let idx = 0; idx < targetVariants.length; idx++) {
+      const abilityTargets = targetVariants[idx]!;
+      const score = evaluateFloopScore(view, deps, slot, zone, card, active, abilityTargets, costPicks);
+      if (score <= 0) continue;
 
-    const allTargets = [...costPicks, ...abilityTargets];
-    out.push({
-      score,
-      command:
-        allTargets.length > 0
-          ? { type: 'floop', player: view.me, instanceId: card.instanceId, targets: allTargets }
-          : { type: 'floop', player: view.me, instanceId: card.instanceId },
-    });
+      const allTargets = [...costPicks, ...abilityTargets];
+      out.push({
+        score: score - idx * 0.01,
+        command:
+          allTargets.length > 0
+            ? { type: 'floop', player: view.me, instanceId: card.instanceId, targets: allTargets }
+            : { type: 'floop', player: view.me, instanceId: card.instanceId },
+      });
+    }
   };
 
   for (let i = 0; i < me.zones.length; i++) {
@@ -2208,66 +2239,69 @@ function heroAbilityCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[]
   if (costPicks === null) return [];
 
   const interactiveArray = Array.isArray(active.effect);
-  const abilityTargets = interactiveArray
-    ? []
-    : buildTargetsList(view, deps, active.targets, null, active, 'hero');
-  if (abilityTargets === null) return [];
+  const targetVariants = interactiveArray
+    ? [[]]
+    : buildTargetVariants(view, deps, active.targets, null, active, 'hero', 4);
+  if (targetVariants.length === 0) return [];
 
-  let score = 18 - cost * 6;
   const heroMech = active.mechanic ?? '';
-  if (heroMech === 'death_flip_land_burn') {
-    const hasUnflipped = me.lands.some((l) => !l.flipped);
-    if (!hasUnflipped) return [];
-    score = 28;
-  } else if (heroMech === 'hunson_sacrifice_burn') {
-    const creaturePick = abilityTargets.find((t) => t.kind === 'creature');
-    const loc = creaturePick && creaturePick.kind === 'creature' ? findCreatureInView(view, creaturePick.instanceId) : null;
-    if (!loc || loc.pid !== view.me) return [];
-    if (hasBoardAllyDeathPayoff(view, deps) || creatureHasOnDeathPayoff(deps, loc.card.cardId)) {
+  const out: ScoredCommand[] = [];
+  for (let idx = 0; idx < targetVariants.length; idx++) {
+    const abilityTargets = targetVariants[idx]!;
+    let score = 18 - cost * 6;
+    if (heroMech === 'death_flip_land_burn') {
+      const hasUnflipped = me.lands.some((l) => !l.flipped);
+      if (!hasUnflipped) continue;
       score = 28;
-    } else if (loc.card.effAttack <= 2) {
-      score = 14;
+    } else if (heroMech === 'hunson_sacrifice_burn') {
+      const creaturePick = abilityTargets.find((t) => t.kind === 'creature');
+      const loc = creaturePick && creaturePick.kind === 'creature' ? findCreatureInView(view, creaturePick.instanceId) : null;
+      if (!loc || loc.pid !== view.me) continue;
+      if (hasBoardAllyDeathPayoff(view, deps) || creatureHasOnDeathPayoff(deps, loc.card.cardId)) {
+        score = 28;
+      } else if (loc.card.effAttack <= 2) {
+        score = 14;
+      } else {
+        continue;
+      }
+    } else if (heroMech === 'flame_princess_mass_burn') {
+      let unburnedEnemy = 0;
+      let minOppLives = Infinity;
+      for (const pid of opponentsOfView(view)) {
+        const op = view.players[pid]!;
+        minOppLives = Math.min(minOppLives, op.lives);
+        for (const z of op.zones) {
+          if (z.creature && cardBurnTokens(z.creature) === 0) unburnedEnemy++;
+        }
+      }
+      if (unburnedEnemy < 2 && minOppLives > 6) continue;
+      score = unburnedEnemy * 10;
     } else {
-      return [];
-    }
-  } else if (heroMech === 'flame_princess_mass_burn') {
-    let unburnedEnemy = 0;
-    let minOppLives = Infinity;
-    for (const pid of opponentsOfView(view)) {
-      const op = view.players[pid]!;
-      minOppLives = Math.min(minOppLives, op.lives);
-      for (const z of op.zones) {
-        if (z.creature && cardBurnTokens(z.creature) === 0) unburnedEnemy++;
+      if (active.additionalCost?.discardFromHand) {
+        // Only discard to hero ability (e.g. BMO 1 dmg) if we have spare cards or finish a kill
+        const targetCreature = abilityTargets.find((t) => t.kind === 'creature');
+        const loc = targetCreature && targetCreature.kind === 'creature' ? findCreatureInView(view, targetCreature.instanceId) : null;
+        if (loc && loc.pid === view.me) continue;
+        const kills = loc ? (loc.card.effDefense - loc.card.damage <= 1) : false;
+        if (!kills && view.myHand.length <= active.additionalCost.discardFromHand) continue;
+        score = kills ? 28 : 8;
+      }
+      if (active.additionalCost?.destroyOwnCreature) {
+        score -= 12;
       }
     }
-    if (unburnedEnemy < 2 && minOppLives > 6) return [];
-    score = unburnedEnemy * 10;
-  } else {
-    if (active.additionalCost?.discardFromHand) {
-      // Only discard to hero ability (e.g. BMO 1 dmg) if we have spare cards or finish a kill
-      const targetCreature = abilityTargets.find((t) => t.kind === 'creature');
-      const loc = targetCreature && targetCreature.kind === 'creature' ? findCreatureInView(view, targetCreature.instanceId) : null;
-      if (loc && loc.pid === view.me) return [];
-      const kills = loc ? (loc.card.effDefense - loc.card.damage <= 1) : false;
-      if (!kills && view.myHand.length <= active.additionalCost.discardFromHand) return [];
-      score = kills ? 28 : 8;
-    }
-    if (active.additionalCost?.destroyOwnCreature) {
-      score -= 12;
-    }
-  }
-  if (score <= 0) return [];
+    if (score <= 0) continue;
 
-  const allTargets = [...costPicks, ...abilityTargets];
-  return [
-    {
-      score,
+    const allTargets = [...costPicks, ...abilityTargets];
+    out.push({
+      score: score - idx * 0.01,
       command:
         allTargets.length > 0
           ? { type: 'hero_ability', player: view.me, targets: allTargets }
           : { type: 'hero_ability', player: view.me },
-    },
-  ];
+    });
+  }
+  return out;
 }
 
 function landRequirementMet(view: PlayerView, deps: BotDeps, landType: LandType, required: number): boolean {
@@ -2685,21 +2719,24 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
       if (costPicks === null) continue;
 
       const skipImmediateTargets = Array.isArray(castAbility?.effect) || Boolean(castAbility?.optional);
-      const targets = skipImmediateTargets
-        ? []
-        : buildTargetsList(view, deps, castAbility?.targets, null, castAbility, 'spell');
-      if (targets === null) continue;
+      const targetVariants = skipImmediateTargets
+        ? [[]]
+        : buildTargetVariants(view, deps, castAbility?.targets, null, castAbility, 'spell', 4);
+      if (targetVariants.length === 0) continue;
 
       const utility = spellUtilityBonus(view, deps, meta, castAbility);
       if (utility <= 0) continue;
-      const allTargets = [...costPicks, ...targets];
-      out.push({
-        score: 12 + utility + learnedBonusFor(meta.id),
-        command:
-          allTargets.length > 0
-            ? { type: 'play_card', player: view.me, instanceId: card.instanceId, targets: allTargets }
-            : { type: 'play_card', player: view.me, instanceId: card.instanceId },
-      });
+      const baseScore = 12 + utility + learnedBonusFor(meta.id);
+      for (let idx = 0; idx < targetVariants.length; idx++) {
+        const allTargets = [...costPicks, ...targetVariants[idx]!];
+        out.push({
+          score: baseScore - idx * 0.01,
+          command:
+            allTargets.length > 0
+              ? { type: 'play_card', player: view.me, instanceId: card.instanceId, targets: allTargets }
+              : { type: 'play_card', player: view.me, instanceId: card.instanceId },
+        });
+      }
       continue;
     }
 

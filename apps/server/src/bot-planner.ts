@@ -27,6 +27,11 @@ import {
   learnedHeroCardSynergy,
   learnedPairSynergy,
 } from './bot-weights';
+import {
+  evaluatePolicyForView,
+  getActivePolicyModel,
+  type LoadedPolicyModel,
+} from './bot-policy';
 
 // Bounded, cheat-free 1.5-ply beam search planner for server-side bots.
 // Uses fast `computeCombatForecast` + cached `computeEff` + public-board opponent
@@ -35,10 +40,107 @@ import {
 
 const BEAM_WIDTH = 4;
 const MAX_DEPTH = 5;
+const ROOT_MAX_BRANCHES = 10;
 const MAX_BRANCHES = 8;
 const MAX_EVALS = 56;
 const TIME_BUDGET_MS = 20;
 const MASKED_RNG_SEED = 0x51f15e;
+const POLICY_VALUE_WEIGHT = 45;
+
+export interface PlanBotOptions {
+  policyModel?: LoadedPolicyModel | null;
+}
+
+function blendPolicyValue(
+  baseScore: number,
+  state: MatchState,
+  botId: string,
+  deps: BotDeps,
+  policyModel: LoadedPolicyModel | null,
+): number {
+  if (!policyModel || Math.abs(baseScore) >= 50_000 || state.status !== 'running') {
+    return baseScore;
+  }
+  const view = viewFor(deps, state, botId);
+  const { value } = evaluatePolicyForView(policyModel, view, [], deps);
+  return baseScore + value * POLICY_VALUE_WEIGHT;
+}
+
+function rankCommandsWithPolicy(
+  view: PlayerView,
+  commands: Command[],
+  deps: BotDeps,
+  policyModel: LoadedPolicyModel | null,
+  interleaveHeuristic = false,
+): Command[] {
+  if (!policyModel || commands.length <= 1) return commands;
+  const { logits } = evaluatePolicyForView(policyModel, view, commands, deps);
+  const indexed = commands.map((cmd, idx) => ({
+    cmd,
+    idx,
+    logit: idx < logits.length ? logits[idx]! : -Infinity,
+  }));
+  const byPolicy = [...indexed].sort((a, b) => (b.logit - a.logit) || (a.idx - b.idx));
+  if (!interleaveHeuristic) {
+    return byPolicy.map((e) => e.cmd);
+  }
+  const seen = new Set<string>();
+  const out: Command[] = [];
+  const half = Math.max(byPolicy.length, commands.length);
+  for (let i = 0; i < half; i++) {
+    const p = byPolicy[i];
+    if (p) {
+      const k = cmdKey(p.cmd);
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(p.cmd);
+      }
+    }
+    const h = commands[i];
+    if (h) {
+      const k = cmdKey(h);
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(h);
+      }
+    }
+  }
+  return out;
+}
+
+function actionDiversityKey(cmd: Command): string {
+  if (cmd.type === 'play_card') return `play:${cmd.instanceId}`;
+  if (cmd.type === 'floop') return `floop:${cmd.instanceId}`;
+  if (cmd.type === 'hero_ability') return 'hero';
+  if (cmd.type === 'draw_extra') return 'draw_extra';
+  return cmd.type;
+}
+
+function selectDiverseActions(
+  actions: Command[],
+  maxCount: number,
+  maxPerKey: number,
+): Command[] {
+  const out: Command[] = [];
+  const skipped: Command[] = [];
+  const counts = new Map<string, number>();
+  for (const cmd of actions) {
+    const key = actionDiversityKey(cmd);
+    const cnt = counts.get(key) ?? 0;
+    if (cnt < maxPerKey) {
+      counts.set(key, cnt + 1);
+      out.push(cmd);
+      if (out.length >= maxCount) return out;
+    } else {
+      skipped.push(cmd);
+    }
+  }
+  for (const cmd of skipped) {
+    if (out.length >= maxCount) break;
+    out.push(cmd);
+  }
+  return out;
+}
 
 let cachedPlaceholderCardId: string | null = null;
 
@@ -859,20 +961,24 @@ function resolveImmediateOwnPendings(
   deps: BotDeps,
   maxSteps: number,
   initialDeckCount: number,
+  deadlineMs?: number,
 ): MatchState {
   let state = initialState;
   let steps = 0;
   while (state.status === 'running' && state.pending?.player === botId && steps < maxSteps) {
+    if (deadlineMs !== undefined && performance.now() >= deadlineMs) break;
     steps++;
     const view = viewFor(deps, state, botId);
     const cands = decideBotCandidates(view, deps);
     if (cands.length === 0) break;
 
-    if (state.pending.ask.kind === 'target' && cands.length > 1) {
+    const askKind = state.pending.ask.kind;
+    if ((askKind === 'target' || askKind === 'effect_step' || askKind === 'optional') && cands.length > 1) {
       let bestState: MatchState | null = null;
       let bestScore = -Infinity;
-      const limit = Math.min(3, cands.length);
+      const limit = Math.min(askKind === 'optional' ? 2 : 3, cands.length);
       for (let i = 0; i < limit; i++) {
+        if (i > 0 && deadlineMs !== undefined && performance.now() >= deadlineMs) break;
         const res = applyCommand(state, cands[i] as DomainCommand, deps);
         if (!res.ok) continue;
         const s = evaluateStateForBot(res.state, botId, deps, initialDeckCount);
@@ -904,6 +1010,7 @@ function simulateEndOfTurn(
   botId: string,
   deps: BotDeps,
   initialDeckCount: number,
+  deadlineMs?: number,
 ): number {
   if (
     state.status === 'finished' ||
@@ -916,7 +1023,7 @@ function simulateEndOfTurn(
   }
   const res = applyCommand(state, { type: 'go_battle', player: botId }, deps);
   if (!res.ok) return evaluateStateForBot(state, botId, deps, initialDeckCount);
-  const settled = resolveImmediateOwnPendings(res.state, botId, deps, 4, initialDeckCount);
+  const settled = resolveImmediateOwnPendings(res.state, botId, deps, 4, initialDeckCount, deadlineMs);
   return evaluateStateForBot(settled, botId, deps, initialDeckCount);
 }
 
@@ -937,31 +1044,62 @@ export function planBotCandidates(
   botId: string,
   view: PlayerView,
   deps: BotDeps,
+  options?: PlanBotOptions,
 ): Command[] {
   const startMs = performance.now();
+  const deadlineMs = startMs + TIME_BUDGET_MS;
+  const policyModel = options?.policyModel !== undefined ? options.policyModel : getActivePolicyModel();
   const heuristic = decideBotCandidates(view, deps);
+
+  // Mulligan: when neural policy is active, let policy pick keep_hand vs mulligan directly.
+  if (state.status === 'mulligan' && policyModel) {
+    const mullOpts: Command[] = [
+      { type: 'keep_hand', player: botId },
+      { type: 'mulligan', player: botId },
+    ];
+    return rankCommandsWithPolicy(view, mullOpts, deps, policyModel, false);
+  }
+
   if (state.status !== 'running' || heuristic.length <= 1) return heuristic;
 
   // Case A: Resolve a pending choice owned by the bot using fast forecast + 1.5-ply reply.
   if (state.pending?.player === botId) {
     const { masked, initialDeckCount } = maskStateForBot(state, botId, deps);
-    const limit = Math.min(5, heuristic.length);
-    const scored: Array<{ cmd: Command; score: number; idx: number }> = [];
+    const orderedHeuristic = rankCommandsWithPolicy(view, heuristic, deps, policyModel, true);
+    const limit = Math.min(8, orderedHeuristic.length);
+    const scored: Array<{ cmd: Command; score: number; idx: number; settled: MatchState }> = [];
     for (let i = 0; i < limit; i++) {
-      if (i > 0 && performance.now() - startMs >= TIME_BUDGET_MS) break;
-      const cmd = heuristic[i]!;
+      if (i > 0 && performance.now() >= deadlineMs) break;
+      const cmd = orderedHeuristic[i]!;
       const res = applyCommand(masked, cmd as DomainCommand, deps);
       if (!res.ok) continue;
-      const settled = resolveImmediateOwnPendings(res.state, botId, deps, 2, initialDeckCount);
-      const score = evaluateStateForBot(settled, botId, deps, initialDeckCount);
-      scored.push({ cmd, score, idx: i });
+      const settled = resolveImmediateOwnPendings(res.state, botId, deps, 2, initialDeckCount, deadlineMs);
+      const rawScore = evaluateStateForBot(settled, botId, deps, initialDeckCount);
+      const score = blendPolicyValue(rawScore, settled, botId, deps, policyModel);
+      scored.push({ cmd, score, idx: i, settled });
     }
-    if (scored.length === 0) return heuristic;
+    if (scored.length === 0) return orderedHeuristic;
     scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+    if (
+      scored.length >= 2 &&
+      hasComplexCombatTriggers(masked, botId, deps) &&
+      performance.now() - startMs < TIME_BUDGET_MS * 0.7
+    ) {
+      const checkCount = Math.min(2, scored.length);
+      for (let i = 0; i < checkCount; i++) {
+        if (performance.now() >= deadlineMs) break;
+        const entry = scored[i]!;
+        if (entry.settled.status === 'running' && entry.settled.phase === 'main' && entry.settled.pending === null) {
+          const simScore = simulateEndOfTurn(entry.settled, botId, deps, initialDeckCount, deadlineMs);
+          entry.score = blendPolicyValue(simScore, entry.settled, botId, deps, policyModel);
+        }
+      }
+      scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+    }
     const orderedKeys = new Set(scored.map((s) => cmdKey(s.cmd)));
     return [
       ...scored.map((s) => s.cmd),
-      ...heuristic.filter((c) => !orderedKeys.has(cmdKey(c))),
+      ...orderedHeuristic.filter((c) => !orderedKeys.has(cmdKey(c))),
     ];
   }
 
@@ -977,7 +1115,13 @@ export function planBotCandidates(
 
   const { masked, maskedDeckInstanceIds, initialDeckCount } = maskStateForBot(state, botId, deps);
   const stopCmd: Command = { type: 'go_battle', player: botId };
-  const baselineScore = evaluateStateForBot(masked, botId, deps, initialDeckCount);
+  const baselineScore = blendPolicyValue(
+    evaluateStateForBot(masked, botId, deps, initialDeckCount),
+    masked,
+    botId,
+    deps,
+    policyModel,
+  );
   let evals = 0;
   let foundTerminalWin = baselineScore >= 90_000;
   const bestLeafByFirstCmd = new Map<string, BeamNode>();
@@ -1001,17 +1145,22 @@ export function planBotCandidates(
   };
 
   let beam: BeamNode[] = [];
-  const rootActions = heuristic
-    .filter((c) => c.type !== 'go_battle' && isLegalForMaskedHand(c))
-    .slice(0, MAX_BRANCHES);
+  const rootFiltered = heuristic.filter((c) => c.type !== 'go_battle' && isLegalForMaskedHand(c));
+  const rootOrdered = rankCommandsWithPolicy(view, rootFiltered, deps, policyModel, true);
+  const rootActions = selectDiverseActions(
+    rootOrdered,
+    ROOT_MAX_BRANCHES,
+    2,
+  );
 
   const seenSigs = new Set<string>();
   for (const cmd of rootActions) {
-    if (evals >= MAX_EVALS || foundTerminalWin || performance.now() - startMs >= TIME_BUDGET_MS) break;
+    if (evals >= MAX_EVALS || foundTerminalWin || performance.now() >= deadlineMs) break;
     const res = applyCommand(masked, cmd as DomainCommand, deps);
     if (!res.ok) continue;
-    const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount);
-    const score = evaluateStateForBot(childState, botId, deps, initialDeckCount);
+    const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount, deadlineMs);
+    const rawScore = evaluateStateForBot(childState, botId, deps, initialDeckCount);
+    const score = blendPolicyValue(rawScore, childState, botId, deps, policyModel);
     evals++;
     recordLeaf(cmd, childState, score);
     if (
@@ -1034,7 +1183,7 @@ export function planBotCandidates(
   const usedByActionKey = new Map<string, number>();
   for (const node of beam) {
     if (diversified.length >= BEAM_WIDTH) break;
-    const ak = `${node.firstCmd.type}:${'instanceId' in node.firstCmd ? node.firstCmd.instanceId : ''}`;
+    const ak = actionDiversityKey(node.firstCmd);
     const cnt = usedByActionKey.get(ak) ?? 0;
     if (cnt >= 1) continue;
     usedByActionKey.set(ak, cnt + 1);
@@ -1047,20 +1196,23 @@ export function planBotCandidates(
   beam = diversified;
 
   for (let depth = 2; depth <= MAX_DEPTH && beam.length > 0; depth++) {
-    if (evals >= MAX_EVALS || foundTerminalWin || performance.now() - startMs >= TIME_BUDGET_MS) break;
+    if (evals >= MAX_EVALS || foundTerminalWin || performance.now() >= deadlineMs) break;
     const nextBeam: BeamNode[] = [];
     for (const node of beam) {
-      if (evals >= MAX_EVALS || foundTerminalWin || performance.now() - startMs >= TIME_BUDGET_MS) break;
+      if (evals >= MAX_EVALS || foundTerminalWin || performance.now() >= deadlineMs) break;
       const nodeView = viewFor(deps, node.state, botId);
-      const actions = decideBotCandidates(nodeView, deps)
-        .filter((c) => c.type !== 'go_battle' && isLegalForMaskedHand(c))
-        .slice(0, MAX_BRANCHES);
+      const actions = selectDiverseActions(
+        decideBotCandidates(nodeView, deps).filter((c) => c.type !== 'go_battle' && isLegalForMaskedHand(c)),
+        MAX_BRANCHES,
+        1,
+      );
       for (const cmd of actions) {
-        if (evals >= MAX_EVALS || foundTerminalWin || performance.now() - startMs >= TIME_BUDGET_MS) break;
+        if (evals >= MAX_EVALS || foundTerminalWin || performance.now() >= deadlineMs) break;
         const res = applyCommand(node.state, cmd as DomainCommand, deps);
         if (!res.ok) continue;
-        const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount);
-        const score = evaluateStateForBot(childState, botId, deps, initialDeckCount);
+        const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount, deadlineMs);
+        const rawScore = evaluateStateForBot(childState, botId, deps, initialDeckCount);
+        const score = blendPolicyValue(rawScore, childState, botId, deps, policyModel);
         evals++;
         recordLeaf(node.firstCmd, childState, score);
         if (
@@ -1094,13 +1246,13 @@ export function planBotCandidates(
     if (useExactTop2) {
       let exactBase = baselineScore;
       if (masked.status === 'running' && masked.phase === 'main' && !masked.players[botId]?.battleReady) {
-        exactBase = simulateEndOfTurn(masked, botId, deps, initialDeckCount);
+        exactBase = simulateEndOfTurn(masked, botId, deps, initialDeckCount, deadlineMs);
       }
       bestScore = exactBase;
 
       const checkLeaves = topLeaves.slice(0, 2);
       for (const leaf of checkLeaves) {
-        if (performance.now() - startMs >= TIME_BUDGET_MS) {
+        if (performance.now() >= deadlineMs) {
           if (leaf.score > bestScore + 0.01) {
             bestScore = leaf.score;
             bestFirstCmd = leaf.firstCmd;
@@ -1110,7 +1262,7 @@ export function planBotCandidates(
         const exactScore =
           leaf.state.status === 'finished'
             ? evaluateStateForBot(leaf.state, botId, deps, initialDeckCount)
-            : simulateEndOfTurn(leaf.state, botId, deps, initialDeckCount);
+            : simulateEndOfTurn(leaf.state, botId, deps, initialDeckCount, deadlineMs);
         if (exactScore > bestScore + 0.01) {
           bestScore = exactScore;
           bestFirstCmd = leaf.firstCmd;

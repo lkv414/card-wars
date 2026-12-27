@@ -125,44 +125,6 @@ describe('golden: expansion mechanics audit fixes', () => {
     expect(after.players.p1!.lives).toBe(21);
   });
 
-  it('frostPumpkinBuff grants +2 ATK on ice-token land', () => {
-    const preset = deckPresets[0]!;
-    const deck = ['khladnaya-tykva-6d49939', ...preset.deck.slice(1)];
-    let s = createMatch(deps, {
-      mode: 'ffa',
-      seed: 103,
-      players: [
-        { id: 'p1', nickname: 'A', heroId: preset.heroId, lands: ['ice', 'corn', 'corn', 'corn'], deck },
-        { id: 'p2', nickname: 'B', heroId: preset.heroId, lands: ['corn', 'corn', 'corn', 'corn'], deck: preset.deck },
-      ],
-    }).state;
-    s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p1' }, deps)).state;
-    s = mustOk(applyCommand(s, { type: 'keep_hand', player: 'p2' }, deps)).state;
-
-    const m: typeof s = JSON.parse(JSON.stringify(s));
-    const spellId = Object.keys(m.instances).find((id) => m.instances[id]!.cardId === 'khladnaya-tykva-6d49939' && m.instances[id]!.owner === 'p1')!;
-    m.instances[spellId]!.location = 'hand';
-    if (!m.players.p1!.hand.includes(spellId)) m.players.p1!.hand.push(spellId);
-    m.players.p1!.actions = 5;
-
-    const cid = m.players.p1!.deck.find((id) => catalog.getCard(m.instances[id]!.cardId)?.type === 'creature')!;
-    m.instances[cid]!.location = 'field';
-    m.instances[cid]!.zone = 0;
-    m.instances[cid]!.slot = 'creature';
-    m.players.p1!.zones[0]!.creature = cid;
-    m.players.p1!.lands[0]!.iceTokens = 1;
-    const baseAtk = computeEff(m, deps, cid).attack;
-
-    const after = mustOk(
-      applyCommand(
-        m,
-        { type: 'play_card', player: 'p1', instanceId: spellId, targets: [{ kind: 'creature', instanceId: cid }] },
-        deps,
-      ),
-    ).state;
-    expect(computeEff(after, deps, cid).attack).toBeGreaterThanOrEqual(baseAtk + 2);
-  });
-
   function setupHumanBugMatch(seed: number, extraP1: string[], p1Lands: ['corn' | 'blue' | 'good' | 'ice' | 'sand' | 'swamp' | 'lava', 'corn' | 'blue' | 'good' | 'ice' | 'sand' | 'swamp' | 'lava', 'corn' | 'blue' | 'good' | 'ice' | 'sand' | 'swamp' | 'lava', 'corn' | 'blue' | 'good' | 'ice' | 'sand' | 'swamp' | 'lava']) {
     const preset = deckPresets[0]!;
     const deck = [...extraP1, ...preset.deck.slice(extraP1.length)];
@@ -321,16 +283,6 @@ describe('golden: expansion mechanics audit fixes', () => {
     expect(computeEff(oddState, deps, cId).attack).toBe(1);
   });
 
-  it('krov-vampira-7ce3e8f grants +2 ATK only to damaged own creatures', () => {
-    const m = setupHumanBugMatch(211, ['krov-vampira-7ce3e8f'], ['corn', 'corn', 'corn', 'corn']);
-    const healthy = putCreature(m, 'p1', 'cow-f986abe', 0, 0);
-    const damaged = putCreature(m, 'p1', 'cow-f986abe', 1, 2);
-    const sp = putInHand(m, 'p1', 'krov-vampira-7ce3e8f');
-    const after = mustOk(applyCommand(m, { type: 'play_card', player: 'p1', instanceId: sp }, deps)).state;
-    expect(computeEff(after, deps, healthy).attack).toBe(1);
-    expect(computeEff(after, deps, damaged).attack).toBe(3);
-  });
-
   it('temple-of-the-damned-07d1113 gives -2 ATK to opposing creature in lane (not +3 to own)', () => {
     const m = setupHumanBugMatch(212, ['temple-of-the-damned-07d1113'], ['swamp', 'corn', 'corn', 'corn']);
     const own = putCreature(m, 'p1', 'cow-f986abe', 0); // 1/5
@@ -350,28 +302,6 @@ describe('golden: expansion mechanics audit fixes', () => {
 
     m.players.p2!.hand = [...m.players.p2!.hand, m.players.p2!.deck[0]!];
     expect(computeEff(m, deps, id).attack).toBe(4); // 2 + 1*2
-  });
-
-  it('peschanyy-vampir-db7bfcd returns self to hand, deals 2 to all enemy creatures, and heals for damage dealt', () => {
-    const m = setupHumanBugMatch(214, ['peschanyy-vampir-db7bfcd'], ['sand', 'corn', 'corn', 'corn']);
-    const vId = putCreature(m, 'p1', 'peschanyy-vampir-db7bfcd', 0);
-    const e1 = putCreature(m, 'p2', 'cow-f986abe', 0);
-    const e2 = putCreature(m, 'p2', 'cow-f986abe', 2);
-    m.players.p1!.lives = 15;
-    m.activePlayer = 'p2';
-    m.activePlayers = ['p2'];
-    m.round = 2;
-    m.turn = 2;
-
-    // Pass p2 turn so p1's start_of_turn triggers optional sand_vampire_bounce_drain.
-    let s = mustOk(applyCommand(m, { type: 'go_battle', player: 'p2' }, deps)).state;
-    expect(s.pending?.player).toBe('p1');
-    s = mustOk(applyCommand(s, { type: 'resolve_choice', player: 'p1', answer: { proceed: true } }, deps)).state;
-    expect(s.players.p1!.hand).toContain(vId);
-    expect(s.instances[e1]!.damage).toBe(2);
-    expect(s.instances[e2]!.damage).toBe(2);
-    // 15 - 2 (p2's two 1/5 cows attacking empty lanes on round 2) + 4 (vampire drain) = 17
-    expect(s.players.p1!.lives).toBe(17);
   });
 
   it('dapper-armadillo-87ab3cd heals 3 and draws 1 only when target still has damage > 0', () => {

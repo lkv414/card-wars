@@ -76,13 +76,13 @@ describe('buildSmartDeck («Умный подбор»)', () => {
       'baby-corn-zebra-0eb9db0',
       'corn-president-8022fdb',
       'fire-dog-386e256',
-      'demonolopendara-272c40a',
+      'erupting-colossus-1e53408',
       'ash-construct-ac283f6',
-      'kozlik-satany-e606e8e',
+      'davy-bones-42de7e8',
       'flaming-flamingo-ea57ccd',
       'flame-crawler-e693c20',
-      'likho-besoglazoe-11146c9',
-      'prizrachnaya-pechnaya-84b90dc',
+      'fire-flamingo-5eb6a0d',
+      'fiery-crater-fortress-db3c606',
       'dynamite-bf36632',
       'pozharishche-094e6d4',
       'trial-by-fire-ce706e7',
@@ -92,7 +92,7 @@ describe('buildSmartDeck («Умный подбор»)', () => {
     ];
     for (const id of sampleIds) pool.set(id, 3);
     const res = buildSmartDeck({
-      seedCards: ['demonolopendara-272c40a'],
+      seedCards: ['fire-dog-386e256'],
       heroId: 'hunson-abadeer-3613a3a',
       lands: ['lava', 'lava', 'lava', 'lava'],
       lockHeroAndLands: true,

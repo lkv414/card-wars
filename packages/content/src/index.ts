@@ -12,7 +12,7 @@ import generatedHeroes from './generated/heroes.json' with { type: 'json' };
 import generatedLands from './generated/lands.json' with { type: 'json' };
 import { buildPreset } from './presets.ts';
 
-// Canonical catalog: content/ is the source of truth (853 cards, 74 heroes, 44 lands).
+// Canonical catalog: content/ is the source of truth (798 cards, 74 heroes, 28 lands).
 // Regenerate the bundle with `pnpm --filter @card-wars/content generate`
 // (tools/build-catalog.mjs); manual edits to generated JSON are overwritten.
 

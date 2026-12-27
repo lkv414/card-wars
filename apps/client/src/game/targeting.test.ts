@@ -199,19 +199,16 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
 
   it('filters own_hand_card by nameContains, landType, and already collected ids', () => {
     const view = makeMockView(['p1', 'p2'], 'p1');
-    const pumpkinCard = cards.find((c) => c.name.toLowerCase().includes('тыква'))!;
-    const otherCard = cards.find((c) => !c.name.toLowerCase().includes('тыква') && c.landType !== pumpkinCard.landType)!;
+    const pigCard = cards.find((c) => c.name.toLowerCase().includes('свинья'))!;
+    const otherCard = cards.find((c) => !c.name.toLowerCase().includes('свинья') && c.landType !== pigCard.landType)!;
     view.myHand = [
-      { instanceId: 'h1', cardId: pumpkinCard.id },
+      { instanceId: 'h1', cardId: pigCard.id },
       { instanceId: 'h2', cardId: otherCard.id },
     ];
 
-    // discardFromHandName on tykvovik-peredovik-120493e propagates filter.nameContains
-    const state = startForActive(view, 'floop', 'c1', 'tykvovik-peredovik-120493e')!;
-    expect(state.asks[0]!.filter?.nameContains).toBe('тыква');
-    expect(validTargets(view, state.asks[0]!, state.sourceInstanceId, [])).toEqual([
-      { kind: 'card', instanceId: 'h1' },
-    ]);
+    expect(
+      validTargets(view, { kind: 'own_hand_card', filter: { nameContains: 'свинья' } }, null, []),
+    ).toEqual([{ kind: 'card', instanceId: 'h1' }]);
 
     // landType filter on hand cards
     expect(
@@ -299,7 +296,7 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
     expect(selectActiveAsk(view, null)).toBeNull();
 
     view.pending = null;
-    const active = startForActive(view, 'floop', 'c1', 'tykvovik-peredovik-120493e')!;
+    const active = startForActive(view, 'floop', 'c1', 'bald-squatter-4cf7511')!;
     expect(selectActiveAsk(view, active)?.kind).toBe('own_hand_card');
   });
 
@@ -488,9 +485,9 @@ describe('Store tokenRemovalDraft, laneCloseUp & isPossumDiscardPending', () => 
     view.pending = {
       player: 'p1',
       kind: 'effect_step',
-      askIndex: 1,
-      askCount: 2,
-      cardId: 'miss-vampiya-42fcb3d',
+      askIndex: 0,
+      askCount: 1,
+      cardId: 'frostbitten-98c4682',
       abilityIndex: 0,
       askKind: 'token_removal',
       tokenRemoval: {

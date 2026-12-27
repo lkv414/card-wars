@@ -24,58 +24,6 @@
     "absorb": true
   },
   {
-    "id": "adovyy-golem-b0d5783",
-    "name": "Адовый голем",
-    "type": "creature",
-    "cost": 3,
-    "landType": "sand",
-    "image": "/content/cards/halloween/adovyy-golem-b0d5783.webp",
-    "attack": 5,
-    "defense": 6,
-    "description": "Адовый голем стоит на 1 действие\nменьше, за каждое существо\nуничтоженное в этом ходу.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "cost_mod",
-          "self": true,
-          "amount": {
-            "kind": "per_counter",
-            "counter": "creature_died",
-            "scope": "all",
-            "amount": -1
-          }
-        },
-        "text": "Адовый голем стоит на 1 действие меньше, за каждое существо уничтоженное в этом ходу."
-      }
-    ]
-  },
-  {
-    "id": "adskie-semena-zla-d16f1ed",
-    "name": "Адские семена зла",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/adskie-semena-zla-d16f1ed.webp",
-    "description": "Выбранное существо получает +2 к атаке в этот ход за каждое существо, которое было уничтожено в соседней зоне в этом ходу.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "each_creature_moved_this_turn"
-          },
-          "stat": "attack",
-          "amount": 2,
-          "duration": "this_turn"
-        },
-        "text": "Выбранное существо получает +2 к атаке в этот ход за каждое существо, которое было уничтожено в соседней зоне в этом ходу."
-      }
-    ]
-  },
-  {
     "id": "aeromancer-dbdf045",
     "name": "Аэромант",
     "type": "creature",
@@ -495,30 +443,6 @@
       }
     ],
     "deckSet": "bubblegum"
-  },
-  {
-    "id": "arkhitektor-snovideniy-da704de",
-    "name": "Архитектор сновидений",
-    "type": "creature",
-    "cost": 1,
-    "landType": "blue",
-    "image": "/content/cards/halloween/arkhitektor-snovideniy-da704de.webp",
-    "attack": 2,
-    "defense": 6,
-    "description": "Когда архитектор сновидений входит в игру,\nвыбранное существо не наносит урон,\nдо начала твоего следующего хода.\n\nЕсли архитектор сновидений находится на земле\nпризраков, то верни в подготовленное положение\nсущество под твоим контролем.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_enters_play",
-        "mechanic": "dream_architect_enters",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "text": "Когда архитектор сновидений входит в игру, выбранное существо не наносит урон, до начала твоего следующего хода. Если архитектор сновидений находится на земле призраков, то верни в подготовленное положение существо под твоим контролем."
-      }
-    ]
   },
   {
     "id": "ascension-silo-bf8b0d9",
@@ -1540,25 +1464,6 @@
       }
     ],
     "deckSet": "КИКСТАРТЕР"
-  },
-  {
-    "id": "blago-prizrachnoe-92c8450",
-    "name": "Благо призрачное",
-    "type": "creature",
-    "cost": 1,
-    "landType": "blue",
-    "image": "/content/cards/halloween/blago-prizrachnoe-92c8450.webp",
-    "attack": 2,
-    "defense": 5,
-    "description": "ФЛЮП >>> Положи любую карту\nс призраком из твоего сброса\nна верх колоды.\nЕсли благо призрачное находится на\nземле призраков, то возьми карту.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "mechanic": "ghostly_blessing_active",
-        "text": "ФЛЮП >>> Положи любую карту с призраком из твоего сброса на верх колоды. Если благо призрачное находится на земле призраков, то возьми карту."
-      }
-    ]
   },
   {
     "id": "blind-see-eye-6692a64",
@@ -6394,123 +6299,6 @@
     "deckSet": "КИКСТАРТЕР"
   },
   {
-    "id": "demonic-rage-amulet-139e097",
-    "name": "Амулет демонической ярости",
-    "type": "spell",
-    "cost": 2,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/demonic-rage-amulet-139e097.webp",
-    "description": "Уничтожь выбранное существо.\nНанеси противнику урон,\nравный атаке выбранного существа.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "chain_damage",
-        "params": {
-          "chain": [
-            3,
-            2,
-            1
-          ]
-        },
-        "text": "Уничтожь выбранное существо. Нанеси противнику урон, равный атаке выбранного существа.",
-        "targets": [
-          {
-            "kind": "opponent_creature"
-          },
-          {
-            "kind": "opponent_creature"
-          },
-          {
-            "kind": "opponent_creature"
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": "demonicheskaya-moshch-e71227c",
-    "name": "Демоническая мощь",
-    "type": "spell",
-    "cost": 1,
-    "landType": "blue",
-    "image": "/content/cards/halloween/demonicheskaya-moshch-e71227c.webp",
-    "description": "Твои существа получают +2 к атаке\nв этом ходу. Уничтожь сколько угодно\nсуществ под твоим контролем. Твои\nсущества получают дополнительно\n+2 к атаке в этом ходу за каждое\nуничтоженное таким образом.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "stat": "attack",
-          "amount": {
-            "kind": "per_counter",
-            "counter": "spell_cast",
-            "scope": "own",
-            "amount": 2
-          },
-          "duration": "this_turn"
-        },
-        "text": "Твои существа получают +2 к атаке в этом ходу. Уничтожь сколько угодно существ под твоим контролем. Твои существа получают дополнительно +2 к атаке в этом ходу за каждое уничтоженное таким образом.",
-        "targets": [
-          {
-            "kind": "own_creature"
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": "demonicheskie-spirali-617b132",
-    "name": "Демонические спирали",
-    "type": "spell",
-    "cost": 1,
-    "landType": "lava",
-    "image": "/content/cards/halloween/demonicheskie-spirali-617b132.webp",
-    "description": "Нанеси 6 урона выбранному существу.\nЕсли оно уничтожается этим\nспособом, получи 1 действие.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "demonic_spirals_damage",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "text": "Нанеси 6 урона выбранному существу. Если оно уничтожается этим способом, получи 1 действие."
-      }
-    ]
-  },
-  {
-    "id": "demonolopendara-272c40a",
-    "name": "Демонолопендара",
-    "type": "creature",
-    "cost": 1,
-    "landType": "lava",
-    "image": "/content/cards/halloween/demonolopendara-272c40a.webp",
-    "attack": 1,
-    "defense": 4,
-    "description": "Когда первый раз за ход, уничтожается существо под твоим контролем,\nподожгите соперника дважды.\n(В начале хода каждого игрока он получает\n1 урон за каждый жетон ожога.)",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_death",
-        "conditions": [
-          {
-            "kind": "if_payload_player_self"
-          }
-        ],
-        "text": "Когда первый раз за ход, уничтожается существо под твоим контролем, подожгите соперника дважды. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)",
-        "mechanic": "demonolopendara_burn"
-      }
-    ]
-  },
-  {
     "id": "dessertation-ed1ad82",
     "name": "Десертационная",
     "type": "building",
@@ -6752,31 +6540,6 @@
         },
         "text": "ФЛЮП >>> Сними 2 урона с любого существа на соседней земле (либо сними 2 урона с каждого твоего существа, если количество урона, нанесённого доктору Мягкенштейну, равно 5 или больше).",
         "cost": 0
-      }
-    ]
-  },
-  {
-    "id": "doktor-vlad-myagkiy-1ad0233",
-    "name": "Доктор Влад Мягкий",
-    "type": "creature",
-    "cost": 2,
-    "landType": "good",
-    "image": "/content/cards/halloween/doktor-vlad-myagkiy-1ad0233.webp",
-    "attack": 1,
-    "defense": 9,
-    "description": "ФЛЮП >>> Сними 2 урона со всех своих существ, если количество урона, нанесенного доктору владу мягкому, равно 5 или больше, твои существа получают +2 к атаке в этом ходу.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "effect": {
-          "op": "heal",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "amount": 2
-        },
-        "text": "ФЛЮП >>> Сними 2 урона со всех своих существ, если количество урона, нанесенного доктору владу мягкому, равно 5 или больше, твои существа получают +2 к атаке в этом ходу."
       }
     ]
   },
@@ -7633,56 +7396,6 @@
         "kind": "passive",
         "mechanic": "fancy_armadillo_cost",
         "text": "Если ты разыграл существо стоимостью 2 или больше в этот ход, ты можешь разыграть утончённого броненосца бесплатно."
-      }
-    ]
-  },
-  {
-    "id": "fantomnyy-mladenets-cf9c417",
-    "name": "Фантомный младенец",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/fantomnyy-mladenets-cf9c417.webp",
-    "attack": 1,
-    "defense": 2,
-    "description": "+3 к атаке, если соперник не контролирует существо в этой зоне.\nЕсли Фантомный младенец находится на земле призраков, то он получает +2 к атаке дополнительно.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": 3,
-          "duration": "aura",
-          "conditions": [
-            {
-              "kind": "while_lane_empty_opponent"
-            }
-          ]
-        },
-        "text": "+3 к атаке, если соперник не контролирует существо в этой зоне."
-      },
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": 2,
-          "duration": "aura",
-          "conditions": [
-            {
-              "kind": "while_on_land_type",
-              "landType": "lava"
-            }
-          ]
-        },
-        "text": "Если Фантомный младенец находится на земле призраков, то он получает +2 к атаке дополнительно."
       }
     ]
   },
@@ -9443,23 +9156,6 @@
     "deckSet": "lsp"
   },
   {
-    "id": "gazy-tykvy-3030da3",
-    "name": "Газы тыквы",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/gazy-tykvy-3030da3.webp",
-    "description": "Раскрой 3 карты твоей колоды.\nЕсли среди них есть карты с тыквой,\nто возьми 1, а остальные сбрось.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "pumpkin_gas_reveal",
-        "text": "Раскрой 3 карты твоей колоды. Если среди них есть карты с тыквой, то возьми 1, а остальные сбрось."
-      }
-    ]
-  },
-  {
     "id": "general-ice-cream-4ca8e40",
     "name": "Генерал Морожбан",
     "type": "creature",
@@ -10062,25 +9758,6 @@
     "rumble": true
   },
   {
-    "id": "graf-drakula-dd2208d",
-    "name": "Граф Дракула",
-    "type": "creature",
-    "cost": 2,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/graf-drakula-dd2208d.webp",
-    "attack": 1,
-    "defense": 8,
-    "description": "Когда граф Дракула наносит урон,\nнанеси его всем существам под\nконтролем соперника, а также сними\nс него столько урона, сколько он нанес.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_damage_dealt",
-        "mechanic": "count_dracula_lifesteal",
-        "text": "Когда граф Дракула наносит урон, нанеси его всем существам под контролем соперника, а также сними с него столько урона, сколько он нанес."
-      }
-    ]
-  },
-  {
     "id": "grape-butt-2c58a74",
     "name": "Виноградный попец",
     "type": "spell",
@@ -10379,31 +10056,6 @@
         },
         "text": "Потрать 1 действие >>> Верни случайное болотное существо из твоего сброса на руку.",
         "cost": 1
-      }
-    ]
-  },
-  {
-    "id": "grimuar-dush-dd024c0",
-    "name": "Гримуар душ",
-    "type": "spell",
-    "cost": 1,
-    "landType": "sand",
-    "image": "/content/cards/halloween/grimuar-dush-dd024c0.webp",
-    "description": "Возьми 1 карту за каждое уничтоженное существо под вашим контролем в этом ходу.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "draw_cards",
-          "count": {
-            "kind": "per_counter",
-            "counter": "creature_died",
-            "scope": "own",
-            "amount": 1
-          }
-        },
-        "text": "Возьми 1 карту за каждое уничтоженное существо под вашим контролем в этом ходу."
       }
     ]
   },
@@ -11969,60 +11621,6 @@
     "deckSet": "PC"
   },
   {
-    "id": "ispytanie-dukha-f8582ec",
-    "name": "Испытание духа",
-    "type": "spell",
-    "cost": 1,
-    "landType": "lava",
-    "image": "/content/cards/halloween/ispytanie-dukha-f8582ec.webp",
-    "description": "Открой 2 верхние карты своей колоды. Сбрось 1 и разыграй другую бесплатно. Если у тебя на руке только карты с призраками, ты можешь разыграть сброшенную карту.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "spirit_trial_reveal",
-        "text": "Открой 2 верхние карты своей колоды. Сбрось 1 и разыграй другую бесплатно. Если у тебя на руке только карты с призраками, ты можешь разыграть сброшенную карту."
-      }
-    ]
-  },
-  {
-    "id": "izbushka-tykvovodov-59bc725",
-    "name": "Избушка тыквоводов",
-    "type": "building",
-    "cost": 5,
-    "landType": "corn",
-    "image": "/content/cards/halloween/izbushka-tykvovodov-59bc725.webp",
-    "description": "Стоимость избушки тыквоводов уменьшается на 1 за каждую разыгранную карту с тыквой в этом ходу.\nТвое существо в этой зоне получает +2 к атаке и +2 к здоровью.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_lane_own_creature"
-          },
-          "stat": "attack",
-          "amount": 2,
-          "duration": "aura"
-        },
-        "text": "Твоё существо в этой зоне получает +2 к атаке."
-      },
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_lane_own_creature"
-          },
-          "stat": "defense",
-          "amount": 2,
-          "duration": "aura"
-        },
-        "text": "Твоё существо в этой зоне получает +2 к защите."
-      }
-    ]
-  },
-  {
     "id": "izvayanie-byka-e984cf0",
     "name": "Изваяние быка",
     "type": "spell",
@@ -12274,28 +11872,6 @@
     ]
   },
   {
-    "id": "khladnaya-tykva-6d49939",
-    "name": "Хладная Тыква",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/khladnaya-tykva-6d49939.webp",
-    "description": "Выбранное существо получает +1 к атаке\n(либо +2, если оно находится на земле с\nжетоном мороза, если оно еще и с тыквой,\nто дополнительно получает +2 к атаке).",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "frost_pumpkin_buff",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "text": "Выбранное существо получает +1 к атаке (либо +2, если оно находится на земле с жетоном мороза, если оно еще и с тыквой, то дополнительно получает +2 к атаке)."
-      }
-    ]
-  },
-  {
     "id": "kingdom-defender-b49d559",
     "name": "Защитник королевства",
     "type": "creature",
@@ -12438,61 +12014,6 @@
     "deckSet": "КИКСТАРТЕР"
   },
   {
-    "id": "koshmarnyy-soldat-dukh-64a413b",
-    "name": "Кошмарный солдат-дух",
-    "type": "creature",
-    "cost": 1,
-    "landType": "blue",
-    "image": "/content/cards/halloween/koshmarnyy-soldat-dukh-64a413b.webp",
-    "attack": 1,
-    "defense": 9,
-    "description": "+3 к атаке за каждое соседнее существо.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": {
-            "kind": "per_target",
-            "target": {
-              "kind": "adjacent_creatures"
-            },
-            "amount": 3
-          },
-          "duration": "aura"
-        },
-        "text": "+3 к атаке за каждое соседнее существо."
-      }
-    ]
-  },
-  {
-    "id": "kozlik-satany-e606e8e",
-    "name": "Козлик Сатаны",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/kozlik-satany-e606e8e.webp",
-    "attack": 1,
-    "defense": 4,
-    "description": "Когда первый раз за ход козлик\nСатаны уничтожается, возьми 2 карты.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_death",
-        "oncePerTurn": true,
-        "effect": {
-          "op": "draw_cards",
-          "count": 2
-        },
-        "text": "Когда первый раз за ход козлик Сатаны уничтожается, возьми 2 карты."
-      }
-    ]
-  },
-  {
     "id": "krepost-s-kupolom-e754bf0",
     "name": "Крепость с куполом",
     "type": "building",
@@ -12528,31 +12049,6 @@
     "deckSet": "2v2"
   },
   {
-    "id": "krov-vampira-7ce3e8f",
-    "name": "Кровь вампира",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/krov-vampira-7ce3e8f.webp",
-    "description": "Каждое существо под твоим контролем,\nкоторое получило урон в этом ходу,\nполучает +2 к атаке в этот ход.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "each_own_creature_damaged"
-          },
-          "stat": "attack",
-          "amount": 2,
-          "duration": "this_turn"
-        },
-        "text": "Каждое существо под твоим контролем, которое получило урон в этом ходу, получает +2 к атаке в этот ход."
-      }
-    ]
-  },
-  {
     "id": "krutetskaya-tasovka-1fa3baa",
     "name": "Крутетская тасовка",
     "type": "spell",
@@ -12569,38 +12065,6 @@
       }
     ],
     "deckSet": "КИКСТАРТЕР"
-  },
-  {
-    "id": "kultist-golovorez-9deaaf7",
-    "name": "Культист головорез",
-    "type": "creature",
-    "cost": 1,
-    "landType": "blue",
-    "image": "/content/cards/halloween/kultist-golovorez-9deaaf7.webp",
-    "attack": 2,
-    "defense": 6,
-    "description": "Когда культист головорез входит в игру,\nуничтожь выбранное флюпнутое существо.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_enters_play",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": 2,
-          "duration": "this_turn"
-        },
-        "conditions": [
-          {
-            "kind": "if_payload_replacing"
-          }
-        ],
-        "text": "Когда культист головорез входит в игру, уничтожь выбранное флюпнутое существо."
-      }
-    ]
   },
   {
     "id": "lab-assistant-5962f16",
@@ -12836,26 +12300,6 @@
     "deckSet": "КИКСТАРТЕР"
   },
   {
-    "id": "legion-fantomov-89f5327",
-    "name": "Легион фантомов",
-    "type": "creature",
-    "cost": 2,
-    "landType": "corn",
-    "image": "/content/cards/halloween/legion-fantomov-89f5327.webp",
-    "attack": 2,
-    "defense": 10,
-    "description": "Когда легион фантомов входит в игру, можешь вернуть\nна руку владельца выбранное сущесвто в этой зоне.\nЕсли легион фантомов находится на земле призраков,\nто владелец должен также сбросить это существо.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_enters_play",
-        "optional": true,
-        "mechanic": "phantom_legion_bounce",
-        "text": "Когда легион фантомов входит в игру, можешь вернуть на руку владельца выбранное сущесвто в этой зоне. Если легион фантомов находится на земле призраков, то владелец должен также сбросить это существо."
-      }
-    ]
-  },
-  {
     "id": "lieutenant-mushroom-bfd8de5",
     "name": "Лейтенант Мухомор",
     "type": "creature",
@@ -13003,56 +12447,6 @@
           "amount": 1
         },
         "text": "Когда Статичный поп-десант вступает в игру, перемести его на пустую землю. Его нельзя заменить. В начале своего следующего хода нанеси 1 урон своему герою."
-      }
-    ]
-  },
-  {
-    "id": "likho-besoglazoe-11146c9",
-    "name": "Лихо бесоглазое",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/likho-besoglazoe-11146c9.webp",
-    "attack": 1,
-    "defense": 5,
-    "description": "Когда первый раз за ход лихо бесоглазое\nуничтожается, верни его на руку.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_death",
-        "oncePerTurn": true,
-        "mechanic": "self_rescue_on_death",
-        "params": {
-          "destination": "hand"
-        },
-        "text": "Когда первый раз за ход лихо бесоглазое уничтожается, верни его на руку."
-      }
-    ]
-  },
-  {
-    "id": "lilit-7a33e47",
-    "name": "Лилит",
-    "type": "creature",
-    "cost": 1,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/lilit-7a33e47.webp",
-    "attack": 2,
-    "defense": 7,
-    "description": "Уничтожь лилит >>> уничтожь другое существо в этой зоне.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "additionalCost": {
-          "destroySelf": true
-        },
-        "effect": {
-          "op": "destroy",
-          "target": {
-            "kind": "this_lane_opponent_creature"
-          }
-        },
-        "text": "Уничтожь лилит >>> уничтожь другое существо в этой зоне."
       }
     ]
   },
@@ -13774,61 +13168,6 @@
       }
     ],
     "deckSet": "bubblegum"
-  },
-  {
-    "id": "miss-vampiya-42fcb3d",
-    "name": "Мисс вампия",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/miss-vampiya-42fcb3d.webp",
-    "attack": 1,
-    "defense": 5,
-    "description": "В начале твоего хода можешь вернуть\nмисс вампию на руку владельца.\nТогда сними с выбранного существа\nпод твоим контролем до 3 урона.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "start_of_turn",
-        "optional": true,
-        "targets": [
-          {
-            "kind": "own_creature"
-          },
-          {
-            "kind": "token_removal",
-            "tokenRemoval": {
-              "mode": "up_to_n",
-              "tokenTypes": [
-                "damage"
-              ],
-              "min": 0,
-              "max": 3,
-              "targetRef": {
-                "kind": "choice",
-                "index": 0
-              }
-            },
-            "label": "Сними до 3 урона"
-          }
-        ],
-        "effect": [
-          {
-            "op": "return_to_owner",
-            "target": {
-              "kind": "this_creature"
-            }
-          },
-          {
-            "op": "remove_tokens",
-            "removal": {
-              "kind": "choice",
-              "index": 1
-            }
-          }
-        ],
-        "text": "В начале твоего хода можешь вернуть мисс вампию на руку владельца. Тогда сними с выбранного существа под твоим контролем до 3 урона."
-      }
-    ]
   },
   {
     "id": "mochaccino-artillerist-88ec110",
@@ -14943,30 +14282,6 @@
     "deckSet": "PC"
   },
   {
-    "id": "ognemingo-prizrachnyy-tkach-132bee3",
-    "name": "Огнеминго, призрачный ткач",
-    "type": "creature",
-    "cost": 1,
-    "landType": "lava",
-    "image": "/content/cards/halloween/ognemingo-prizrachnyy-tkach-132bee3.webp",
-    "attack": 2,
-    "defense": 8,
-    "description": "ФЛЮП >>> Подожжи выбранное существо. Если огнеминго, призрачный ткач находится на земле призраков, то также подожжи соперника.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "mechanic": "burn_creature_and_lava_opponent",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "text": "ФЛЮП >>> Подожги выбранное существо. Если огнеминго, призрачный ткач находится на земле призраков, то также подожги соперника."
-      }
-    ]
-  },
-  {
     "id": "ogre-braces-e1c6992",
     "name": "Брекеты огра",
     "type": "spell",
@@ -15219,23 +14534,6 @@
         "additionalCost": {
           "destroySelf": true
         }
-      }
-    ]
-  },
-  {
-    "id": "ostrov-cherepa-vampira-6fb18a6",
-    "name": "Остров Черепа Вампира",
-    "type": "building",
-    "cost": 1,
-    "landType": "sand",
-    "image": "/content/cards/halloween/ostrov-cherepa-vampira-6fb18a6.webp",
-    "description": "Потрать 1 действие, ФЛЮП >>> Если эта земля не пустая, то существо на этой земле получает поглощение. Вскрывай карты с верха колоды, пока не откроешь существо, затем разыграй его на эту землю бесплатно и перетасуй остальные вскрытые карты в колоду.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 1,
-        "mechanic": "vampire_skull_island_summon",
-        "text": "Потрать 1 действие, ФЛЮП >>> Если эта земля не пустая, то существо на этой земле получает поглощение. Вскрывай карты с верха колоды, пока не откроешь существо, затем разыграй его на эту землю бесплатно и перетасуй остальные вскрытые карты в колоду."
       }
     ]
   },
@@ -15739,43 +15037,6 @@
     ],
     "deckSet": "ЗЛ",
     "rumble": true
-  },
-  {
-    "id": "peschanyy-vampir-db7bfcd",
-    "name": "Песчаный вампир",
-    "type": "creature",
-    "cost": 1,
-    "landType": "sand",
-    "image": "/content/cards/halloween/peschanyy-vampir-db7bfcd.webp",
-    "attack": 2,
-    "defense": 6,
-    "description": "В начале своего хода можешь вернуть песчаного вампира на руку владельца. Тогда нанеси 2 урона всем существам под контролем соперника, и ты восстанавливаешь столько же здоровья, сколько нанес урона.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "start_of_turn",
-        "optional": true,
-        "mechanic": "sand_vampire_bounce_drain",
-        "text": "В начале своего хода можешь вернуть песчаного вампира на руку владельца. Тогда нанеси 2 урона всем существам под контролем соперника, и ты восстанавливаешь столько же здоровья, сколько нанес урона."
-      }
-    ]
-  },
-  {
-    "id": "pesn-tykovki-4ffad69",
-    "name": "Песнь тыковки",
-    "type": "spell",
-    "cost": 1,
-    "landType": "ice",
-    "image": "/content/cards/halloween/pesn-tykovki-4ffad69.webp",
-    "description": "Заморозь по 1 выбранной земле каждого игрока, если ты заморозил землю с существом с тыквой, то возьми 2 карты.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "pumpkin_song_freeze",
-        "text": "Заморозь по 1 выбранной земле каждого игрока, если ты заморозил землю с существом с тыквой, то возьми 2 карты."
-      }
-    ]
   },
   {
     "id": "phoenix-fire-eab79bc",
@@ -16414,28 +15675,6 @@
     ]
   },
   {
-    "id": "pogloshchenie-krovi-7a775a3",
-    "name": "Поглощение крови",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/pogloshchenie-krovi-7a775a3.webp",
-    "description": "Сними Х урона с выбранного существа\nи возьми Х карт, где Х стоимость\nвыбранного существа.\nУдали эту карту из игры.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "blood_drain_cost_heal",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "text": "Сними Х урона с выбранного существа и возьми Х карт, где Х стоимость выбранного существа. Удали эту карту из игры."
-      }
-    ]
-  },
-  {
     "id": "polezhalyy-dvor-76c53e3",
     "name": "Полежалый двор",
     "type": "building",
@@ -16545,31 +15784,6 @@
       }
     ],
     "deckSet": "PC"
-  },
-  {
-    "id": "polya-khaosa-b7f11ae",
-    "name": "Поля хаоса",
-    "type": "spell",
-    "cost": 1,
-    "landType": "corn",
-    "image": "/content/cards/halloween/polya-khaosa-b7f11ae.webp",
-    "description": "Выбери 2 существ с призрак под твоим контролем. Нанесите урон, равный сумме их атак.\n(Но не больше 8.)",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "chaos_fields_ghost_strike",
-        "targets": [
-          {
-            "kind": "own_creature"
-          },
-          {
-            "kind": "own_creature"
-          }
-        ],
-        "text": "Выбери 2 существ с призрак под твоим контролем. Нанесите урон, равный сумме их атак. (Но не больше 8.)"
-      }
-    ]
   },
   {
     "id": "pony-971f97f",
@@ -16698,31 +15912,6 @@
       }
     ],
     "deckSet": "PC"
-  },
-  {
-    "id": "posokh-krovoprolitiya-96cff0d",
-    "name": "Посох кровопролития",
-    "type": "spell",
-    "cost": 1,
-    "landType": "swamp",
-    "image": "/content/cards/halloween/posokh-krovoprolitiya-96cff0d.webp",
-    "description": "Добавь урона выбранному существу под твоим контролем, пока у него не останется 1 защита.\nНанеси 1 урон сопернику за каждый добавленный урон.\n(Но не больше 8)",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "text": "Добавь урона выбранному существу под твоим контролем, пока у него не останется 1 защита. Нанеси 1 урон сопернику за каждый добавленный урон. (Но не больше 8)",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "mechanic": "damage_until_def",
-        "params": {
-          "floor": 1
-        }
-      }
-    ]
   },
   {
     "id": "power-crystal-66f712a",
@@ -16924,135 +16113,6 @@
     "deckSet": "2v2"
   },
   {
-    "id": "printsessa-vampirsha-8a55919",
-    "name": "Принцесса вампирша",
-    "type": "creature",
-    "cost": 1,
-    "landType": "swamp",
-    "image": "/content/cards/halloween/printsessa-vampirsha-8a55919.webp",
-    "attack": 2,
-    "defense": 7,
-    "description": "Поглощение\nКогда принцесса вампирша входит\nв игру, сними все жетоны урона\nс соседнего существа.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_enters_play",
-        "mechanic": "vampire_princess_full_heal",
-        "targets": [
-          {
-            "kind": "adjacent_creature"
-          }
-        ],
-        "text": "Поглощение Когда принцесса вампирша входит в игру, сними все жетоны урона с соседнего существа."
-      }
-    ],
-    "absorb": true
-  },
-  {
-    "id": "prizrachnaya-lavina-7f71382",
-    "name": "Призрачная лавина",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/prizrachnaya-lavina-7f71382.webp",
-    "description": "Нанеси 2 урона каждому существу под контролем соперника на земле с жетоном мороза, существа с призраками под вашем контролем на землях без жетонов мороза, получают +2 к атаке.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "ghostly_avalanche_effect",
-        "text": "Нанеси 2 урона каждому существу под контролем соперника на земле с жетоном мороза, существа с призраками под вашем контролем на землях без жетонов мороза, получают +2 к атаке."
-      }
-    ]
-  },
-  {
-    "id": "prizrachnaya-pechnaya-84b90dc",
-    "name": "Призрачная печная",
-    "type": "building",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/prizrachnaya-pechnaya-84b90dc.webp",
-    "description": "Когда горящее существо под контролем соперника в этой зоне покидает игру, подожги владельца того существа, если призрачная печная находится под землей призраков, то подожги соперника еще раз.\n(В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_leave_play",
-        "text": "Когда горящее существо под контролем соперника в этой зоне покидает игру, подожги владельца того существа, если призрачная печная находится под землей призраков, то подожги соперника еще раз. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)",
-        "mechanic": "prizrachnaya_pechnaya_burn"
-      }
-    ]
-  },
-  {
-    "id": "prizrachnyy-angel-1cf5c13",
-    "name": "Призрачный ангел",
-    "type": "creature",
-    "cost": 1,
-    "landType": "ice",
-    "image": "/content/cards/halloween/prizrachnyy-angel-1cf5c13.webp",
-    "attack": 2,
-    "defense": 7,
-    "description": "ФЛЮП >>> Сними 1 урон с каждого твоего существа за каждую землю с жетоном мороза под контролем игроков. Если призрачный ангел находится на земле призраков, то ты восстанавливаешь 3 урона.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "mechanic": "per_creature_heal_or_damage",
-        "text": "ФЛЮП >>> Сними 1 урон с каждого твоего существа за каждую землю с жетоном мороза под контролем игроков. Если призрачный ангел находится на земле призраков, то ты восстанавливаешь 3 урона."
-      }
-    ]
-  },
-  {
-    "id": "prizrachnyy-zaychik-d6ae113",
-    "name": "Призрачный зайчик",
-    "type": "creature",
-    "cost": 1,
-    "landType": "ice",
-    "image": "/content/cards/halloween/prizrachnyy-zaychik-d6ae113.webp",
-    "attack": 4,
-    "defense": 4,
-    "description": "Уничтожь призрачного зайчика >>> Заморозь выбранную землю. Если призрачный зайчик был на земле призраков, то заморозь 3 выбранные земли.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "additionalCost": {
-          "destroySelf": true
-        },
-        "mechanic": "ghost_bunny_freeze",
-        "targets": [
-          {
-            "kind": "landscape"
-          }
-        ],
-        "text": "Уничтожь призрачного зайчика >>> Заморозь выбранную землю. Если призрачный зайчик был на земле призраков, то заморозь 3 выбранные земли."
-      }
-    ]
-  },
-  {
-    "id": "prizrak-bigfuta-89617ab",
-    "name": "Призрак Бигфута",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/prizrak-bigfuta-89617ab.webp",
-    "attack": 1,
-    "defense": 4,
-    "description": "ФЛЮП >>> Переверни лицевой стороной\nвверх выбранную перевёрнутую землю\nпод твоим контролем, если ты перевернул\nземлю призраков, возьми 1 карту.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "mechanic": "bigfoot_ghost_unflip_land",
-        "targets": [
-          {
-            "kind": "own_landscape"
-          }
-        ],
-        "text": "ФЛЮП >>> Переверни лицевой стороной вверх выбранную перевёрнутую землю под твоим контролем, если ты перевернул землю призраков, возьми 1 карту."
-      }
-    ]
-  },
-  {
     "id": "prizrak-khizhiny-29b553d",
     "name": "Призрак хижины",
     "type": "building",
@@ -17214,30 +16274,6 @@
             }
           }
         ]
-      }
-    ]
-  },
-  {
-    "id": "pugashka-fcc3109",
-    "name": "Пугашка",
-    "type": "creature",
-    "cost": 1,
-    "landType": "good",
-    "image": "/content/cards/halloween/pugashka-fcc3109.webp",
-    "attack": 0,
-    "defense": 6,
-    "description": "ФЛЮП >>> Нанеси 1 урон сопернику.",
-    "abilities": [
-      {
-        "kind": "active",
-        "mechanic": "explosive_dude_cleave",
-        "targets": [
-          {
-            "kind": "lane_opponent_creature"
-          }
-        ],
-        "text": "ФЛЮП >>> Нанеси 1 урон сопернику.",
-        "cost": 0
       }
     ]
   },
@@ -17784,23 +16820,6 @@
       }
     ],
     "deckSet": "ЗЛ"
-  },
-  {
-    "id": "razveyatsya-dd59c95",
-    "name": "Развеяться!",
-    "type": "spell",
-    "cost": 1,
-    "landType": "ice",
-    "image": "/content/cards/halloween/razveyatsya-dd59c95.webp",
-    "description": "Заморозь 1 землю за каждое существо с призрак под вашим контролем.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "disperse_freeze_per_ghost",
-        "text": "Заморозь 1 землю за каждое существо с призрак под вашим контролем."
-      }
-    ]
   },
   {
     "id": "red-devil-c44e7eb",
@@ -18984,31 +18003,6 @@
     "deckSet": "2v2"
   },
   {
-    "id": "sansara-fa20e65",
-    "name": "Сансара",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/sansara-fa20e65.webp",
-    "description": "Поменяй местами двух существ под твоим контролем, если все существа под твоим контролем с призраками.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "min_attack_own"
-          },
-          "stat": "attack",
-          "amount": 2,
-          "duration": "this_turn"
-        },
-        "text": "Поменяй местами двух существ под твоим контролем, если все существа под твоим контролем с призраками."
-      }
-    ]
-  },
-  {
     "id": "scare-tower-cfdc4f1",
     "name": "Попугательная Вышка",
     "type": "building",
@@ -19901,23 +18895,6 @@
       }
     ],
     "deckSet": "КИКСТАРТЕР"
-  },
-  {
-    "id": "smerch-demonov-d38d7c4",
-    "name": "Смерч демонов",
-    "type": "spell",
-    "cost": 1,
-    "landType": "sand",
-    "image": "/content/cards/halloween/smerch-demonov-d38d7c4.webp",
-    "description": "Верни всех существ уничтоженных\nв этом ходу, которыми ты владеешь\nна руку.\nУдали эту карты из игры.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "demon_tornado_return_dead",
-        "text": "Верни всех существ уничтоженных в этом ходу, которыми ты владеешь на руку. Удали эту карты из игры."
-      }
-    ]
   },
   {
     "id": "smog-kotoryy-smog-9593bde",
@@ -21050,36 +20027,6 @@
       }
     ],
     "deckSet": "КИКСТАРТЕР"
-  },
-  {
-    "id": "svyataya-tykva-fd518f9",
-    "name": "Святая тыква!",
-    "type": "spell",
-    "cost": 1,
-    "landType": "corn",
-    "image": "/content/cards/halloween/svyataya-tykva-fd518f9.webp",
-    "description": "Каждое твоё существо получает +1 к атаке в этом ходу за каждую перевёрнутую лицевой стороной вниз землю в игре. А существа с тыквами дополнительно получают еще +1 к атаке в этом ходу.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "stat": "attack",
-          "amount": {
-            "kind": "per_lands",
-            "where": "all",
-            "flipped": true,
-            "amount": 1
-          },
-          "duration": "this_turn"
-        },
-        "text": "Каждое твоё существо получает +1 к атаке в этом ходу за каждую перевёрнутую лицевой стороной вниз землю в игре. А существа с тыквами дополнительно получают еще +1 к атаке в этом ходу."
-      }
-    ]
   },
   {
     "id": "swamp-angel-banshee-bb7726d",
@@ -22506,232 +21453,6 @@
     "deckSet": "2v2"
   },
   {
-    "id": "tykvennaya-sakharnaya-vata-e905418",
-    "name": "Тыквенная сахарная вата",
-    "type": "spell",
-    "cost": 1,
-    "landType": "good",
-    "image": "/content/cards/halloween/tykvennaya-sakharnaya-vata-e905418.webp",
-    "description": "Сними с выбранного существа под твоим контролем 3 урона или меньше. Если выбранное существо с тыквой, то положи на него ⚔.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "heal",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "amount": 3
-        },
-        "text": "Сними с выбранного существа под твоим контролем 3 урона или меньше. Если выбранное существо с тыквой, то положи на него ⚔.",
-        "targets": [
-          {
-            "kind": "own_creature"
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": "tykvennyy-angel-3067e88",
-    "name": "Тыквенный ангел",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/tykvennyy-angel-3067e88.webp",
-    "attack": 0,
-    "defense": 7,
-    "description": "Пока количество урона нанесённого\nТыквенному ангелу, равно 3 или больше,\nон получает +3 к атаке.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": 3,
-          "duration": "aura",
-          "conditions": [
-            {
-              "kind": "while_damage_exactly",
-              "amount": 3,
-              "scope": "self"
-            }
-          ]
-        },
-        "text": "Пока количество урона нанесённого Тыквенному ангелу, равно 3 или больше, он получает +3 к атаке."
-      }
-    ]
-  },
-  {
-    "id": "tykvennyy-skipetr-b2db0f3",
-    "name": "Тыквенный скипетр",
-    "type": "spell",
-    "cost": 1,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/tykvennyy-skipetr-b2db0f3.webp",
-    "description": "Твои 2 следующие карты с тыквой стоят на 1 действие меньше.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "pumpkin_scepter_discount",
-        "text": "Твои 2 следующие карты с тыквой стоят на 1 действие меньше."
-      }
-    ]
-  },
-  {
-    "id": "tykvolist-khranitel-4f96c3a",
-    "name": "Тыкволист хранитель",
-    "type": "creature",
-    "cost": 2,
-    "landType": "swamp",
-    "image": "/content/cards/halloween/tykvolist-khranitel-4f96c3a.webp",
-    "attack": 3,
-    "defense": 10,
-    "description": "Если у тебя в сбросе 10 или больше карт, то тыкволист хранитель стоит на 2 действия меньше.\nТвои существа с тыквами получают +2 к атаке.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "mechanic": "pumpkin_leaf_guardian",
-        "text": "Если у тебя в сбросе 10 или больше карт, то тыкволист хранитель стоит на 2 действия меньше. Твои существа с тыквами получают +2 к атаке."
-      }
-    ]
-  },
-  {
-    "id": "tykvorot-9d152be",
-    "name": "Тыкворот",
-    "type": "creature",
-    "cost": 1,
-    "landType": "swamp",
-    "image": "/content/cards/halloween/tykvorot-9d152be.webp",
-    "attack": 2,
-    "defense": 4,
-    "description": "+2 к защите за каждые 2 карты\nс тыквой в сбросе.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "mechanic": "pumpkin_mouth_def_aura",
-        "text": "+2 к защите за каждые 2 карты с тыквой в сбросе."
-      }
-    ]
-  },
-  {
-    "id": "tykvovik-peredovik-120493e",
-    "name": "Тыквовик-передовик",
-    "type": "creature",
-    "cost": 1,
-    "landType": "ice",
-    "image": "/content/cards/halloween/tykvovik-peredovik-120493e.webp",
-    "attack": 1,
-    "defense": 8,
-    "description": "Сбрось карту с тыквой, ФЛЮП >>>\nЗаморозь выбранную землю.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "additionalCost": {
-          "discardFromHandName": "тыква"
-        },
-        "effect": {
-          "op": "freeze_land",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "frozen": true
-        },
-        "targets": [
-          {
-            "kind": "landscape"
-          }
-        ],
-        "text": "Сбрось карту с тыквой, ФЛЮП >>> Заморозь выбранную землю."
-      }
-    ]
-  },
-  {
-    "id": "tykvozavr-reks-9598612",
-    "name": "Тыквозавр Рекс",
-    "type": "creature",
-    "cost": 1,
-    "landType": "good",
-    "image": "/content/cards/halloween/tykvozavr-reks-9598612.webp",
-    "attack": 2,
-    "defense": 7,
-    "description": "В начале твоего хода, если на тыквозавре Рексе есть жетоны урона, то возьми 1 карту и положи (1) на существо с тыквой.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "start_of_turn",
-        "effect": {
-          "op": "draw_cards",
-          "count": 1
-        },
-        "conditions": [
-          {
-            "kind": "while_damage_at_least",
-            "amount": 1,
-            "scope": "self"
-          }
-        ],
-        "text": "В начале твоего хода, если на тыквозавре Рексе есть жетоны урона, то возьми 1 карту и положи (1) на существо с тыквой."
-      }
-    ]
-  },
-  {
-    "id": "tykvubiytsa-87b40da",
-    "name": "Тыквубийца",
-    "type": "creature",
-    "cost": 1,
-    "landType": "corn",
-    "image": "/content/cards/halloween/tykvubiytsa-87b40da.webp",
-    "attack": 0,
-    "defense": 5,
-    "description": "ФЛЮП >>> нанеси 1 урона\nвыбранному существу. Сделай это\nпо разу за каждую карту с Тыквой в игре.",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "mechanic": "pumpkin_killer_damage",
-        "targets": [
-          {
-            "kind": "any_creature"
-          }
-        ],
-        "text": "ФЛЮП >>> нанеси 1 урона выбранному существу. Сделай это по разу за каждую карту с Тыквой в игре."
-      }
-    ]
-  },
-  {
-    "id": "udivitelnaya-nepauk-tykva-2748377",
-    "name": "Удивительная непаук-тыква",
-    "type": "creature",
-    "cost": 1,
-    "landType": "swamp",
-    "image": "/content/cards/halloween/udivitelnaya-nepauk-tykva-2748377.webp",
-    "attack": 1,
-    "defense": 7,
-    "description": "В начале твоего хода нанеси 1 урон\nвыбранному сопернику за каждые\n2 карты с тыквой в сбросе.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "start_of_turn",
-        "mechanic": "amazing_notspider_pumpkin",
-        "targets": [
-          {
-            "kind": "opponent_player"
-          }
-        ],
-        "text": "В начале твоего хода нанеси 1 урон выбранному сопернику за каждые 2 карты с тыквой в сбросе."
-      }
-    ]
-  },
-  {
     "id": "ultra-dog-92b69a0",
     "name": "Ультра Пёс",
     "type": "creature",
@@ -23056,28 +21777,6 @@
     "deckSet": "fiona"
   },
   {
-    "id": "vampirskaya-zhadnost-4bab33d",
-    "name": "Вампирская жадность",
-    "type": "spell",
-    "cost": 1,
-    "landType": "good",
-    "image": "/content/cards/halloween/vampirskaya-zhadnost-4bab33d.webp",
-    "description": "Выбери существо под своим контролем и нанеси ему Х урона, ваши существа получают +Х к атаке в этом ходу, где Х равен атаке выбранного существа.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "mechanic": "vampiric_greed_buff",
-        "targets": [
-          {
-            "kind": "own_creature"
-          }
-        ],
-        "text": "Выбери существо под своим контролем и нанеси ему Х урона, ваши существа получают +Х к атаке в этом ходу, где Х равен атаке выбранного существа."
-      }
-    ]
-  },
-  {
     "id": "vanilla-angel-cf913c3",
     "name": "Ванильный ангел",
     "type": "creature",
@@ -23210,31 +21909,6 @@
     "deckSet": "lsp"
   },
   {
-    "id": "voy-0a307f8",
-    "name": "Вой",
-    "type": "creature",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/voy-0a307f8.webp",
-    "attack": 0,
-    "defense": 6,
-    "description": "Нанеси выбранному существу под твоим контролем до 2 урона >>> Вой получает +1 к атаке за каждый нанесенный урон в этом ходу.\n(Используй до двух раз за твой ход)",
-    "abilities": [
-      {
-        "kind": "active",
-        "cost": 0,
-        "maxUsesPerTurn": 2,
-        "mechanic": "howl_self_buff",
-        "targets": [
-          {
-            "kind": "own_creature"
-          }
-        ],
-        "text": "Нанеси выбранному существу под твоим контролем до 2 урона >>> Вой получает +1 к атаке за каждый нанесенный урон в этом ходу. (Используй до двух раз за твой ход)"
-      }
-    ]
-  },
-  {
     "id": "vrubikamnerok-edf04bf",
     "name": "ВрубиКаМнеРок!",
     "type": "spell",
@@ -23261,54 +21935,6 @@
           }
         ],
         "text": "Переверни лицевой стороной вниз выбранную землю до начала твоего следующего хода."
-      }
-    ]
-  },
-  {
-    "id": "vrubimkapotykve-751e435",
-    "name": "ВрубимКаПоТыкве",
-    "type": "spell",
-    "cost": 0,
-    "landType": "rainbow",
-    "image": "/content/cards/halloween/vrubimkapotykve-751e435.webp",
-    "description": "Переверни лицевой стороной вниз\nвыбранную землю до начала твоего\nследующего хода. Если ты перевернул\nземлю с существом с тыквой, то\nпереверни еще одну до начала твоего\nследующего хода.",
-    "abilities": [
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "flip_land",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "down": true,
-          "until": "next_own_turn"
-        },
-        "targets": [
-          {
-            "kind": "landscape"
-          }
-        ],
-        "text": "Переверни лицевой стороной вниз выбранную землю до начала твоего следующего хода. Если ты перевернул землю с существом с тыквой, то переверни еще одну до начала твоего следующего хода."
-      }
-    ]
-  },
-  {
-    "id": "vulkanogolovyy-f1a1947",
-    "name": "Вулканоголовый",
-    "type": "creature",
-    "cost": 3,
-    "landType": "lava",
-    "image": "/content/cards/halloween/vulkanogolovyy-f1a1947.webp",
-    "attack": 4,
-    "defense": 7,
-    "description": "Вулканоголовый стоит на 1 действие меньше за каждый жетон ожога на сопернике.\nКогда вулканоголовый наносит урон сопернику, подожги его.\n(В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)",
-    "abilities": [
-      {
-        "kind": "passive",
-        "mechanic": "volcano_head_burn",
-        "text": "Вулканоголовый стоит на 1 действие меньше за каждый жетон ожога на сопернике. Когда вулканоголовый наносит урон сопернику, подожги его. (В начале хода каждого игрока он получает 1 урон за каждый жетон ожога.)"
       }
     ]
   },

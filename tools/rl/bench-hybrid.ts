@@ -56,11 +56,14 @@ function pickCandidates(
   state: MatchState,
   actor: 'p1' | 'p2',
   policyModel: LoadedPolicyModel,
+  valueWeight: number,
 ): Command[] {
   const view = viewFor(deps, state, actor, { journal: [] });
   if (kind === 'heuristic') return decideBotCandidates(view, deps);
   if (kind === 'planner') return planBotCandidates(state, actor, view, deps, { policyModel: null });
-  if (kind === 'hybrid') return planBotCandidates(state, actor, view, deps, { policyModel });
+  if (kind === 'hybrid') {
+    return planBotCandidates(state, actor, view, deps, { policyModel, policyValueWeight: valueWeight });
+  }
   // 'nn' (0-ply argmax)
   const raw =
     state.status === 'mulligan'
@@ -87,6 +90,7 @@ function runSingleGame(
   deckP2: DeckEntry,
   seed: number,
   policyModel: LoadedPolicyModel,
+  valueWeight: number,
 ): { winner: 'p1' | 'p2' | 'draw'; capped: boolean; fallbacks: number; msP1: number; movesP1: number } {
   let state = createMatch(deps, {
     players: [
@@ -104,7 +108,7 @@ function runSingleGame(
     const actor = actorOf(state);
     if (!actor) break;
     const t0 = performance.now();
-    const cands = pickCandidates(actor === 'p1' ? agentP1 : agentP2, state, actor, policyModel);
+    const cands = pickCandidates(actor === 'p1' ? agentP1 : agentP2, state, actor, policyModel, valueWeight);
     if (actor === 'p1') {
       msP1 += performance.now() - t0;
       movesP1++;
@@ -150,7 +154,8 @@ function runMatchup(
   pairs: number,
   seed: number,
   policyModel: LoadedPolicyModel,
-): void {
+  valueWeight: number,
+): { wr: number; elo: number } {
   let wins = 0;
   let losses = 0;
   let draws = 0;
@@ -167,7 +172,7 @@ function runMatchup(
     }
     const gSeed = seed + p * 1009;
 
-    const r1 = runSingleGame(agentA, agentB, d1, d2, gSeed, policyModel);
+    const r1 = runSingleGame(agentA, agentB, d1, d2, gSeed, policyModel, valueWeight);
     if (r1.winner === 'p1') wins++;
     else if (r1.winner === 'p2') losses++;
     else draws++;
@@ -176,7 +181,7 @@ function runMatchup(
     totalMsA += r1.msP1;
     totalMovesA += r1.movesP1;
 
-    const r2 = runSingleGame(agentB, agentA, d2, d1, gSeed, policyModel);
+    const r2 = runSingleGame(agentB, agentA, d2, d1, gSeed, policyModel, valueWeight);
     if (r2.winner === 'p2') wins++;
     else if (r2.winner === 'p1') losses++;
     else draws++;
@@ -191,21 +196,39 @@ function runMatchup(
   console.log(
     `${label}: ${wins}W-${losses}L-${draws}D (${(wr * 100).toFixed(1)}%, Elo=${elo >= 0 ? '+' : ''}${elo.toFixed(0)}, avg=${avgMs.toFixed(2)}ms/move, cap=${capped}, fb=${fallbacks})`,
   );
+  return { wr, elo };
 }
 
 const modelPath = getArg('--model', '');
 const decksPath = getArg('--decks', '');
 const pairs = Number(getArg('--pairs', '10'));
 const seed = Number(getArg('--seed', '777'));
+const valueWeight = Number(getArg('--value-weight', '45'));
+const doCalibrate = process.argv.includes('--calibrate');
 if (!modelPath || !decksPath) {
-  throw new Error('Usage: bench-hybrid.ts --model <int8.json> --decks <training_decks.json> [--pairs N] [--seed S]');
+  throw new Error('Usage: bench-hybrid.ts --model <int8.json> --decks <training_decks.json> [--pairs N] [--seed S] [--value-weight W] [--calibrate]');
 }
 
 const modelJson = JSON.parse(fs.readFileSync(modelPath, 'utf8')) as QuantizedPolicyModelJSON;
 const policyModel = loadQuantizedPolicy(modelJson, DEFAULT_CARD_VOCAB);
 const decks = (JSON.parse(fs.readFileSync(decksPath, 'utf8')) as { decks: DeckEntry[] }).decks;
 
-console.log(`Hybrid Arena: ${pairs} mirrored pairs (${pairs * 2} games/matchup), decks=${decks.length}`);
-runMatchup('NN-Only (0-ply int8) vs Heuristic (0-ply)', 'nn', 'heuristic', decks, pairs, seed, policyModel);
-runMatchup('Hybrid (NN + 1.5-ply) vs Stage-1 Planner', 'hybrid', 'planner', decks, pairs, seed + 17, policyModel);
-runMatchup('Hybrid (NN + 1.5-ply) vs Heuristic (0-ply)', 'hybrid', 'heuristic', decks, pairs, seed + 31, policyModel);
+console.log(`Hybrid Arena: ${pairs} mirrored pairs (${pairs * 2} games/matchup), decks=${decks.length}, valueWeight=${valueWeight}`);
+runMatchup('NN-Only (0-ply int8) vs Heuristic (0-ply)', 'nn', 'heuristic', decks, pairs, seed, policyModel, valueWeight);
+runMatchup('Hybrid (NN + 1.5-ply) vs Stage-1 Planner', 'hybrid', 'planner', decks, pairs, seed + 17, policyModel, valueWeight);
+runMatchup('Hybrid (NN + 1.5-ply) vs Heuristic (0-ply)', 'hybrid', 'heuristic', decks, pairs, seed + 31, policyModel, valueWeight);
+
+if (doCalibrate) {
+  const calPairs = Math.min(pairs, 20);
+  console.log(`\nCalibrating policyValueWeight (${calPairs} mirrored pairs each)...`);
+  let bestW = valueWeight;
+  let bestWr = -1;
+  for (const w of [25, 45, 70, 100]) {
+    const res = runMatchup(`  Sweep w=${w}: Hybrid vs Stage-1 Planner`, 'hybrid', 'planner', decks, calPairs, seed + 101, policyModel, w);
+    if (res.wr > bestWr) {
+      bestWr = res.wr;
+      bestW = w;
+    }
+  }
+  console.log(`BEST_POLICY_VALUE_WEIGHT=${bestW} (wr=${(bestWr * 100).toFixed(1)}%)`);
+}

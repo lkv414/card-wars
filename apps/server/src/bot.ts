@@ -2177,7 +2177,7 @@ function floopCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
   const out: ScoredCommand[] = [];
 
   const tryCard = (slot: CardSlot, zone: number, card: CardView) => {
-    if (card.flipped) return;
+    if (card.flipped || card.canFloop === false) return;
     const meta = cardOf(deps, card.cardId);
     const active = meta?.abilities?.find((a) => a.kind === 'active');
     if (!active || active.conditions?.length) return;

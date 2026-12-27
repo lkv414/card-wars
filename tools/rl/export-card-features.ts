@@ -383,7 +383,7 @@ function extractMetaDecksFromFile(
   walk(raw);
 }
 
-function buildTrainingDecks(): {
+function buildTrainingDecks(outDir: string): {
   decks: DeckEntry[];
   skipped: Array<{ id: string; reason: string }>;
 } {
@@ -426,7 +426,15 @@ function buildTrainingDecks(): {
     }
   }
 
-  // 3. Valid non-Halloween meta champions from evolved-decks.json & koth-champions.json.
+  // 3. Valid non-Halloween meta champions from evolved_meta_798.json (if present) + legacy files.
+  extractMetaDecksFromFile(
+    path.join(outDir, 'evolved_meta_798.json'),
+    'evo798',
+    valDeps,
+    seen,
+    decks,
+    skipped,
+  );
   extractMetaDecksFromFile(
     path.join(process.cwd(), 'tools', 'evolved-decks.json'),
     'evolved',
@@ -498,7 +506,7 @@ const featData = buildFeatureMatrix();
 const featPath = path.join(outDir, 'card_features.json');
 fs.writeFileSync(featPath, JSON.stringify(featData));
 
-const deckData = buildTrainingDecks();
+const deckData = buildTrainingDecks(outDir);
 const deckPath = path.join(outDir, 'training_decks.json');
 fs.writeFileSync(deckPath, JSON.stringify(deckData, null, 2));
 

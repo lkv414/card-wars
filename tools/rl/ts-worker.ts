@@ -18,6 +18,7 @@ import {
 } from '@card-wars/content';
 import type { Command, PlayerView } from '@card-wars/protocol';
 import { decideBotCandidates, planBotCandidates } from '../../apps/server/src/bot';
+import { maskStateForBot } from '../../apps/server/src/bot-planner';
 import { loadQuantizedPolicy, type QuantizedPolicyModelJSON } from '../../apps/server/src/bot-policy';
 import {
   DEFAULT_CARD_VOCAB,
@@ -242,6 +243,22 @@ function updateShaping(slot: GameSlot): void {
   slot.lastLives.p2 = p2Lives;
 }
 
+function filterStrictlyLegal(
+  state: MatchState,
+  actor: 'p1' | 'p2',
+  cands: Command[],
+): Command[] {
+  if (cands.length <= 1 || state.status === 'mulligan') return cands;
+  const { masked } = maskStateForBot(state, actor, deps);
+  const filtered: Command[] = [];
+  for (const cmd of cands) {
+    if (applyCommand(masked, cmd as DomainCommand, deps).ok) {
+      filtered.push(cmd);
+    }
+  }
+  return filtered.length > 0 ? filtered : cands;
+}
+
 function applyFirstValid(
   slot: GameSlot,
   candidates: Command[],
@@ -344,7 +361,7 @@ function advanceSlotUntilDecision(
             { type: 'keep_hand', player: actor } as Command,
             { type: 'mulligan', player: actor } as Command,
           ]
-        : decideBotCandidates(view, deps);
+        : filterStrictlyLegal(slot.state, actor, decideBotCandidates(view, deps));
 
     if (rawCands.length === 0) {
       slot.steps = MAX_STEPS_PER_GAME;
@@ -433,7 +450,7 @@ function collectBcGames(
               { type: 'keep_hand', player: actor },
               { type: 'mulligan', player: actor },
             ] as Command[])
-          : decideBotCandidates(view, deps);
+          : filterStrictlyLegal(state, actor, decideBotCandidates(view, deps));
       if (rawCands.length === 0) break;
 
       const teacherCands =

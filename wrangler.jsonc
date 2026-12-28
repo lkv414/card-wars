@@ -1,5 +1,5 @@
 {
-  "$schema": "apps/server/node_modules/wrangler/config-schema.json",
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "card-wars",
   "main": "apps/server/src/index.ts",
   "compatibility_date": "2026-12-17",

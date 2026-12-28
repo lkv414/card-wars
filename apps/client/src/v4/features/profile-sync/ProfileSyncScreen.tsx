@@ -1,0 +1,565 @@
+import { useEffect, useRef, useState } from 'react';
+import { catalog } from '@card-wars/content';
+import QRCode from 'qrcode';
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  RefreshCw,
+  Star,
+  Upload,
+} from 'lucide-react';
+import { soundEngine } from '../../../sound/SoundEngine';
+import { useProfileStore } from '../../stores';
+import { CardImage } from '../../shared/media';
+import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
+import {
+  Button,
+  Input,
+  Panel,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../../shared/ui';
+
+export interface ProfileSyncScreenProps {
+  onBack: () => void;
+}
+
+function formatPairingCode(code: string): string {
+  const digits = code.replace(/\D/g, '').slice(0, 6);
+  if (digits.length <= 3) return digits;
+  return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+}
+
+function formatCountdown(msLeft: number): string {
+  const sec = Math.max(0, Math.ceil(msLeft / 1000));
+  const m = Math.floor(sec / 60);
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
+  const profile = useProfileStore((s) => s.profile);
+  const stats = useProfileStore((s) => s.stats);
+  const isOnline = useProfileStore((s) => s.isOnline);
+  const syncStatus = useProfileStore((s) => s.syncStatus);
+  const syncError = useProfileStore((s) => s.syncError);
+  const setNickname = useProfileStore((s) => s.setNickname);
+  const toggleFavorite = useProfileStore((s) => s.toggleFavorite);
+  const createPairCode = useProfileStore((s) => s.createPairCode);
+  const pairWithCode = useProfileStore((s) => s.pairWithCode);
+  const syncNow = useProfileStore((s) => s.syncNow);
+  const exportJson = useProfileStore((s) => s.exportJson);
+  const importJson = useProfileStore((s) => s.importJson);
+
+  const [nickDraft, setNickDraft] = useState(profile.nickname.value);
+  const [nickSaved, setNickSaved] = useState(false);
+  const [inspected, setInspected] = useState<CardDetailTarget | null>(null);
+
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [pairExpiresAt, setPairExpiresAt] = useState<number>(0);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [pairInput, setPairInput] = useState('');
+  const [pairBusy, setPairBusy] = useState(false);
+  const [pairMessage, setPairMessage] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setNickDraft(profile.nickname.value);
+  }, [profile.nickname.value]);
+
+  // Handle QR deep-link ?pair=XXXXXX automatically
+  useEffect(() => {
+    const param = new URLSearchParams(location.search).get('pair');
+    if (param && /^\d{6}$/.test(param)) {
+      setPairInput(param);
+    }
+  }, []);
+
+  // Countdown tick for active 6-digit pairing code
+  useEffect(() => {
+    if (!pairCode || pairExpiresAt <= Date.now()) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [pairCode, pairExpiresAt]);
+
+  const handleGeneratePair = async () => {
+    setPairBusy(true);
+    setPairMessage(null);
+    try {
+      const { code, expiresAt } = await createPairCode();
+      setPairCode(code);
+      setPairExpiresAt(expiresAt);
+      setNowMs(Date.now());
+      const url = `${location.origin}/profile?pair=${code}`;
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 180,
+        margin: 1,
+        color: { dark: '#1A1816', light: '#F5F0E6' },
+      });
+      setQrDataUrl(dataUrl);
+      setPairMessage('Код готов: отсканируйте QR или введите 6 цифр на втором устройстве');
+    } catch (err) {
+      setPairMessage(err instanceof Error ? err.message : 'Не удалось создать код');
+    } finally {
+      setPairBusy(false);
+    }
+  };
+
+  const handlePairSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = pairInput.replace(/\D/g, '');
+    if (clean.length !== 6) return;
+    setPairBusy(true);
+    setPairMessage(null);
+    try {
+      await pairWithCode(clean);
+      setPairInput('');
+      setPairMessage('Устройство связано, профиль и статистика синхронизированы');
+    } catch (err) {
+      setPairMessage(err instanceof Error ? err.message : 'Ошибка подключения');
+    } finally {
+      setPairBusy(false);
+    }
+  };
+
+  const handleExport = () => {
+    const json = exportJson();
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'card-wars-profile.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importJson(text);
+      setPairMessage('Резервная копия успешно объединена с текущим профилем');
+    } catch (err) {
+      setPairMessage(err instanceof Error ? err.message : 'Не удалось прочитать файл');
+    }
+  };
+
+  const favoriteIds = Object.entries(profile.favorites)
+    .filter(([, v]) => v.value)
+    .map(([id]) => id);
+
+  const favCard = stats.favoriteCard ? catalog.getCard(stats.favoriteCard.cardId) : undefined;
+  const favHero = stats.favoriteHero ? catalog.getHero(stats.favoriteHero.heroId) : undefined;
+  const msLeft = pairCode ? Math.max(0, pairExpiresAt - nowMs) : 0;
+
+  const syncLabel = !isOnline
+    ? 'Нет сети'
+    : !profile.syncKey
+      ? 'Не подключено'
+      : syncStatus === 'syncing'
+        ? 'Синхронизация...'
+        : syncStatus === 'synced'
+          ? 'Синхронизировано'
+          : syncStatus === 'error'
+            ? syncError ?? 'Ошибка'
+            : 'Готово';
+
+  const statsColumn = (
+    <div className="flex flex-col gap-4 min-h-0 h-full">
+      <Panel padding="md" className="flex flex-col gap-4 shrink-0">
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!nickDraft.trim()) return;
+            setNickname(nickDraft);
+            soundEngine.playButtonClick();
+            setNickSaved(true);
+            window.setTimeout(() => setNickSaved(false), 1800);
+          }}
+        >
+          <label className="flex flex-1 min-w-[160px] flex-col gap-1.5">
+            <span className="text-xs font-bold text-cw-text-muted">Ваш ник</span>
+            <Input
+              maxLength={20}
+              value={nickDraft}
+              onChange={(e) => setNickDraft(e.target.value)}
+            />
+          </label>
+          <Button type="submit" variant="primary" size="md" disabled={!nickDraft.trim()}>
+            {nickSaved ? (
+              <>
+                <Check className="h-4 w-4" aria-hidden="true" />
+                Сохранено
+              </>
+            ) : (
+              'Сохранить'
+            )}
+          </Button>
+        </form>
+
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-cw-border">
+          <div className="rounded-md bg-cw-surface-input p-3">
+            <div className="font-display text-2xl font-bold text-cw-text cw-tabular">
+              {stats.totalPlayed}
+            </div>
+            <div className="text-xs font-semibold text-cw-text-muted">
+              Игр (онлайн {stats.online.played}, боты {stats.bots.played})
+            </div>
+          </div>
+          <div className="rounded-md bg-cw-surface-input p-3">
+            <div className="font-display text-2xl font-bold text-cw-text cw-tabular">
+              {stats.totalWon}
+            </div>
+            <div className="text-xs font-semibold text-cw-text-muted">Побед</div>
+          </div>
+          <div className="rounded-md bg-cw-surface-input p-3">
+            <div className="font-display text-2xl font-bold text-cw-text cw-tabular">
+              {stats.winRate}%
+            </div>
+            <div className="text-xs font-semibold text-cw-text-muted">Винрейт</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-cw-border">
+          <button
+            type="button"
+            disabled={!favCard}
+            onClick={() => favCard && setInspected({ cardId: favCard.id })}
+            className="flex items-center gap-3 rounded-md bg-cw-surface-input p-2.5 text-left cursor-pointer disabled:cursor-default disabled:opacity-70 hover:bg-cw-secondary/60 transition-colors"
+          >
+            <CardImage
+              src={favCard?.image}
+              alt={favCard?.name ?? 'Любимая карта'}
+              quality="thumb"
+              className="h-16 w-12 shrink-0 rounded-sm"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-cw-text-muted">Любимая карта</div>
+              <div className="text-sm font-bold text-cw-text truncate">
+                {favCard?.name ?? 'Пока нет данных'}
+              </div>
+              <div className="text-xs font-semibold text-cw-text-secondary cw-tabular">
+                {stats.favoriteCard ? `${stats.favoriteCard.plays} розыгрышей` : 'Сыграйте первую партию'}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={!favHero}
+            onClick={() => favHero && setInspected({ cardId: favHero.id, isHero: true })}
+            className="flex items-center gap-3 rounded-md bg-cw-surface-input p-2.5 text-left cursor-pointer disabled:cursor-default disabled:opacity-70 hover:bg-cw-secondary/60 transition-colors"
+          >
+            <CardImage
+              src={favHero?.image}
+              alt={favHero?.name ?? 'Любимый герой'}
+              quality="thumb"
+              className="h-16 w-12 shrink-0 rounded-sm"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-cw-text-muted">Любимый герой</div>
+              <div className="text-sm font-bold text-cw-text truncate">
+                {favHero?.name ?? 'Пока нет данных'}
+              </div>
+              <div className="text-xs font-semibold text-cw-text-secondary cw-tabular">
+                {stats.favoriteHero ? `${stats.favoriteHero.played} игр` : 'Сыграйте первую партию'}
+              </div>
+            </div>
+          </button>
+        </div>
+      </Panel>
+
+      {/* Scrollable full breakdown */}
+      <Panel padding="md" className="flex flex-col gap-3 flex-1 min-h-0">
+        <Tabs defaultValue="cards" className="flex flex-col gap-3 flex-1 min-h-0">
+          <TabsList className="w-fit">
+            <TabsTrigger value="cards">Карты ({stats.cardRanking.length})</TabsTrigger>
+            <TabsTrigger value="heroes">Герои ({stats.heroRanking.length})</TabsTrigger>
+            <TabsTrigger value="favorites">Избранные ({favoriteIds.length})</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="cards" className="cw-scroll pr-1">
+            {stats.cardRanking.length === 0 ? (
+              <p className="text-sm text-cw-text-muted m-0 py-6">
+                Статистика розыгрышей появится после первой завершённой партии.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {stats.cardRanking.map((row) => {
+                  const card = catalog.getCard(row.cardId);
+                  return (
+                    <button
+                      key={row.cardId}
+                      type="button"
+                      onClick={() => setInspected({ cardId: row.cardId })}
+                      className="flex items-center justify-between gap-3 rounded-md bg-cw-surface-input px-3 py-2 text-left hover:bg-cw-secondary/60 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <CardImage
+                          src={card?.image}
+                          alt={card?.name ?? row.cardId}
+                          quality="thumb"
+                          className="h-10 w-7 shrink-0 rounded-sm"
+                        />
+                        <span className="text-sm font-bold text-cw-text truncate">
+                          {card?.name ?? row.cardId}
+                        </span>
+                      </span>
+                      <span className="text-xs font-bold text-cw-text-secondary cw-tabular shrink-0">
+                        {row.plays}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="heroes" className="cw-scroll pr-1">
+            {stats.heroRanking.length === 0 ? (
+              <p className="text-sm text-cw-text-muted m-0 py-6">
+                Статистика по героям появится после первой партии.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {stats.heroRanking.map((row) => {
+                  const hero = catalog.getHero(row.heroId);
+                  return (
+                    <button
+                      key={row.heroId}
+                      type="button"
+                      onClick={() => setInspected({ cardId: row.heroId, isHero: true })}
+                      className="flex items-center justify-between gap-3 rounded-md bg-cw-surface-input px-3 py-2 text-left hover:bg-cw-secondary/60 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <CardImage
+                          src={hero?.image}
+                          alt={hero?.name ?? row.heroId}
+                          quality="thumb"
+                          className="h-10 w-7 shrink-0 rounded-sm"
+                        />
+                        <span className="text-sm font-bold text-cw-text truncate">
+                          {hero?.name ?? row.heroId}
+                        </span>
+                      </span>
+                      <span className="text-xs font-bold text-cw-text-secondary cw-tabular shrink-0">
+                        {row.played} игр, {row.won} побед
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="favorites" className="cw-scroll pr-1">
+            {favoriteIds.length === 0 ? (
+              <p className="text-sm text-cw-text-muted m-0 py-6">
+                Отмечайте карты звёздочкой в редакторе или окне осмотра.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {favoriteIds.map((cardId) => {
+                  const card = catalog.getCard(cardId);
+                  return (
+                    <div
+                      key={cardId}
+                      className="flex items-center justify-between gap-3 rounded-md bg-cw-surface-input px-3 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setInspected({ cardId })}
+                        className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                      >
+                        <CardImage
+                          src={card?.image}
+                          alt={card?.name ?? cardId}
+                          quality="thumb"
+                          className="h-10 w-7 shrink-0 rounded-sm"
+                        />
+                        <span className="text-sm font-bold text-cw-text truncate">
+                          {card?.name ?? cardId}
+                        </span>
+                      </button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Убрать из избранного"
+                        onClick={() => toggleFavorite(cardId)}
+                      >
+                        <Star className="h-4 w-4 fill-cw-warning text-cw-warning" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
+      </Panel>
+    </div>
+  );
+
+  const syncColumn = (
+    <Panel padding="md" className="flex flex-col gap-4 shrink-0 lg:h-full lg:overflow-y-auto cw-scroll">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-bold text-cw-text m-0">
+          Синхронизация без регистрации
+        </h2>
+        <span className="text-xs font-bold text-cw-text-muted shrink-0">{syncLabel}</span>
+      </div>
+
+      <p className="text-xs leading-relaxed text-cw-text-secondary m-0">
+        Ник, колоды, сундуки, избранные карты и статистика шифруются на устройстве и связываются между ПК и телефоном без почты и пароля.
+      </p>
+
+      <div className="flex flex-col items-center gap-3 rounded-lg bg-cw-surface-input p-4">
+        {qrDataUrl && msLeft > 0 ? (
+          <img
+            src={qrDataUrl}
+            alt="QR-код для сопряжения устройств"
+            className="h-44 w-44 rounded-md bg-cw-card-rim p-1"
+          />
+        ) : (
+          <div className="flex h-36 w-full items-center justify-center rounded-md border border-dashed border-cw-border text-xs font-semibold text-cw-text-muted text-center px-4">
+            Создайте временный QR и 6-значный код для привязки второго устройства
+          </div>
+        )}
+
+        {pairCode && msLeft > 0 && (
+          <div className="text-center">
+            <div className="font-display text-2xl font-bold text-cw-text cw-tabular">
+              {formatPairingCode(pairCode)}
+            </div>
+            <div className="text-xs font-semibold text-cw-text-muted cw-tabular">
+              Действует {formatCountdown(msLeft)}
+            </div>
+          </div>
+        )}
+
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!isOnline || pairBusy}
+          onClick={() => void handleGeneratePair()}
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {pairCode && msLeft > 0 ? 'Обновить код' : 'Создать код'}
+        </Button>
+      </div>
+
+      <form className="flex flex-col gap-2 pt-2 border-t border-cw-border" onSubmit={(e) => void handlePairSubmit(e)}>
+        <label htmlFor="v4-pair-input" className="text-xs font-bold text-cw-text-muted">
+          Подключить другое устройство
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id="v4-pair-input"
+            compact
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="000000"
+            value={pairInput}
+            disabled={!isOnline || pairBusy}
+            onChange={(e) => setPairInput(e.target.value.replace(/\D/g, ''))}
+            className="text-center cw-tabular"
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            disabled={!isOnline || pairBusy || pairInput.replace(/\D/g, '').length !== 6}
+          >
+            Связать
+          </Button>
+        </div>
+      </form>
+
+      {profile.syncKey && (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!isOnline || syncStatus === 'syncing'}
+          onClick={() => void syncNow()}
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          Синхронизировать сейчас
+        </Button>
+      )}
+
+      {pairMessage && (
+        <p className="text-xs font-semibold text-cw-text-secondary m-0">{pairMessage}</p>
+      )}
+
+      <div className="mt-auto flex flex-wrap gap-2 pt-3 border-t border-cw-border">
+        <Button variant="ghost" size="sm" onClick={handleExport}>
+          <Download className="h-4 w-4" aria-hidden="true" />
+          Экспорт JSON
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
+          <Upload className="h-4 w-4" aria-hidden="true" />
+          Импорт JSON
+        </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => void handleImportFile(e)}
+        />
+      </div>
+    </Panel>
+  );
+
+  return (
+    <main className="h-[100dvh] w-full overflow-hidden flex flex-col px-4 py-4 sm:px-8 sm:py-6">
+      <div className="mx-auto flex h-full w-full max-w-[1280px] flex-col gap-4 min-h-0">
+        <header className="flex items-center gap-3 shrink-0">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              soundEngine.playButtonClick();
+              onBack();
+            }}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Назад
+          </Button>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-cw-text m-0">Профиль</h1>
+        </header>
+
+        {/* Desktop 2-column layout */}
+        <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px] gap-5 flex-1 min-h-0">
+          {statsColumn}
+          {syncColumn}
+        </div>
+
+        {/* Mobile / tablet tabbed zero-scroll layout */}
+        <div className="lg:hidden flex flex-col gap-3 flex-1 min-h-0">
+          <Tabs defaultValue="stats" className="flex flex-col gap-3 flex-1 min-h-0">
+            <TabsList className="w-fit shrink-0">
+              <TabsTrigger value="stats">Статистика</TabsTrigger>
+              <TabsTrigger value="sync">Синхронизация</TabsTrigger>
+            </TabsList>
+            <TabsContent value="stats" className="min-h-0 flex flex-col">
+              {statsColumn}
+            </TabsContent>
+            <TabsContent value="sync" className="cw-scroll min-h-0">
+              {syncColumn}
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
+
+      <CardDetailDialog target={inspected} onClose={() => setInspected(null)} />
+    </main>
+  );
+}

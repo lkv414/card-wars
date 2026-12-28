@@ -57,6 +57,7 @@ class SoundEngine {
   private initialized = false;
   private lastTickSecond = -1;
   private lastFinishSoundAt = 0;
+  private profile: 'tabletop' | 'hologram' = 'tabletop';
 
   // Ukulele chords in Land of Ooo acoustic style: C, Am, F, G
   private readonly chords = [
@@ -197,6 +198,14 @@ class SoundEngine {
 
   public isShakeEnabled(): boolean {
     return this.settings.shakeEnabled;
+  }
+
+  public setProfile(profile: 'tabletop' | 'hologram'): void {
+    this.profile = profile;
+  }
+
+  public getProfile(): 'tabletop' | 'hologram' {
+    return this.profile;
   }
 
   public isMusicEnabled(): boolean {
@@ -361,9 +370,11 @@ class SoundEngine {
     const dur = 0.075;
 
     const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(360, t);
-    osc.frequency.exponentialRampToValueAtTime(620, t + dur);
+    osc.type = this.profile === 'hologram' ? 'sine' : 'triangle';
+    const startFreq = this.profile === 'hologram' ? 540 : 360;
+    const endFreq = this.profile === 'hologram' ? 980 : 620;
+    osc.frequency.setValueAtTime(startFreq, t);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
     this.applyPitchVariance(osc, t, 55);
 
     const gain = ctx.createGain();
@@ -815,9 +826,11 @@ class SoundEngine {
     const dur = 0.04;
 
     const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(440, t);
-    osc.frequency.exponentialRampToValueAtTime(140, t + dur);
+    osc.type = this.profile === 'hologram' ? 'triangle' : 'sine';
+    const startFreq = this.profile === 'hologram' ? 760 : 440;
+    const endFreq = this.profile === 'hologram' ? 320 : 140;
+    osc.frequency.setValueAtTime(startFreq, t);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
     this.applyPitchVariance(osc, t, 65);
 
     const gain = ctx.createGain();

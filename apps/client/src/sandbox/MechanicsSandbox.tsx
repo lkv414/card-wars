@@ -1,11 +1,10 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameEvent, SandboxLayout, SandboxMechanicMeta } from '@card-wars/protocol';
-import { setUi, useGame } from '../store';
-import { Hud } from '../game/hud/Hud';
+import { ArrowLeft, PanelRightClose, PanelRightOpen, Plus, RotateCcw } from 'lucide-react';
+import { MatchScreenV4 } from '../v4/features/match';
+import { Button, Input, cn } from '../v4/shared/ui';
+import { useConnectionStore, useMatchUiStore } from '../v4/stores';
 import { SandboxConnection } from './SandboxConnection';
-import './sandbox.css';
-
-const Scene = lazy(() => import('../game/scene/Scene').then((m) => ({ default: m.Scene })));
 
 const LAYOUTS: Array<{ id: SandboxLayout; label: string }> = [
   { id: '1v1', label: '1v1' },
@@ -21,14 +20,8 @@ interface WireLogEntry {
   at: number;
 }
 
-export function MechanicsSandbox({
-  onBack,
-  onOpenDesignLab,
-}: {
-  onBack: () => void;
-  onOpenDesignLab: () => void;
-}) {
-  const view = useGame((s) => s.view);
+export function MechanicsSandbox({ onBack }: { onBack: () => void }) {
+  const view = useConnectionStore((s) => s.view);
   const [connStatus, setConnStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting');
   const [layout, setLayout] = useState<SandboxLayout>('1v1');
   const [mechanics, setMechanics] = useState<SandboxMechanicMeta[]>([]);
@@ -36,10 +29,7 @@ export function MechanicsSandbox({
   const [activeMechId, setActiveMechId] = useState<string | null>(null);
   const [wireLog, setWireLog] = useState<WireLogEntry[]>([]);
   const [eventsCount, setEventsCount] = useState(0);
-  const [logOpen, setLogOpen] = useState(true);
-  const [drawerOpen, setDrawerOpen] = useState(() =>
-    typeof window === 'undefined' ? true : window.innerWidth >= 820,
-  );
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const logSeqRef = useRef(1);
 
   const sessionId = useMemo(() => {
@@ -74,15 +64,13 @@ export function MechanicsSandbox({
   );
 
   useEffect(() => {
-    setUi({ targeting: null, tokenRemovalDraft: null, damageDraft: null, showcaseMinimized: false });
-    conn.connect();
+    useMatchUiStore.getState().resetInteraction();
+    useConnectionStore.getState().connectCustomTransport(conn);
     return () => {
-      conn.close();
-      setUi({ targeting: null, tokenRemovalDraft: null, damageDraft: null, showcaseMinimized: false });
+      useConnectionStore.getState().disconnect();
+      useMatchUiStore.getState().resetInteraction();
     };
   }, [conn]);
-
-  const featured = useMemo(() => mechanics.find((m) => m.featured) ?? null, [mechanics]);
 
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -104,233 +92,156 @@ export function MechanicsSandbox({
     return [...map.entries()];
   }, [mechanics, query]);
 
-  const runMechanic = (id: string) => {
-    setActiveMechId(id);
-    setUi({ targeting: null, tokenRemovalDraft: null, damageDraft: null, showcaseMinimized: false });
-    conn.trigger(id);
-    if (window.innerWidth < 820) {
-      setDrawerOpen(false);
-    }
-  };
-
   const p1 = view?.players.p1;
-  const notMyTurn = Boolean(view && !view.activePlayers.includes('p1') && !view.pending && view.status === 'running');
 
   return (
-    <div className="sandbox-shell ui-v2">
-      <div className="sandbox-stage">
-        {view ? (
-          <>
-            <Suspense fallback={<div className="sandbox-loading">Загрузка 3D-стола…</div>}>
-              <Scene />
-            </Suspense>
-            <Hud code="SANDBOX" />
-          </>
-        ) : (
-          <div className="sandbox-loading">
-            {connStatus === 'closed' ? (
-              <div className="cw-paper-box sandbox-offline-card">
-                <h2>Стенд не подключён</h2>
-                <p>Запустите локальный wrangler dev на порту 8787 и обновите страницу.</p>
-                <div className="sandbox-offline-actions">
-                  <button type="button" className="cw-btn-3d btn-green btn-sm" onClick={() => location.reload()}>
-                    Повторить
-                  </button>
-                  <button type="button" className="cw-btn-3d btn-paper btn-sm" onClick={onBack}>
-                    В меню
-                  </button>
-                </div>
-              </div>
-            ) : (
-              'Подключение к локальному серверу стенда…'
-            )}
+    <div className="relative h-dvh w-dvw overflow-hidden bg-cw-surface text-cw-text">
+      {view ? (
+        <MatchScreenV4 onExitToMenu={onBack} />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center p-6">
+          <div className="flex max-w-sm flex-col gap-3 rounded-xl border border-cw-border-strong bg-cw-surface-container p-5 text-center shadow-cw-panel">
+            <h2 className="m-0 font-display text-lg font-bold">
+              {connStatus === 'closed' ? 'Стенд не подключён' : 'Подключение к стенду...'}
+            </h2>
+            <p className="m-0 text-sm text-cw-text-secondary">
+              {connStatus === 'closed'
+                ? 'Запустите локальный wrangler dev на порту 8787 и обновите страницу.'
+                : 'Ожидание ответа от /ws-sandbox'}
+            </p>
+            <div className="flex justify-center gap-2 pt-1">
+              {connStatus === 'closed' && (
+                <Button variant="primary" size="sm" onClick={() => location.reload()}>
+                  Повторить
+                </Button>
+              )}
+              <Button variant="secondary" size="sm" onClick={onBack}>
+                В меню
+              </Button>
+            </div>
           </div>
-        )}
+        </div>
+      )}
 
-        <header className="sandbox-topbar" aria-label="Панель стенда механик">
-          <div className="sandbox-topbar-group">
-            <button type="button" className="cw-btn-3d btn-paper btn-sm" onClick={onBack}>
-              ← Меню
-            </button>
-            <button type="button" className="cw-btn-3d btn-blue btn-sm" onClick={onOpenDesignLab}>
-              Дизайн-лаб
-            </button>
-            <span className={`sandbox-status-dot is-${connStatus}`} title={connStatus === 'connected' ? 'WebSocket подключён' : connStatus}>
-              {connStatus === 'connected' ? 'LIVE' : connStatus === 'connecting' ? '…' : 'OFF'}
-            </span>
-          </div>
+      {/* Compact floating top-left dev bar */}
+      <div className="fixed left-2 top-2 z-40 flex flex-wrap items-center gap-1.5 rounded-lg border border-cw-border-strong bg-cw-surface-container/92 p-1.5 shadow-cw-panel backdrop-blur-xs">
+        <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" onClick={onBack}>
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Меню
+        </Button>
+        <span
+          className={cn(
+            'rounded px-1.5 py-0.5 text-[10px] font-bold',
+            connStatus === 'connected'
+              ? 'bg-cw-success/20 text-cw-success'
+              : connStatus === 'closed'
+                ? 'bg-cw-danger/20 text-cw-danger'
+                : 'bg-cw-warning/20 text-cw-warning',
+          )}
+        >
+          {connStatus === 'connected' ? 'LIVE' : connStatus === 'closed' ? 'OFF' : '...'}
+        </span>
 
-          <div className="sandbox-topbar-group sandbox-layouts" role="group" aria-label="Раскладка стола">
-            {LAYOUTS.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                className={`cw-btn-3d btn-sm ${layout === l.id ? 'btn-green' : 'btn-dark'}`}
-                onClick={() => {
-                  setActiveMechId(null);
-                  conn.reset(l.id);
-                }}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
+        {LAYOUTS.map((l) => (
+          <Button
+            key={l.id}
+            variant={layout === l.id ? 'primary' : 'ghost'}
+            size="sm"
+            className="h-7 px-2 text-xs"
+            onClick={() => {
+              setActiveMechId(null);
+              conn.reset(l.id);
+            }}
+          >
+            {l.label}
+          </Button>
+        ))}
 
-          <div className="sandbox-topbar-group">
-            <button
-              type="button"
-              className="cw-btn-3d btn-orange btn-sm"
-              onClick={() => {
-                setActiveMechId(null);
-                setUi({ targeting: null, tokenRemovalDraft: null, damageDraft: null, showcaseMinimized: false });
-                conn.reset(layout);
-              }}
-            >
-              Сбросить стол
-            </button>
-            <button
-              type="button"
-              className="cw-btn-3d btn-paper btn-sm"
-              onClick={() => conn.setActions((p1?.actions ?? 0) + 3)}
-              title="Добавить 3 действия игроку"
-            >
-              +3 действ.
-            </button>
-            {view?.pending && (
-              <button
-                type="button"
-                className="cw-btn-3d btn-red btn-sm"
-                onClick={() => {
-                  setUi({ targeting: null, tokenRemovalDraft: null, damageDraft: null, showcaseMinimized: false });
-                  conn.clearPending();
-                }}
-              >
-                Снять выбор
-              </button>
-            )}
-            {notMyTurn && (
-              <button
-                type="button"
-                className="cw-btn-3d btn-purple btn-sm"
-                onClick={() => conn.passTurnToMe()}
-              >
-                Вернуть ход
-              </button>
-            )}
-            <button
-              type="button"
-              className="cw-btn-3d btn-paper btn-sm sandbox-drawer-toggle"
-              aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen((v) => !v)}
-            >
-              {drawerOpen ? 'Скрыть список' : `Механики (${mechanics.length})`}
-            </button>
-          </div>
-        </header>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          onClick={() => {
+            setActiveMechId(null);
+            useMatchUiStore.getState().resetInteraction();
+            conn.reset(layout);
+          }}
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          Сброс
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          onClick={() => conn.setActions((p1?.actions ?? 0) + 3)}
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />3 ОД
+        </Button>
+        <Button
+          variant={drawerOpen ? 'primary' : 'secondary'}
+          size="sm"
+          className="h-7 px-2 text-xs"
+          onClick={() => setDrawerOpen((v) => !v)}
+        >
+          {drawerOpen ? <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" /> : <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+          Механики ({mechanics.length})
+        </Button>
       </div>
 
-      <aside className={`sandbox-drawer cw-felt-box ${drawerOpen ? 'is-open' : 'is-closed'}`} aria-label="Список движковых механик">
-        <div className="sandbox-drawer-head">
-          <div>
-            <h1 className="sandbox-title">Стенд механик</h1>
-            <p className="sandbox-counters">
-              {p1
-                ? `Рука: ${view?.myHand.length ?? 0} · Колода: ${p1.deckCount} · Сброс: ${p1.discard.length} · Действ.: ${p1.actions}`
-                : 'Ожидание снапшота…'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="cw-btn-3d btn-dark btn-sm sandbox-drawer-close"
-            aria-label="Скрыть панель механик"
-            onClick={() => setDrawerOpen(false)}
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="sandbox-search-wrap">
-          <label className="sandbox-sr-only" htmlFor="sandbox-mechanic-search">
-            Поиск механик
-          </label>
-          <input
-            id="sandbox-mechanic-search"
-            name="mechanicSearch"
-            className="sandbox-search"
-            type="search"
-            placeholder="Поиск примитива или категории…"
+      {/* Collapsible mechanics list drawer */}
+      {drawerOpen && (
+        <aside className="fixed bottom-2 left-2 top-14 z-40 flex w-[min(92vw,320px)] flex-col gap-2.5 rounded-xl border border-cw-border-strong bg-cw-surface-container/96 p-3 shadow-cw-panel backdrop-blur-xs">
+          <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            placeholder="Поиск механики..."
+            className="h-9 text-xs"
           />
-        </div>
-
-        {featured && !query.trim() && (
-          <div className="sandbox-featured cw-paper-box">
-            <span className="sandbox-featured-tag">★ Эталонная анимация</span>
-            <strong>{featured.title}</strong>
-            <p>{featured.description}</p>
-            <button
-              type="button"
-              className="cw-btn-3d btn-green btn-sm btn-block"
-              onClick={() => runMechanic(featured.id)}
-            >
-              Запустить сейчас
-            </button>
-          </div>
-        )}
-
-        <div className="sandbox-list-scroll">
-          {grouped.length === 0 ? (
-            <p className="sandbox-empty">Ничего не найдено по запросу «{query}»</p>
-          ) : (
-            grouped.map(([category, items]) => (
-              <section key={category} className="sandbox-category">
-                <h2 className="sandbox-category-title">
-                  {category} <span>{items.length}</span>
-                </h2>
-                <div className="sandbox-category-list">
-                  {items.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`sandbox-mech-item ${activeMechId === m.id ? 'is-active' : ''}`}
-                      onClick={() => runMechanic(m.id)}
-                    >
-                      <span className="sandbox-mech-title">{m.title}</span>
-                      <span className="sandbox-mech-desc">{m.description}</span>
-                    </button>
-                  ))}
+          <div className="cw-scroll flex-1 min-h-0 flex flex-col gap-2 pr-1">
+            {grouped.map(([category, items]) => (
+              <div key={category} className="flex flex-col gap-1">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-cw-text-muted">
+                  {category} ({items.length})
                 </div>
-              </section>
-            ))
-          )}
-        </div>
-
-        <section className={`sandbox-log ${logOpen ? 'is-open' : ''}`} aria-label="Журнал протокола и событий">
-          <button
-            type="button"
-            className="sandbox-log-toggle"
-            onClick={() => setLogOpen((v) => !v)}
-          >
-            <span>Лог WS / событий ({eventsCount})</span>
-            <span>{logOpen ? '▾' : '▸'}</span>
-          </button>
-          {logOpen && (
-            <ul className="sandbox-log-list">
-              {wireLog.length === 0 ? (
-                <li className="sandbox-log-empty">Пока нет сообщений</li>
-              ) : (
-                wireLog.map((entry) => (
-                  <li key={entry.id} className={`sandbox-log-row is-${entry.dir}`}>
-                    <span className="sandbox-log-dir">{entry.dir === 'out' ? '→' : '←'}</span>
-                    <span className="sandbox-log-text">{entry.summary}</span>
-                  </li>
-                ))
-              )}
-            </ul>
-          )}
-        </section>
-      </aside>
+                {items.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveMechId(m.id);
+                      useMatchUiStore.getState().resetInteraction();
+                      conn.trigger(m.id);
+                    }}
+                    className={cn(
+                      'rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      activeMechId === m.id
+                        ? 'border-cw-primary bg-cw-secondary'
+                        : 'border-cw-border bg-cw-surface-input hover:bg-cw-secondary/70',
+                    )}
+                  >
+                    <div className="text-xs font-bold text-cw-text">{m.title}</div>
+                    <div className="mt-0.5 text-[11px] text-cw-text-muted line-clamp-2">{m.description}</div>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-cw-border pt-2">
+            <div className="text-[10px] font-bold text-cw-text-muted mb-1">
+              WS лог ({eventsCount} событий)
+            </div>
+            <div className="cw-scroll max-h-24 text-[10px] text-cw-text-secondary font-mono">
+              {wireLog.map((row) => (
+                <div key={row.id} className="truncate">
+                  {row.dir === 'out' ? '→ ' : '← '}
+                  {row.summary}
+                </div>
+              ))}
+            </div>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

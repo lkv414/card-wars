@@ -1,12 +1,10 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { CardView, Command, PlayerView } from '@card-wars/protocol';
 import { cards as catalog } from '@card-wars/content';
-import { Scene } from '../scene/Scene';
-import { setConnectionSink, useGame } from '../../store';
-
-// DEV-превью сцены без сервера (?scene=1): сцена — функция снапшота, поэтому
-// достаточно подложить мок-вид и стаб-приёмник команд. Панель справа меняет
-// урон, чтобы проверять кучку жетонов (падение, 1+1 → 3). Не для партии.
+import { MatchScreenV4 } from '../../v4/features/match';
+import { Button } from '../../v4/shared/ui';
+import { useConnectionStore } from '../../v4/stores';
+import type { MatchTransport, MatchTransportListener } from '../../v4/transport';
 
 const firstOf = (type: string, index = 0): string =>
   catalog.filter((c) => c.type === type)[index]?.id ?? catalog[0]?.id ?? '';
@@ -40,13 +38,7 @@ function buildView(): PlayerView {
     firstOf('creature', 5),
   ];
   const hand = handIds.map((cardId, i) => ({ instanceId: `h${i}`, cardId }));
-  const player = (
-    id: string,
-    nickname: string,
-    heroId: string,
-    d0: number,
-    d1: number,
-  ) => {
+  const player = (id: string, nickname: string, heroId: string, d0: number, d1: number) => {
     const b2 = id === 'p1' ? cardView(`${id}-b2`, firstOf('building', 0)) : null;
     return {
       id,
@@ -57,7 +49,12 @@ function buildView(): PlayerView {
       actions: 2,
       burnTokens: 0,
       connected: true,
-      lands: landTypes.map((type, i) => ({ type, frozen: i === 2 && id === 'p1', flipped: false, iceTokens: 0 })),
+      lands: landTypes.map((type, i) => ({
+        type,
+        frozen: i === 2 && id === 'p1',
+        flipped: false,
+        iceTokens: 0,
+      })),
       zones: [
         {
           creature: cardView(`${id}-c0`, firstOf('creature', 0), d0),
@@ -146,7 +143,6 @@ function buildView(): PlayerView {
   };
 }
 
-/** Стаб команд: применяет минимум, нужный для проверки UI, прямо в мок-вид. */
 function applyMockCommand(view: PlayerView, command: Command): PlayerView {
   const next = structuredClone(view);
   const me = next.players[next.me]!;
@@ -167,14 +163,17 @@ function applyMockCommand(view: PlayerView, command: Command): PlayerView {
       next.myHand = next.myHand.filter((c) => c.instanceId !== command.instanceId);
       break;
     }
-    case 'discard_from_hand': {
+    case 'discard_from_hand':
       next.myHand = next.myHand.filter((c) => c.instanceId !== command.instanceId);
       break;
-    }
     case 'discard_from_field': {
       const slot = findSlot(command.instanceId);
-      if (slot) me.zones = me.zones.map((z) => ({ ...z, [slot]: z[slot]?.instanceId === command.instanceId ? null : z[slot] }));
-      else if (me.companion?.instanceId === command.instanceId) me.companion = null;
+      if (slot) {
+        me.zones = me.zones.map((z) => ({
+          ...z,
+          [slot]: z[slot]?.instanceId === command.instanceId ? null : z[slot],
+        }));
+      }
       break;
     }
     case 'floop': {
@@ -184,8 +183,6 @@ function applyMockCommand(view: PlayerView, command: Command): PlayerView {
           ...z,
           [slot]: z[slot]?.instanceId === command.instanceId ? { ...z[slot]!, flipped: true } : z[slot],
         }));
-      } else if (me.companion?.instanceId === command.instanceId) {
-        me.companion = { ...me.companion, flipped: true };
       }
       break;
     }
@@ -195,59 +192,100 @@ function applyMockCommand(view: PlayerView, command: Command): PlayerView {
   return next;
 }
 
+/** DEV preview of the v4 3D arena without a server (`?scene=1`). */
 export function MockScene() {
-  const initial = useMemo(() => buildView(), []);
+  const viewRef = useRef<PlayerView>(buildView());
+  const listenersRef = useRef(new Set<MatchTransportListener>());
+
+  const transport = useMemo<MatchTransport>(
+    () => ({
+      mode: 'offline',
+      connect() {
+        const emit = (ev: Parameters<MatchTransportListener>[0]) => {
+          listenersRef.current.forEach((l) => l(ev));
+        };
+        emit({
+          t: 'joined',
+          you: { playerId: 'p1', token: 'mock', isHost: true },
+          room: {
+            code: 'MOCK',
+            host: 'p1',
+            mode: { kind: 'ffa' },
+            hidden: false,
+            anyLand: false,
+            simplifiedDiscard: true,
+            lethalExceedsDefense: false,
+            slots: [],
+            minPlayers: 2,
+            maxPlayers: 4,
+            started: true,
+          },
+        });
+        emit({ t: 'snapshot', view: viewRef.current, timer: null });
+      },
+      close() {
+        listenersRef.current.clear();
+      },
+      sendCommand(command) {
+        viewRef.current = applyMockCommand(viewRef.current, command);
+        listenersRef.current.forEach((l) => l({ t: 'snapshot', view: viewRef.current, timer: null }));
+      },
+      sendLobbyCommand() {},
+      hurry() {},
+      sendTomato() {},
+      sendEmote() {},
+      onEvent(listener) {
+        listenersRef.current.add(listener);
+        return () => {
+          listenersRef.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
-    useGame.setState({ view: initial, status: 'match' });
-    setConnectionSink({
-      sendCommand: (command) => {
-        useGame.setState((s) => (s.view ? { view: applyMockCommand(s.view, command) } : {}));
-      },
-      lobbyCommand: () => {},
-      hurry: () => {},
-    });
-    // Отладка drag&drop в мок-режиме: снимок ui из консоли/тестов.
-    (window as unknown as Record<string, unknown>).__ui = () => useGame.getState().ui;
-  }, [initial]);
+    useConnectionStore.getState().connectCustomTransport(transport);
+    return () => {
+      useConnectionStore.getState().disconnect();
+    };
+  }, [transport]);
 
-  // Панель управления уроном для проверки кучки жетонов.
   const bumpDamage = (pid: 'p1' | 'p2', delta: number) => {
-    useGame.setState((s) => {
-      if (!s.view) return {};
-      const view = structuredClone(s.view);
-      const creature = view.players[pid]!.zones[0]!.creature;
-      if (creature) creature.damage = Math.max(0, creature.damage + delta);
-      return { view };
-    });
+    const next = structuredClone(viewRef.current);
+    const creature = next.players[pid]?.zones[0]?.creature;
+    if (creature) creature.damage = Math.max(0, creature.damage + delta);
+    viewRef.current = next;
+    listenersRef.current.forEach((l) => l({ t: 'snapshot', view: next, timer: null }));
+  };
+
+  const resetMock = () => {
+    const next = buildView();
+    viewRef.current = next;
+    listenersRef.current.forEach((l) => l({ t: 'snapshot', view: next, timer: null }));
   };
 
   return (
-    <div className="game-3d">
-      <Scene />
-      <div
-        style={{
-          position: 'fixed',
-          top: 12,
-          right: 12,
-          zIndex: 20,
-          display: 'grid',
-          gap: 6,
-          padding: 12,
-          background: 'rgba(16,20,28,0.85)',
-          borderRadius: 12,
-          pointerEvents: 'auto',
+    <div className="relative h-dvh w-dvw overflow-hidden bg-cw-surface">
+      <MatchScreenV4
+        onExitToMenu={() => {
+          location.href = '/';
         }}
-      >
-        <b style={{ color: '#e8edf4' }}>Мок-сцена (без сервера)</b>
-        <button onClick={() => bumpDamage('p1', 1)}>+1 урон моему существу</button>
-        <button onClick={() => bumpDamage('p1', -1)}>−1 урон моему существу</button>
-        <button onClick={() => bumpDamage('p2', 1)}>+1 урон чужому существу</button>
-        <button onClick={() => useGame.setState({ view: buildView() })}>Сброс вида</button>
-        <span style={{ color: '#9fb0c3', maxWidth: 220 }}>
-          Драг из руки: зона — сыграть, стопка сброса — сбросить. Зажатие карты на поле 1 с — флюп,
-          движение — драг в сброс.
-        </span>
+      />
+      <div className="fixed left-2 top-2 z-40 flex flex-wrap items-center gap-1.5 rounded-lg border border-cw-border-strong bg-cw-surface-container/92 p-1.5 shadow-cw-panel backdrop-blur-xs">
+        <span className="px-1.5 text-[11px] font-bold text-cw-text-muted">МОК-СЦЕНА</span>
+        <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" onClick={() => bumpDamage('p1', 1)}>
+          +1 урон P1
+        </Button>
+        <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" onClick={() => bumpDamage('p1', -1)}>
+          −1 урон P1
+        </Button>
+        <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" onClick={() => bumpDamage('p2', 1)}>
+          +1 урон P2
+        </Button>
+        <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" onClick={resetMock}>
+          Сброс
+        </Button>
       </div>
     </div>
   );

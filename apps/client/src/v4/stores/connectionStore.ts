@@ -38,6 +38,7 @@ export interface ConnectionStore {
     code?: string;
     restore?: OfflineMatchAutosave | null;
   }) => void;
+  connectCustomTransport: (transport: MatchTransport) => void;
   disconnect: () => void;
   sendCommand: (command: Command) => void;
   sendLobbyCommand: (command: LobbyCommand) => void;
@@ -167,6 +168,10 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
 
   connectOffline: (options) => {
     const transport = new LocalBotWorkerTransport(options);
+    bindTransport(transport, set, get().showHint);
+  },
+
+  connectCustomTransport: (transport) => {
     bindTransport(transport, set, get().showHint);
   },
 

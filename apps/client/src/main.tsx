@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
+import { AppV4 } from './v4/AppV4';
 import { registerServiceWorker } from './pwa';
 
 // Register PWA Service Worker for offline shell and asset caching
@@ -13,6 +13,6 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <AppV4 />
   </StrictMode>,
 );

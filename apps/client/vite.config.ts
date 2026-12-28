@@ -189,101 +189,6 @@ function contentAssets(): Plugin {
   };
 }
 
-// Strictly local Vite dev middleware for Design Lab (`GET/POST /__dev/tokens`).
-function designLabTokens(): Plugin {
-  const tokensPath = resolve(here, 'src/styles/tokens.css');
-  const KEY_RE = /^--(cw|ui|space|scrollbar|hud)-[a-z0-9-]+$/;
-  const VAL_RE = /^[#a-zA-Z0-9(),.%'"\s/_-]+$/;
-  const isLoopback = (addr: string | undefined) =>
-    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
-
-  return {
-    name: 'card-wars-design-lab-tokens',
-    configureServer(server) {
-      server.middlewares.use('/__dev/tokens', (req, res) => {
-        if (!isLoopback(req.socket.remoteAddress)) {
-          res.statusCode = 403;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
-          return;
-        }
-        if (req.method === 'GET') {
-          const css = readFileSync(tokensPath, 'utf8');
-          const tokens: Record<string, string> = {};
-          const declRe = /(--(?:cw|ui|space|scrollbar|hud)-[a-z0-9-]+)\s*:\s*([^;]+);/g;
-          let m: RegExpExecArray | null;
-          while ((m = declRe.exec(css)) !== null) {
-            tokens[m[1]!] = m[2]!.trim();
-          }
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ ok: true, writable: true, tokens }));
-          return;
-        }
-        if (req.method === 'POST') {
-          let body = '';
-          let tooLarge = false;
-          req.on('data', (chunk: Buffer | string) => {
-            body += String(chunk);
-            if (body.length > 32_768) {
-              tooLarge = true;
-              req.destroy();
-            }
-          });
-          req.on('end', () => {
-            if (tooLarge) {
-              res.statusCode = 413;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
-              return;
-            }
-            try {
-              const parsed = JSON.parse(body) as { tokens?: Record<string, unknown> };
-              if (!parsed || typeof parsed.tokens !== 'object' || parsed.tokens === null) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(JSON.stringify({ ok: false, error: 'Invalid tokens payload' }));
-                return;
-              }
-              let css = readFileSync(tokensPath, 'utf8');
-              const updated: string[] = [];
-              for (const [key, rawVal] of Object.entries(parsed.tokens)) {
-                if (typeof rawVal !== 'string') continue;
-                const val = rawVal.trim();
-                if (!KEY_RE.test(key) || !VAL_RE.test(val) || /url\s*\(|[<>{};]/i.test(val)) {
-                  res.statusCode = 400;
-                  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                  res.end(JSON.stringify({ ok: false, error: `Invalid token ${key}` }));
-                  return;
-                }
-                const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const replaceRe = new RegExp(`(${escapedKey}\\s*:\\s*)([^;]+)(;)`);
-                if (replaceRe.test(css)) {
-                  css = css.replace(replaceRe, `$1${val}$3`);
-                  updated.push(key);
-                }
-              }
-              if (updated.length > 0) {
-                writeFileSync(tokensPath, css, 'utf8');
-              }
-              res.statusCode = 200;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(JSON.stringify({ ok: true, updated }));
-            } catch {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
-            }
-          });
-          return;
-        }
-        res.statusCode = 405;
-        res.end('Method not allowed');
-      });
-    },
-  };
-}
-
 // Serves generated WebP thumbnails & LQIP blur previews in dev and incrementally syncs them to dist/content-thumbs.
 function contentThumbs(): Plugin {
   return {
@@ -327,7 +232,7 @@ function contentThumbs(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [tailwindcss(), react(), contentAssets(), contentThumbs(), designLabTokens()],
+  plugins: [tailwindcss(), react(), contentAssets(), contentThumbs()],
   resolve: {
     alias: {
       '@card-wars/bot-core': resolve(here, '../server/src'),

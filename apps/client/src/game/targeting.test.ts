@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CardView, PlayerView } from '@card-wars/protocol';
 import { cards } from '@card-wars/content';
 import {
@@ -9,18 +9,6 @@ import {
   startForPending,
   validTargets,
 } from './targeting';
-import {
-  cancelLaneCloseUp,
-  confirmTokenRemovalDraft,
-  draftedTokenRemovalCount,
-  isPossumDiscardPending,
-  setConnectionSink,
-  setLaneCloseUp,
-  setUi,
-  stepTokenRemovalDraft,
-  totalDraftedRemovals,
-  useGame,
-} from '../store';
 
 function makeCardView(overrides: Partial<CardView> & Pick<CardView, 'instanceId' | 'cardId'>): CardView {
   return {
@@ -428,135 +416,5 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
       removals: [{ kind: 'land', playerId: 'p1', zone: 0, token: 'ice', count: 3 }],
     });
     expect(overPick.accepted).toBe(false);
-  });
-});
-
-describe('Store tokenRemovalDraft, laneCloseUp & isPossumDiscardPending', () => {
-  const sendSpy = vi.fn();
-
-  beforeEach(() => {
-    sendSpy.mockReset();
-    setConnectionSink({ sendCommand: sendSpy });
-    useGame.setState((s) => ({
-      view: null,
-      ui: {
-        ...s.ui,
-        targeting: null,
-        laneCloseUp: null,
-        tokenRemovalDraft: null,
-      },
-    }));
-  });
-
-  it('auto-commits exact_k token removal on reaching max and clears laneCloseUp', () => {
-    const view = makeMockView(['p1', 'p2'], 'p1');
-    const creature = cards.find((c) => c.type === 'creature')!;
-    view.players.p2!.zones[1]!.creature = makeCardView({
-      instanceId: 'opp-burn',
-      cardId: creature.id,
-      burnTokens: 2,
-    });
-    const active = startForActive(view, 'floop', 'flam-1', 'flamingo-fire-keeper-2563c92')!;
-    useGame.setState({ view });
-    setUi({ targeting: active, laneCloseUp: { playerId: 'p2', zone: 1 } });
-
-    const ok = stepTokenRemovalDraft({ kind: 'creature', instanceId: 'opp-burn' }, 'burn');
-    expect(ok).toBe(true);
-    expect(useGame.getState().ui.tokenRemovalDraft).toBeNull();
-    expect(useGame.getState().ui.laneCloseUp).toBeNull();
-    // Flamingo has a second ask (opponent_player), so targeting advances to askIndex 1
-    expect(useGame.getState().ui.targeting?.askIndex).toBe(1);
-    expect(useGame.getState().ui.targeting?.collected).toEqual([
-      {
-        kind: 'token_removal',
-        removals: [{ kind: 'creature', instanceId: 'opp-burn', playerId: 'p2', zone: 1, token: 'burn', count: 1 }],
-      },
-    ]);
-  });
-
-  it('tracks up_to_n removals incrementally and dispatches via confirmTokenRemovalDraft', () => {
-    const view = makeMockView(['p1', 'p2'], 'p1');
-    const creature = cards.find((c) => c.type === 'creature')!;
-    view.players.p1!.zones[0]!.creature = makeCardView({
-      instanceId: 'own-c',
-      cardId: creature.id,
-      damage: 3,
-    });
-    view.pending = {
-      player: 'p1',
-      kind: 'effect_step',
-      askIndex: 0,
-      askCount: 1,
-      cardId: 'frostbitten-98c4682',
-      abilityIndex: 0,
-      askKind: 'token_removal',
-      tokenRemoval: {
-        mode: 'up_to_n',
-        tokenTypes: ['damage'],
-        min: 0,
-        max: 3,
-        label: 'Сними до 3 урона',
-        targets: [{ kind: 'creature', instanceId: 'own-c', playerId: 'p1', zone: 0, available: { damage: 3 } }],
-      },
-    };
-    const pendingState = startForPending(view, view.pending)!;
-    useGame.setState({ view });
-    setUi({ targeting: pendingState });
-    setLaneCloseUp({ playerId: 'p1', zone: 0 });
-
-    expect(stepTokenRemovalDraft({ kind: 'creature', instanceId: 'own-c' }, 'damage')).toBe(true);
-    expect(draftedTokenRemovalCount(useGame.getState().ui.tokenRemovalDraft, { kind: 'creature', instanceId: 'own-c' }, 'damage')).toBe(1);
-    expect(totalDraftedRemovals(useGame.getState().ui.tokenRemovalDraft)).toBe(1);
-    expect(sendSpy).not.toHaveBeenCalled();
-
-    expect(confirmTokenRemovalDraft()).toBe(true);
-    expect(sendSpy).toHaveBeenCalledWith({
-      type: 'resolve_choice',
-      player: 'p1',
-      answer: {
-        targets: [
-          {
-            kind: 'token_removal',
-            removals: [{ kind: 'creature', instanceId: 'own-c', playerId: 'p1', zone: 0, token: 'damage', count: 1 }],
-          },
-        ],
-      },
-    });
-    expect(useGame.getState().ui.laneCloseUp).toBeNull();
-    expect(useGame.getState().ui.tokenRemovalDraft).toBeNull();
-  });
-
-  it('cancelLaneCloseUp clears active targeting and draft', () => {
-    const view = makeMockView(['p1', 'p2'], 'p1');
-    const active = startForActive(view, 'play_card', 'h-frost', 'frostbitten-98c4682')!;
-    useGame.setState({ view });
-    setUi({ targeting: active, laneCloseUp: { playerId: 'p1', zone: 0 } });
-    cancelLaneCloseUp();
-    expect(useGame.getState().ui.laneCloseUp).toBeNull();
-    expect(useGame.getState().ui.targeting).toBeNull();
-  });
-
-  it('isPossumDiscardPending detects discard_to_return_self only at own_hand_card step', () => {
-    const view = makeMockView(['p1', 'p2'], 'p1');
-    expect(isPossumDiscardPending(view)).toBe(false);
-
-    view.pending = {
-      player: 'p1',
-      kind: 'optional',
-      cardId: 'unbearable-possum-664503a',
-      abilityIndex: 0,
-    };
-    expect(isPossumDiscardPending(view)).toBe(false);
-
-    view.pending = {
-      player: 'p1',
-      kind: 'effect_step',
-      askIndex: 0,
-      askCount: 1,
-      cardId: 'unbearable-possum-664503a',
-      abilityIndex: 0,
-      askKind: 'own_hand_card',
-    };
-    expect(isPossumDiscardPending(view)).toBe(true);
   });
 });

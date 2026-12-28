@@ -2,11 +2,12 @@ import {
   SandboxServerMessageSchema,
   type Command,
   type GameEvent,
+  type LobbyCommand,
   type SandboxClientMessage,
   type SandboxLayout,
   type SandboxMechanicMeta,
 } from '@card-wars/protocol';
-import { emitEmote, patchConnection, pushEvents, setConnectionSink, showHint, triggerTomato } from '../store';
+import type { MatchTransport, MatchTransportEvent, MatchTransportListener } from '../v4/transport';
 
 export interface SandboxStateCallbacks {
   onReady: (layout: SandboxLayout, mechanics: SandboxMechanicMeta[]) => void;
@@ -16,18 +17,32 @@ export interface SandboxStateCallbacks {
 }
 
 /**
- * Thin WebSocket client for the strictly local `/ws-sandbox` server endpoint.
- * Wires the shared store connection sink so real `<Scene />` and `<Hud />`
- * send authentic `ClientCommand` messages straight into `packages/domain`.
+ * `MatchTransport` adapter for the strictly local `/ws-sandbox` server endpoint.
+ * Lets `<MatchScreenV4 />` send authentic `ClientCommand` messages straight into `packages/domain`.
  */
-export class SandboxConnection {
+export class SandboxConnection implements MatchTransport {
+  readonly mode = 'online' as const;
   private ws: WebSocket | null = null;
   private closedByUser = false;
+  private listeners = new Set<MatchTransportListener>();
 
   constructor(
     private sessionId: string,
     private callbacks: SandboxStateCallbacks,
   ) {}
+
+  onEvent(listener: MatchTransportListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(event: MatchTransportEvent): void {
+    for (const listener of this.listeners) {
+      listener(event);
+    }
+  }
 
   connect(): void {
     this.callbacks.onStatus('connecting');
@@ -42,28 +57,34 @@ export class SandboxConnection {
     ws.onclose = () => {
       if (!this.closedByUser) {
         this.callbacks.onStatus('closed');
-        showHint('Соединение со стендом потеряно (проверьте wrangler dev)');
+        this.emit({ t: 'closed', reason: 'Соединение со стендом потеряно (проверьте wrangler dev)' });
       }
     };
-
-    setConnectionSink({
-      sendCommand: (command: Command) => {
-        if (command.type === 'time_expired') return;
-        this.send({ t: 'command', command });
-      },
-      lobbyCommand: () => {
-        // Lobby commands are unused in sandbox.
-      },
-      hurry: () => {},
-      sendTomato: (target: string) => this.send({ t: 'tomato', target }),
-      sendEmote: (kind: 'phrase' | 'dice', text?: string) =>
-        this.send({ t: 'emote', kind, ...(text ? { text } : {}) }),
-    });
   }
 
   close(): void {
     this.closedByUser = true;
     this.ws?.close();
+    this.ws = null;
+  }
+
+  sendCommand(command: Command): void {
+    if (command.type === 'time_expired') return;
+    this.send({ t: 'command', command });
+  }
+
+  sendLobbyCommand(_command: LobbyCommand): void {
+    // Unused in sandbox
+  }
+
+  hurry(_target: string): void {}
+
+  sendTomato(target: string): void {
+    this.send({ t: 'tomato', target });
+  }
+
+  sendEmote(kind: 'phrase' | 'dice', text?: string): void {
+    this.send({ t: 'emote', kind, ...(text ? { text } : {}) });
   }
 
   reset(layout?: SandboxLayout): void {
@@ -116,21 +137,32 @@ export class SandboxConnection {
     const msg = result.data;
     switch (msg.t) {
       case 'sandbox_ready':
-        patchConnection({
+        this.emit({
+          t: 'joined',
           you: { playerId: 'p1', token: 'sandbox', isHost: true },
-          status: 'match',
-          error: null,
+          room: {
+            code: 'SANDBOX',
+            host: 'p1',
+            mode: { kind: 'ffa' },
+            hidden: false,
+            anyLand: false,
+            simplifiedDiscard: false,
+            lethalExceedsDefense: false,
+            slots: [],
+            minPlayers: 2,
+            maxPlayers: 4,
+            started: true,
+          },
         });
         this.callbacks.onReady(msg.layout, msg.mechanics);
-        this.callbacks.onWireLog({ dir: 'in', summary: `ready:${msg.layout} (${msg.mechanics.length} мех.)`, at: Date.now() });
+        this.callbacks.onWireLog({
+          dir: 'in',
+          summary: `ready:${msg.layout} (${msg.mechanics.length} мех.)`,
+          at: Date.now(),
+        });
         return;
       case 'snapshot':
-        patchConnection({
-          view: msg.view,
-          timer: msg.timer,
-          status: 'match',
-          error: null,
-        });
+        this.emit({ t: 'snapshot', view: msg.view, timer: msg.timer });
         this.callbacks.onWireLog({
           dir: 'in',
           summary: `snapshot h=${msg.view.myHand.length} d=${msg.view.players.p1?.deckCount ?? 0} g=${msg.view.players.p1?.discard.length ?? 0}${msg.view.myPeek.length ? ` peek=${msg.view.myPeek.length}` : ''}${msg.view.pending ? ` pending=${msg.view.pending.askKind ?? msg.view.pending.kind}` : ''}`,
@@ -138,7 +170,7 @@ export class SandboxConnection {
         });
         return;
       case 'events':
-        pushEvents(msg.events);
+        this.emit({ t: 'events', events: msg.events });
         this.callbacks.onEvents(msg.events);
         this.callbacks.onWireLog({
           dir: 'in',
@@ -147,18 +179,24 @@ export class SandboxConnection {
         });
         return;
       case 'error':
-        showHint(msg.message);
-        this.callbacks.onWireLog({ dir: 'in', summary: `error:${msg.code ?? ''} ${msg.message}`, at: Date.now() });
+        this.emit({ t: 'error', code: msg.code, message: msg.message });
+        this.callbacks.onWireLog({
+          dir: 'in',
+          summary: `error:${msg.code ?? ''} ${msg.message}`,
+          at: Date.now(),
+        });
         return;
       case 'tomato':
-        triggerTomato(msg.from, msg.target);
+        this.emit({ t: 'tomato', from: msg.from, target: msg.target });
         return;
       case 'emote':
-        if (msg.kind === 'dice') {
-          emitEmote(msg.from, `Кубик d6: ${msg.value ?? 1}`);
-        } else if (msg.text) {
-          emitEmote(msg.from, msg.text);
-        }
+        this.emit({
+          t: 'emote',
+          from: msg.from,
+          kind: msg.kind,
+          ...(msg.text ? { text: msg.text } : {}),
+          ...(msg.value !== undefined ? { value: msg.value } : {}),
+        });
         return;
       default:
         return;

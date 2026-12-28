@@ -1,4 +1,4 @@
-import { CwDialog } from '../components/CwDialog';
+import { Button, Dialog } from '../v4/shared/ui';
 
 interface IosInstallModalProps {
   isOpen: boolean;
@@ -7,73 +7,56 @@ interface IosInstallModalProps {
 
 export function IosInstallModal({ isOpen, onClose }: IosInstallModalProps) {
   return (
-    <CwDialog
+    <Dialog
       open={isOpen}
-      onClose={onClose}
-      className="pwa-modal-dialog cw-paper-box"
-      titleId="pwa-ios-title"
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
       title={
-        <span className="pwa-modal-title-wrap">
-          <img src="/icons/icon.svg" alt="" width="28" height="28" aria-hidden="true" />
+        <span className="inline-flex items-center gap-2.5">
+          <img src="/icons/icon.svg" alt="" width={26} height={26} aria-hidden="true" className="rounded" />
           <span>Установка на iOS</span>
         </span>
       }
+      className="w-[min(92vw,420px)]"
+      footer={
+        <Button variant="primary" size="md" onClick={onClose}>
+          Понятно
+        </Button>
+      }
     >
-      <div className="cw-dialog__body pwa-modal-body">
-        <p className="pwa-modal-subtitle">Запускайте Card Wars прямо с домашнего экрана</p>
+      <div className="flex flex-col gap-3 text-sm text-cw-text-secondary">
+        <p className="m-0 text-cw-text-muted">
+          Запускайте Card Wars прямо с домашнего экрана без браузерной рамки.
+        </p>
 
-        <ol className="pwa-steps-list">
-          <li className="pwa-step-item">
-            <span className="pwa-step-num">1</span>
-            <div className="pwa-step-text">
-              Нажмите кнопку <strong>«Поделиться»</strong> в нижней панели браузера Safari:
-              <div className="pwa-step-icon-badge" aria-hidden="true">
-                {/* Safari Share Icon */}
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                  <polyline points="16 6 12 2 8 6" />
-                  <line x1="12" y1="2" x2="12" y2="15" />
-                </svg>
-                <span>Кнопка «Поделиться»</span>
-              </div>
-            </div>
+        <ol className="m-0 flex flex-col gap-2.5 pl-0 list-none">
+          <li className="flex items-start gap-3 rounded-lg border border-cw-border bg-cw-surface-input p-3">
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cw-primary text-xs font-bold text-cw-on-primary">
+              1
+            </span>
+            <span>
+              Нажмите <strong className="text-cw-text">«Поделиться»</strong> в нижней панели Safari.
+            </span>
           </li>
-
-          <li className="pwa-step-item">
-            <span className="pwa-step-num">2</span>
-            <div className="pwa-step-text">
-              В появившемся меню прокрутите вниз и выберите <strong>«На экран «Домой»»</strong>:
-              <div className="pwa-step-icon-badge" aria-hidden="true">
-                {/* Add to Home Screen Icon */}
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="4" />
-                  <line x1="12" y1="8" x2="12" y2="16" />
-                  <line x1="8" y1="12" x2="16" y2="12" />
-                </svg>
-                <span>«На экран "Домой"»</span>
-              </div>
-            </div>
+          <li className="flex items-start gap-3 rounded-lg border border-cw-border bg-cw-surface-input p-3">
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cw-primary text-xs font-bold text-cw-on-primary">
+              2
+            </span>
+            <span>
+              Выберите <strong className="text-cw-text">«На экран «Домой»»</strong>.
+            </span>
           </li>
-
-          <li className="pwa-step-item">
-            <span className="pwa-step-num">3</span>
-            <div className="pwa-step-text">
-              В правом верхнем углу нажмите <strong>«Добавить»</strong>. Иконка игры появится на главном экране устройства.
-            </div>
+          <li className="flex items-start gap-3 rounded-lg border border-cw-border bg-cw-surface-input p-3">
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cw-primary text-xs font-bold text-cw-on-primary">
+              3
+            </span>
+            <span>
+              Нажмите <strong className="text-cw-text">«Добавить»</strong> в правом верхнем углу.
+            </span>
           </li>
         </ol>
       </div>
-
-      <div className="cw-dialog__actions pwa-modal-actions">
-        <button
-          type="button"
-          autoFocus
-          className="cw-btn-3d btn-green btn-sm pwa-modal-ok-btn"
-          onClick={onClose}
-        >
-          Понятно
-        </button>
-      </div>
-    </CwDialog>
+    </Dialog>
   );
 }

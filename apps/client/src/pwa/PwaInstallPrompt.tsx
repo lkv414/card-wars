@@ -1,6 +1,7 @@
-import { usePwaInstall } from './usePwaInstall';
+import { Smartphone, X } from 'lucide-react';
+import { Button } from '../v4/shared/ui';
 import { IosInstallModal } from './IosInstallModal';
-import { IconClose, IconSmartphone } from '../components/Icons';
+import { usePwaInstall } from './usePwaInstall';
 
 export function PwaInstallPrompt() {
   const {
@@ -13,44 +14,44 @@ export function PwaInstallPrompt() {
     closeIosModal,
   } = usePwaInstall();
 
-  if (isInstalled) {
-    return null;
-  }
+  if (isInstalled) return null;
 
   return (
     <>
       {showBanner && canInstall && (
-        <aside className="pwa-install-banner" aria-label="Предложение установить приложение">
-          <div className="pwa-banner-content">
+        <aside
+          aria-label="Предложение установить приложение"
+          className="fixed bottom-3 left-1/2 z-40 flex w-[min(94vw,520px)] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-cw-border-strong bg-cw-surface-container/95 p-3 text-cw-text shadow-cw-panel backdrop-blur-xs"
+        >
+          <div className="flex min-w-0 items-center gap-3">
             <img
               src="/icons/icon.svg"
-              alt="Card Wars Icon"
-              className="pwa-banner-icon"
-              width="44"
-              height="44"
+              alt="Card Wars"
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0 rounded-lg"
             />
-            <div className="pwa-banner-text">
-              <span className="pwa-banner-title">Card Wars (Adventure Time)</span>
-              <span className="pwa-banner-desc">
-                Полноэкранный режим и быстрый запуск с домашнего экрана
-              </span>
+            <div className="min-w-0">
+              <div className="truncate font-display text-sm font-bold text-cw-text">
+                Card Wars
+              </div>
+              <div className="truncate text-xs text-cw-text-muted">
+                Полный экран и офлайн-режим с ботами
+              </div>
             </div>
           </div>
-          <div className="pwa-banner-actions">
-            <button
-              type="button"
-              className="btn-primary pwa-btn-install"
-              onClick={promptInstall}
-            >
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button variant="primary" size="sm" onClick={promptInstall}>
               Установить
-            </button>
+            </Button>
             <button
               type="button"
-              className="pwa-btn-dismiss"
-              onClick={dismissBanner}
               aria-label="Скрыть напоминание"
+              onClick={dismissBanner}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-cw-text-muted hover:bg-cw-secondary hover:text-cw-text cursor-pointer"
             >
-              <IconClose size={14} />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </aside>
@@ -63,19 +64,11 @@ export function PwaInstallPrompt() {
 
 export function PwaInstallButton({ className }: { className?: string }) {
   const { canInstall, isInstalled, promptInstall } = usePwaInstall();
-
-  if (!canInstall || isInstalled) {
-    return null;
-  }
-
+  if (!canInstall || isInstalled) return null;
   return (
-    <button
-      type="button"
-      className={className ?? 'link-btn'}
-      onClick={promptInstall}
-      aria-label="Установить приложение Card Wars"
-    >
-      <IconSmartphone size={15} /> Установить игру
-    </button>
+    <Button variant="secondary" size="sm" className={className} onClick={promptInstall}>
+      <Smartphone className="h-4 w-4" aria-hidden="true" />
+      Установить игру
+    </Button>
   );
 }

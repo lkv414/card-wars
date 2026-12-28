@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, type ReactNode } from 'react';
 import { soundEngine } from '../../sound/SoundEngine';
 import { useSettingsStore } from '../stores/settingsStore';
+import { buildCustomSlateCssVars } from './custom-slate';
 import { getThemePack } from './registry';
 
 /**
@@ -9,6 +10,7 @@ import { getThemePack } from './registry';
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const themeId = useSettingsStore((s) => s.themeId);
+  const customTheme = useSettingsStore((s) => s.customTheme);
   const quality = useSettingsStore((s) => s.quality);
   const pack = useMemo(() => getThemePack(themeId), [themeId]);
 
@@ -16,11 +18,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.dataset.theme = pack.id;
     root.dataset.quality = quality;
-    for (const [key, value] of Object.entries(pack.cssVars)) {
+    const vars = pack.id === 'custom-slate' ? buildCustomSlateCssVars(customTheme) : pack.cssVars;
+    for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value);
     }
     soundEngine.setProfile(pack.soundProfile);
-  }, [pack, quality]);
+  }, [customTheme, pack, quality]);
 
   const Backdrop = useMemo(() => {
     if (!pack.loadAppBackdrop) return null;

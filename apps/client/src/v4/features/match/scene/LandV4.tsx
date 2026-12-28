@@ -13,7 +13,7 @@ import {
   frostLocalZ,
 } from '../../../../game/scene/layout';
 import { frostTexture, landTexture } from '../../../../game/scene/textures';
-import type { ActiveThemeId } from '../../../themes/types';
+import type { SceneThemeId } from '../../../themes/types';
 import { HoloLandAccent } from './TableTheme3D';
 
 const LAND_TILE_GEO = new THREE.BoxGeometry(LAND_W, 3, LAND_H);
@@ -62,7 +62,7 @@ export function LandV4({
   ownerId: string;
   zone: number;
   land: LandView;
-  themeId: ActiveThemeId;
+  themeId: SceneThemeId;
   quality: Quality;
   isTargetable: boolean;
   hoverColor: string | null;

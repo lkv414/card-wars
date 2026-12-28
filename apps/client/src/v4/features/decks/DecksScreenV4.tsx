@@ -301,8 +301,8 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
     return (
       <Panel
         key={deck.id}
-        padding="md"
-        className={`flex flex-col gap-3 min-w-0 ${isActive ? 'border-cw-primary' : ''} ${
+        padding="sm"
+        className={`flex flex-col gap-2 min-w-0 ${isActive ? 'border-cw-primary' : ''} ${
           isChecked ? 'ring-2 ring-cw-focus' : ''
         }`}
       >
@@ -326,7 +326,7 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
             src={hero?.image}
             alt={hero?.name ?? deck.heroId}
             quality="thumb"
-            className="h-20 w-15 shrink-0 rounded-md border border-cw-border"
+            className="h-16 w-12 shrink-0 rounded-md border border-cw-border"
           />
 
           <div className="flex flex-1 flex-col gap-1.5 min-w-0">
@@ -380,11 +380,11 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
         </div>
 
         {/* Exact requested composition + average cost + curve summary line */}
-        <p className="m-0 rounded-md bg-cw-surface-input px-3 py-2 text-xs font-bold text-cw-text-secondary cw-tabular leading-snug">
+        <p className="m-0 rounded-md bg-cw-surface-input px-2.5 py-1.5 text-[11px] font-bold text-cw-text-secondary cw-tabular leading-snug">
           {summary.line}
         </p>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {isActive ? (
             <span className="inline-flex items-center gap-1 rounded-sm bg-cw-surface-input border border-cw-border-strong px-2.5 py-1.5 text-xs font-bold text-cw-text">
               <Check className="h-3.5 w-3.5 text-cw-success" aria-hidden="true" />
@@ -724,7 +724,7 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
                   В этом сундуке пока нет колод. Создайте новую или перенесите существующую.
                 </Panel>
               ) : (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 pb-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
                   {visibleDecks.map((d) => renderDeckCard(d, false))}
                 </div>
               )}
@@ -732,7 +732,7 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
           </TabsContent>
 
           <TabsContent value="official" className="cw-scroll flex-1 min-h-0 pr-1">
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 pb-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
               {officialList.map((d) => {
                 const raw = officialDecks.find((o) => o.id === d.id);
                 return renderDeckCard(d, true, raw?.setName);

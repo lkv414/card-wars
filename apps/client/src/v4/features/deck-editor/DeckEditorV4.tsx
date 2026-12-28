@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { cards as allCards, catalog, heroes, type LandType } from '@card-wars/content';
+import { FIVE_SETS_CARD_POOL, cards as allCards, catalog, heroes, type LandType } from '@card-wars/content';
 import type { CardType } from '@card-wars/domain';
 import { CONFIG } from '@card-wars/protocol';
 import { ArrowLeft, Check, Crown, Layers, Search } from 'lucide-react';
@@ -46,6 +46,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   const [mobileTab, setMobileTab] = useState<'catalog' | 'deck' | 'filters'>('catalog');
   const [search, setSearch] = useState('');
   const [onlyMyLands, setOnlyMyLands] = useState(true);
+  const [onlyFiveSets, setOnlyFiveSets] = useState(false);
   const [landFilter, setLandFilter] = useState<LandType | 'all'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | CardType>('all');
   const [costFilter, setCostFilter] = useState<CostFilterKey>('all');
@@ -88,6 +89,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     const list = allCards.filter((c) => {
       if (c.type === 'companion') return false;
       if (onlyMyLands && c.landType !== 'rainbow' && !myLands.has(c.landType)) return false;
+      if (onlyFiveSets && !FIVE_SETS_CARD_POOL.has(c.id)) return false;
       if (landFilter !== 'all' && c.landType !== landFilter) return false;
       if (typeFilter !== 'all' && c.type !== typeFilter) return false;
       if (onlyFavorites && !favoriteSet.has(c.id)) return false;
@@ -110,7 +112,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     });
 
     return list;
-  }, [search, onlyMyLands, draft.lands, landFilter, typeFilter, costFilter, onlyFavorites, favoriteSet, sortBy]);
+  }, [search, onlyMyLands, onlyFiveSets, draft.lands, landFilter, typeFilter, costFilter, onlyFavorites, favoriteSet, sortBy]);
 
   const unplayableCount = useMemo(
     () => countUnplayableCards(draft.cards, draft.lands),
@@ -119,7 +121,10 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
 
   const addCard = (cardId: string) => {
     const qty = counts.get(cardId) ?? 0;
-    if (qty >= CONFIG.copyLimit) return;
+    const maxCopies = onlyFiveSets
+      ? Math.min(CONFIG.copyLimit, FIVE_SETS_CARD_POOL.get(cardId) ?? 0)
+      : CONFIG.copyLimit;
+    if (qty >= maxCopies) return;
     soundEngine.playCardSelect();
     setDraft((d) => ({ ...d, cards: [...d.cards, cardId] }));
   };
@@ -194,6 +199,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   const resetFilters = () => {
     setSearch('');
     setOnlyMyLands(true);
+    setOnlyFiveSets(false);
     setLandFilter('all');
     setTypeFilter('all');
     setCostFilter('all');
@@ -228,6 +234,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           hero={hero}
           search={search}
           onlyMyLands={onlyMyLands}
+          onlyFiveSets={onlyFiveSets}
           landFilter={landFilter}
           typeFilter={typeFilter}
           costFilter={costFilter}
@@ -235,8 +242,10 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           sortBy={sortBy}
           onBack={requestClose}
           onOpenHeroPicker={() => setHeroPickerOpen(true)}
+          onInspectHero={(heroId) => setInspected({ cardId: heroId, isHero: true })}
           onSearchChange={setSearch}
           onOnlyMyLandsChange={setOnlyMyLands}
+          onOnlyFiveSetsChange={setOnlyFiveSets}
           onLandFilterChange={setLandFilter}
           onTypeFilterChange={setTypeFilter}
           onCostFilterChange={setCostFilter}
@@ -251,6 +260,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           cards={filteredCards}
           counts={counts}
           favoriteSet={favoriteSet}
+          physicalPoolLimits={onlyFiveSets ? FIVE_SETS_CARD_POOL : null}
           onOpenLandSlot={setOpenLandSlot}
           onSwapLands={swapLands}
           onAddCard={addCard}
@@ -286,6 +296,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             cards={filteredCards}
             counts={counts}
             favoriteSet={favoriteSet}
+            physicalPoolLimits={onlyFiveSets ? FIVE_SETS_CARD_POOL : null}
             onOpenLandSlot={setOpenLandSlot}
             onSwapLands={swapLands}
             onAddCard={addCard}
@@ -313,14 +324,17 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             hero={hero}
             search={search}
             onlyMyLands={onlyMyLands}
+            onlyFiveSets={onlyFiveSets}
             landFilter={landFilter}
             typeFilter={typeFilter}
             costFilter={costFilter}
             onlyFavorites={onlyFavorites}
             sortBy={sortBy}
             onOpenHeroPicker={() => setHeroPickerOpen(true)}
+            onInspectHero={(heroId) => setInspected({ cardId: heroId, isHero: true })}
             onSearchChange={setSearch}
             onOnlyMyLandsChange={setOnlyMyLands}
+            onOnlyFiveSetsChange={setOnlyFiveSets}
             onLandFilterChange={setLandFilter}
             onTypeFilterChange={setTypeFilter}
             onCostFilterChange={setCostFilter}
@@ -351,6 +365,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         currentHeroId={draft.heroId}
         onCloseHeroPicker={() => setHeroPickerOpen(false)}
         onSelectHero={(heroId) => setDraft((d) => ({ ...d, heroId }))}
+        onInspectHero={(heroId) => setInspected({ cardId: heroId, isHero: true })}
         openLandSlot={openLandSlot}
         currentLands={draft.lands}
         currentLandIds={draft.landIds}

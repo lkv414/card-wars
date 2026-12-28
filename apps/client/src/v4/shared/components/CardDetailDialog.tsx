@@ -66,7 +66,7 @@ export function CardDetailDialog({ target, onClose }: CardDetailDialogProps) {
         if (!open) onClose();
       }}
       title={name}
-      className="w-[min(94vw,680px)]"
+      className={target.isHero ? 'w-[min(94vw,940px)]' : 'w-[min(94vw,880px)]'}
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <span className="text-xs font-bold text-cw-text-muted cw-tabular">
@@ -90,14 +90,26 @@ export function CardDetailDialog({ target, onClose }: CardDetailDialogProps) {
         </div>
       }
     >
-      <div className="grid grid-cols-1 sm:grid-cols-[220px_minmax(0,1fr)] gap-5 items-start">
-        <div className="mx-auto w-full max-w-[220px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input">
+      <div
+        className={
+          target.isHero
+            ? 'grid grid-cols-1 sm:grid-cols-[380px_minmax(0,1fr)] gap-6 items-start'
+            : 'grid grid-cols-1 sm:grid-cols-[340px_minmax(0,1fr)] gap-6 items-start'
+        }
+      >
+        <div
+          className={
+            target.isHero
+              ? 'mx-auto w-full max-w-[380px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input'
+              : 'mx-auto w-full max-w-[340px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input'
+          }
+        >
           <CardImage
             src={imageSrc}
             alt={name}
             quality="full"
             priority
-            className="w-full aspect-[63/89]"
+            className={target.isHero ? 'w-full aspect-[1019/1365]' : 'w-full aspect-[63/89]'}
             fallback={
               <div className="p-4 text-center text-sm font-bold text-cw-text-muted">{name}</div>
             }

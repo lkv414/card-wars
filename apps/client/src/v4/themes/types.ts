@@ -1,8 +1,9 @@
 import type { ComponentType } from 'react';
 import type { Quality } from '../../quality';
 
-export type ThemePackId = 'graphite-slate' | 'hologram-ooo' | 'candy-kingdom' | 'lich-shadow';
-export type ActiveThemeId = 'graphite-slate' | 'hologram-ooo';
+export type SceneThemeId = 'graphite-slate' | 'hologram-ooo';
+export type ActiveThemeId = 'graphite-slate' | 'hologram-ooo' | 'custom-slate';
+export type ThemePackId = ActiveThemeId | 'candy-kingdom' | 'lich-shadow';
 
 export interface ThemePreviewPalette {
   surface: string;
@@ -22,7 +23,7 @@ export interface ThemePack {
   preview: ThemePreviewPalette;
   cssVars: Record<string, string>;
   hudVariant: 'slate' | 'hologram';
-  sceneTheme: ActiveThemeId;
+  sceneTheme: SceneThemeId;
   soundProfile: 'tabletop' | 'hologram';
   loadAppBackdrop?: () => Promise<{ default: ComponentType<{ quality: Quality }> }>;
 }

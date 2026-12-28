@@ -39,7 +39,7 @@ import {
   heroTexture,
   registerTextureDisposer,
 } from '../../../../game/scene/textures';
-import type { ActiveThemeId } from '../../../themes/types';
+import type { SceneThemeId } from '../../../themes/types';
 import { CardMeshV4 } from './CardMeshV4';
 import { LandV4 } from './LandV4';
 import type { DiegeticTokenDraftEntry, ZoomedCardState } from '../../../stores';
@@ -96,7 +96,7 @@ function shortestAngleDiff(from: number, to: number): number {
 export interface PlayerBoardV4Props {
   view: PlayerView;
   pid: string;
-  themeId: ActiveThemeId;
+  themeId: SceneThemeId;
   quality: Quality;
   validCandidates: TargetChoice[];
   tokenRemovalSpec: TokenRemovalView | null;

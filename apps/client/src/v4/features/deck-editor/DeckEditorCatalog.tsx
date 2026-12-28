@@ -13,6 +13,7 @@ export interface DeckEditorCatalogProps {
   cards: CardData[];
   counts: Map<string, number>;
   favoriteSet: Set<string>;
+  physicalPoolLimits?: ReadonlyMap<string, number> | null;
   onOpenLandSlot: (slotIndex: number) => void;
   onSwapLands: (fromIdx: number, toIdx: number) => void;
   onAddCard: (cardId: string) => void;
@@ -26,6 +27,7 @@ export function DeckEditorCatalog({
   cards,
   counts,
   favoriteSet,
+  physicalPoolLimits,
   onOpenLandSlot,
   onSwapLands,
   onAddCard,
@@ -175,7 +177,10 @@ export function DeckEditorCatalog({
                   >
                     {rowCards.map((card) => {
                       const inDeck = counts.get(card.id) ?? 0;
-                      const isMax = inDeck >= CONFIG.copyLimit;
+                      const maxCopies = physicalPoolLimits
+                        ? Math.min(CONFIG.copyLimit, physicalPoolLimits.get(card.id) ?? 0)
+                        : CONFIG.copyLimit;
+                      const isMax = inDeck >= maxCopies;
                       const isFav = favoriteSet.has(card.id);
 
                       return (
@@ -205,39 +210,43 @@ export function DeckEditorCatalog({
                             <span className="absolute left-1 top-1 rounded-sm bg-cw-surface/90 px-1.5 py-0.5 text-[11px] font-bold text-cw-text cw-tabular">
                               {card.cost}
                             </span>
-                            {inDeck > 0 && (
-                              <span className="absolute right-1 bottom-1 rounded-sm bg-cw-primary px-1.5 py-0.5 text-[11px] font-bold text-cw-on-primary cw-tabular">
-                                {inDeck}/{CONFIG.copyLimit}
-                              </span>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-label={`Избранное: ${card.name}`}
-                            onClick={() => onToggleFavorite(card.id)}
-                            className="absolute right-1 top-1 rounded-sm bg-cw-surface/85 p-1 cursor-pointer hover:bg-cw-surface"
-                          >
-                            <Star
-                              className={`h-3.5 w-3.5 ${
-                                isFav ? 'fill-cw-warning text-cw-warning' : 'text-cw-text-secondary'
-                              }`}
-                              aria-hidden="true"
-                            />
                           </button>
 
                           <div className="flex items-center justify-between gap-1 px-1.5 py-1">
-                            <span className="truncate text-[11px] font-bold text-cw-text-secondary">
+                            <span className="truncate text-[11px] font-bold text-cw-text-secondary flex-1 min-w-0">
                               {card.name}
                             </span>
-                            <button
-                              type="button"
-                              aria-label={`Осмотреть ${card.name}`}
-                              onClick={() => onInspectCard(card.id)}
-                              className="shrink-0 p-0.5 text-cw-text-muted hover:text-cw-text cursor-pointer"
-                            >
-                              <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {inDeck > 0 && (
+                                <span
+                                  className="rounded-sm bg-cw-primary px-1 py-0.5 text-[10px] font-bold leading-none text-cw-on-primary cw-tabular"
+                                  title={`В колоде: ${inDeck} из ${maxCopies}`}
+                                >
+                                  {inDeck}/{maxCopies}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                aria-label={`Избранное: ${card.name}`}
+                                onClick={() => onToggleFavorite(card.id)}
+                                className="p-0.5 cursor-pointer hover:text-cw-warning"
+                              >
+                                <Star
+                                  className={`h-3.5 w-3.5 ${
+                                    isFav ? 'fill-cw-warning text-cw-warning' : 'text-cw-text-muted'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Осмотреть ${card.name}`}
+                                onClick={() => onInspectCard(card.id)}
+                                className="p-0.5 text-cw-text-muted hover:text-cw-text cursor-pointer"
+                              >
+                                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );

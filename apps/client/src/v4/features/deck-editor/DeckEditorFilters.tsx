@@ -27,6 +27,7 @@ export interface DeckEditorFiltersProps {
   hero: HeroData;
   search: string;
   onlyMyLands: boolean;
+  onlyFiveSets: boolean;
   landFilter: LandType | 'all';
   typeFilter: 'all' | CardType;
   costFilter: CostFilterKey;
@@ -34,8 +35,10 @@ export interface DeckEditorFiltersProps {
   sortBy: SortKey;
   onBack?: () => void;
   onOpenHeroPicker: () => void;
+  onInspectHero?: (heroId: string) => void;
   onSearchChange: (v: string) => void;
   onOnlyMyLandsChange: (v: boolean) => void;
+  onOnlyFiveSetsChange: (v: boolean) => void;
   onLandFilterChange: (v: LandType | 'all') => void;
   onTypeFilterChange: (v: 'all' | CardType) => void;
   onCostFilterChange: (v: CostFilterKey) => void;
@@ -48,6 +51,7 @@ export function DeckEditorFilters({
   hero,
   search,
   onlyMyLands,
+  onlyFiveSets,
   landFilter,
   typeFilter,
   costFilter,
@@ -55,8 +59,10 @@ export function DeckEditorFilters({
   sortBy,
   onBack,
   onOpenHeroPicker,
+  onInspectHero,
   onSearchChange,
   onOnlyMyLandsChange,
+  onOnlyFiveSetsChange,
   onLandFilterChange,
   onTypeFilterChange,
   onCostFilterChange,
@@ -79,6 +85,12 @@ export function DeckEditorFilters({
       <button
         type="button"
         onClick={onOpenHeroPicker}
+        onContextMenu={(e) => {
+          if (!onInspectHero) return;
+          e.preventDefault();
+          onInspectHero(hero.id);
+        }}
+        title="Нажмите чтобы сменить героя (ПКМ — увеличить)"
         className="flex items-center gap-3 rounded-lg border border-cw-border bg-cw-surface-input p-2 text-left shrink-0 cursor-pointer hover:border-cw-focus transition-colors"
       >
         <CardImage
@@ -116,6 +128,14 @@ export function DeckEditorFilters({
         <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer">
           <span>Только мои земли</span>
           <Switch checked={onlyMyLands} onCheckedChange={onOnlyMyLandsChange} />
+        </label>
+
+        <label
+          className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer"
+          title="Показать только карты из 5 базовых физических наборов"
+        >
+          <span>Только 5 наборов</span>
+          <Switch checked={onlyFiveSets} onCheckedChange={onOnlyFiveSetsChange} />
         </label>
 
         <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer">

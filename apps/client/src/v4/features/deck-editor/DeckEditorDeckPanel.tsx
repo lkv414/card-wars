@@ -129,6 +129,10 @@ export function DeckEditorDeckPanel({
                 <button
                   type="button"
                   onClick={() => onInspectCard(cardId)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    onInspectCard(cardId);
+                  }}
                   className="flex-1 min-w-0 text-left text-xs font-bold text-cw-text hover:text-cw-focus truncate cursor-pointer"
                 >
                   {card?.name ?? cardId}

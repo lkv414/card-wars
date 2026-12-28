@@ -1,3 +1,4 @@
+import { CUSTOM_SLATE_THEME } from './custom-slate';
 import { GRAPHITE_SLATE_THEME } from './graphite-slate';
 import { HOLOGRAM_OOO_THEME } from './hologram-ooo';
 import type { ActiveThemeId, ThemePack, ThemePackId } from './types';
@@ -44,6 +45,7 @@ const LICH_PREVIEW_PACK: ThemePack = {
 
 export const THEME_PACKS: ThemePack[] = [
   GRAPHITE_SLATE_THEME,
+  CUSTOM_SLATE_THEME,
   HOLOGRAM_OOO_THEME,
   CANDY_PREVIEW_PACK,
   LICH_PREVIEW_PACK,

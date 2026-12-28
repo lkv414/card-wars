@@ -17,6 +17,7 @@ export interface DeckEditorModalsProps {
   currentHeroId: string;
   onCloseHeroPicker: () => void;
   onSelectHero: (heroId: string) => void;
+  onInspectHero?: (heroId: string) => void;
 
   openLandSlot: number | null;
   currentLands: LandType[];
@@ -46,6 +47,7 @@ export function DeckEditorModals({
   currentHeroId,
   onCloseHeroPicker,
   onSelectHero,
+  onInspectHero,
   openLandSlot,
   currentLands,
   currentLandIds,
@@ -95,13 +97,19 @@ export function DeckEditorModals({
         className="w-[min(94vw,900px)]"
       >
         <div className="flex flex-col gap-3">
-          <Input
-            compact
-            type="search"
-            value={heroSearch}
-            onChange={(e) => setHeroSearch(e.target.value)}
-            placeholder="Поиск героя по имени или способности..."
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              compact
+              type="search"
+              value={heroSearch}
+              onChange={(e) => setHeroSearch(e.target.value)}
+              placeholder="Поиск героя по имени или способности..."
+              className="flex-1"
+            />
+            <span className="hidden sm:inline shrink-0 text-[11px] font-semibold text-cw-text-muted">
+              ПКМ — увеличить карту
+            </span>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
             {filteredHeroes.map((h) => {
               const selected = h.id === currentHeroId;
@@ -113,6 +121,12 @@ export function DeckEditorModals({
                     onSelectHero(h.id);
                     onCloseHeroPicker();
                   }}
+                  onContextMenu={(e) => {
+                    if (!onInspectHero) return;
+                    e.preventDefault();
+                    onInspectHero(h.id);
+                  }}
+                  title="ЛКМ — выбрать героя, ПКМ — увеличить"
                   className={`flex flex-col gap-1.5 rounded-lg border p-1.5 text-left cursor-pointer transition-colors ${
                     selected
                       ? 'border-cw-primary bg-cw-surface-elevated'

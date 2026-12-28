@@ -4,7 +4,7 @@ import type { LandType } from '@card-wars/content';
 import type { PlayerView } from '@card-wars/protocol';
 import type { Quality } from '../../../../quality';
 import { LAND_H, LAND_W, NO_RAYCAST, playmatSizeFor } from '../../../../game/scene/layout';
-import type { ActiveThemeId } from '../../../themes/types';
+import type { SceneThemeId } from '../../../themes/types';
 
 const HOLO_BIOME_COLOR: Record<LandType, string> = {
   corn: '#f5b841',
@@ -191,10 +191,12 @@ export function TableTheme3D({
   view,
   themeId,
   quality,
+  accentColor = '#c64d22',
 }: {
   view: PlayerView;
-  themeId: ActiveThemeId;
+  themeId: SceneThemeId;
   quality: Quality;
+  accentColor?: string;
 }) {
   const matSize = playmatSizeFor(view);
   const isHolo = themeId === 'hologram-ooo';
@@ -284,7 +286,7 @@ export function TableTheme3D({
       {/* Center combat divider line */}
       <mesh position={[0, -3.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
         <planeGeometry args={[matSize * 0.88, 3]} />
-        <meshBasicMaterial color="#c64d22" transparent opacity={0.32} />
+        <meshBasicMaterial color={accentColor} transparent opacity={0.34} />
       </mesh>
     </group>
   );

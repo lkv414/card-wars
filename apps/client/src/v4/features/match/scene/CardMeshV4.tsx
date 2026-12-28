@@ -8,6 +8,7 @@ import {
   CARD_T,
   CARD_W,
   NO_RAYCAST,
+  discardWorldTransform,
   overMyDiscard,
 } from '../../../../game/scene/layout';
 import {
@@ -18,10 +19,28 @@ import {
   registerTextureDisposer,
 } from '../../../../game/scene/textures';
 import { StatusRibbon } from '../../../../game/scene/StatusRibbon';
-import { classifyFieldPointerUp, resolveFieldDragPreview } from '../fieldGestures';
+import {
+  FIELD_HORIZONTAL_RATIO,
+  FIELD_SWIPE_MIN_DIST,
+  classifyFieldPointerUp,
+  resolveFieldDragPreview,
+} from '../fieldGestures';
 import { boardRaycastRef } from '../boardRaycastRef';
 import { DamagePileV4 } from './DamagePileV4';
-import type { ZoomedCardState } from '../../../stores';
+import { useMatchUiStore, type ZoomedCardState } from '../../../stores';
+
+function isOverDiscardForField(view: PlayerView, worldX: number, worldZ: number): boolean {
+  if (overMyDiscard(view, worldX, worldZ)) return true;
+  const t = discardWorldTransform(view, view.me);
+  if (!t) return false;
+  const dx = worldX - t.x;
+  const dz = worldZ - t.z;
+  const sin = Math.sin(t.rotation);
+  const cos = Math.cos(t.rotation);
+  const lx = dx * cos - dz * sin;
+  const lz = dx * sin + dz * cos;
+  return Math.abs(lx) <= CARD_W * 0.95 && Math.abs(lz) <= CARD_H * 0.95;
+}
 
 const CARD_GEO = new THREE.BoxGeometry(CARD_W, CARD_T, CARD_H);
 const HALO_GEO = new THREE.PlaneGeometry(CARD_W + 12, CARD_H + 12);
@@ -120,6 +139,7 @@ export interface CardMeshV4Props {
   onInspect: (info: ZoomedCardState) => void;
   onFloop: (instanceId: string, cardId: string) => void;
   onDiscard: (instanceId: string) => void;
+  onDiscardBlocked?: () => void;
   onPickTarget: (choice: TargetChoice) => void;
   onToggleToken: (entry: { kind: 'creature'; instanceId: string; token: TokenKindView }) => void;
   onHoverCreature: (instanceId: string | null) => void;
@@ -145,6 +165,7 @@ export function CardMeshV4({
   onInspect,
   onFloop,
   onDiscard,
+  onDiscardBlocked,
   onPickTarget,
   onToggleToken,
   onHoverCreature,
@@ -212,20 +233,52 @@ export function CardMeshV4({
     const startY = e.nativeEvent.clientY;
     const startTime = performance.now();
 
+    const resetDragVisual = () => {
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+      setDragPreview(null);
+      useMatchUiStore.getState().patch({ unoOverDiscard: false, fieldDragGhost: null });
+      if (groupRef.current) {
+        groupRef.current.position.y = baseY;
+        groupRef.current.rotation.y = floopRotY;
+      }
+      invalidate();
+    };
+
     const onMove = (ev: PointerEvent) => {
+      onPointerInteract();
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
+      const dist = Math.hypot(dx, dy);
       const worldPt = boardRaycastRef.projectScreenToTable(ev.clientX, ev.clientY);
-      const overDiscard = worldPt ? overMyDiscard(view, worldPt.x, worldPt.z) : false;
+      const overDiscard = worldPt ? isOverDiscardForField(view, worldPt.x, worldPt.z) : false;
       const preview = isOwn
         ? resolveFieldDragPreview(dx, dy, canFloop, canDiscard, overDiscard)
         : null;
+      const horizontalFloopIntent =
+        canFloop && Math.abs(dx) > Math.abs(dy) * FIELD_HORIZONTAL_RATIO && dist < 85;
+      const showGhost =
+        isOwn && dist >= 20 && (overDiscard || (canDiscard && !horizontalFloopIntent));
+
+      useMatchUiStore.getState().patch({
+        unoOverDiscard: isOwn && overDiscard && canDiscard,
+        fieldDragGhost: showGhost
+          ? {
+              cardId: card.cardId,
+              x: ev.clientX,
+              y: ev.clientY,
+              overDiscard,
+              allowed: canDiscard,
+            }
+          : null,
+      });
+
       setDragPreview((prev) => (prev === preview ? prev : preview));
       if (groupRef.current) {
         if (preview === 'floop') {
           groupRef.current.rotation.y = floopRotY - Math.sign(dx) * 0.45;
           groupRef.current.position.y = 14;
-        } else if (preview === 'discard') {
+        } else if (preview === 'discard' || (overDiscard && isOwn && dist >= FIELD_SWIPE_MIN_DIST)) {
           groupRef.current.position.y = 18;
           groupRef.current.rotation.y = floopRotY;
         } else {
@@ -236,21 +289,25 @@ export function CardMeshV4({
       invalidate();
     };
 
+    const onCancel = () => {
+      resetDragVisual();
+    };
+
     const onUp = (ev: PointerEvent) => {
-      cleanupRef.current?.();
-      cleanupRef.current = null;
-      setDragPreview(null);
-      if (groupRef.current) {
-        groupRef.current.position.y = baseY;
-        groupRef.current.rotation.y = floopRotY;
-      }
-      invalidate();
+      resetDragVisual();
 
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
+      const dist = Math.hypot(dx, dy);
       const durationMs = performance.now() - startTime;
       const worldPt = boardRaycastRef.projectScreenToTable(ev.clientX, ev.clientY);
-      const overDiscard = worldPt ? overMyDiscard(view, worldPt.x, worldPt.z) : false;
+      const overDiscard = worldPt ? isOverDiscardForField(view, worldPt.x, worldPt.z) : false;
+
+      if (isOwn && overDiscard && dist >= FIELD_SWIPE_MIN_DIST) {
+        if (canDiscard) onDiscard(card.instanceId);
+        else onDiscardBlocked?.();
+        return;
+      }
 
       const action = classifyFieldPointerUp({
         dx,
@@ -269,9 +326,11 @@ export function CardMeshV4({
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('pointercancel', onCancel, { once: true });
     cleanupRef.current = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
     };
   };
 

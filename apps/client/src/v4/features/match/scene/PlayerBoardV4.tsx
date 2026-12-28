@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { soundEngine } from '../../../../sound/SoundEngine';
 import type {
   CardView,
   DamageDistributionView,
@@ -111,6 +112,9 @@ export interface PlayerBoardV4Props {
   onInspect: (info: ZoomedCardState) => void;
   onFloop: (instanceId: string, cardId: string) => void;
   onDiscardField: (instanceId: string) => void;
+  onDiscardBlocked: () => void;
+  onDrawFree: () => void;
+  onDrawExtra: () => void;
   onPickTarget: (choice: TargetChoice) => void;
   onToggleToken: (entry: Omit<DiegeticTokenDraftEntry, 'count'>) => void;
   onOpenDiscard: (playerId: string) => void;
@@ -142,6 +146,9 @@ export function PlayerBoardV4({
   onInspect,
   onFloop,
   onDiscardField,
+  onDiscardBlocked,
+  onDrawFree,
+  onDrawExtra,
   onPickTarget,
   onToggleToken,
   onOpenDiscard,
@@ -149,6 +156,7 @@ export function PlayerBoardV4({
   onPointerInteract,
 }: PlayerBoardV4Props) {
   const invalidate = useThree((s) => s.invalidate);
+  const [deckHovered, setDeckHovered] = useState(false);
   const player = view.players[pid];
   const isOwn = pid === view.me;
 
@@ -282,6 +290,11 @@ export function PlayerBoardV4({
   const deckLayers = Math.max(1, Math.min(18, Math.ceil(player.deckCount / 3)));
   const discardLayers = Math.max(0, Math.min(14, Math.ceil(player.discard.length / 3)));
   const isActive = view.activePlayers.includes(pid);
+  const hasFreeDraw =
+    isOwn && isMainPhase && (player.freeDrawsRemaining ?? 0) > 0 && player.deckCount > 0;
+  const canPaidDraw =
+    isOwn && isMainPhase && !hasFreeDraw && player.actions >= 1 && player.deckCount > 0;
+  const canClickDeck = hasFreeDraw || canPaidDraw;
 
   const isTargetableForDamageDist = (instanceId: string) =>
     Boolean(damageDistSpec?.targetIds.includes(instanceId));
@@ -341,6 +354,7 @@ export function PlayerBoardV4({
                 onInspect={onInspect}
                 onFloop={onFloop}
                 onDiscard={onDiscardField}
+                onDiscardBlocked={onDiscardBlocked}
                 onPickTarget={onPickTarget}
                 onToggleToken={onToggleToken}
                 onHoverCreature={onHoverCreature}
@@ -366,6 +380,7 @@ export function PlayerBoardV4({
                     onInspect={onInspect}
                     onFloop={onFloop}
                     onDiscard={onDiscardField}
+                    onDiscardBlocked={onDiscardBlocked}
                     onPickTarget={onPickTarget}
                     onToggleToken={onToggleToken}
                     onHoverCreature={onHoverCreature}
@@ -385,23 +400,105 @@ export function PlayerBoardV4({
           position={[targetDeck.x, 0, targetDeck.z]}
           rotation={[0, targetDeck.rotation, 0]}
         >
-          {player.deckCount > 0 && (
+          {hasFreeDraw && (
             <>
-              <mesh position={[0, deckLayers * 0.7, 0]} scale={[1, deckLayers * 1.4, 1]} geometry={DECK_CARD_GEO} raycast={NO_RAYCAST}>
-                <meshLambertMaterial color="#1f2937" />
+              <mesh
+                position={[0, 1.4, 0]}
+                rotation={[-Math.PI / 2, 0, 0]}
+                geometry={DISCARD_RING_GEO}
+                raycast={NO_RAYCAST}
+              >
+                <meshBasicMaterial color="#4ade80" transparent opacity={0.55} depthWrite={false} />
+              </mesh>
+              <mesh
+                position={[0, 1.8, 0]}
+                rotation={[-Math.PI / 2, 0, 0]}
+                raycast={NO_RAYCAST}
+              >
+                <planeGeometry args={[CARD_W + 6, CARD_H + 6]} />
+                <meshBasicMaterial color="#fbbf24" transparent opacity={0.35} depthWrite={false} />
+              </mesh>
+            </>
+          )}
+          {!hasFreeDraw && canPaidDraw && deckHovered && (
+            <mesh
+              position={[0, 1.6, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              geometry={DISCARD_RING_GEO}
+              raycast={NO_RAYCAST}
+            >
+              <meshBasicMaterial color="#EE8B5E" transparent opacity={0.38} depthWrite={false} />
+            </mesh>
+          )}
+          {player.deckCount > 0 && (
+            <group
+              position={[0, deckHovered && canClickDeck ? 5 : 0, 0]}
+              onPointerOver={(e) => {
+                if (!canClickDeck) return;
+                e.stopPropagation();
+                setDeckHovered(true);
+                document.body.style.cursor = 'pointer';
+                invalidate();
+              }}
+              onPointerOut={(e) => {
+                if (!isOwn) return;
+                e.stopPropagation();
+                setDeckHovered(false);
+                document.body.style.cursor = 'auto';
+                invalidate();
+              }}
+              onPointerDown={(e) => {
+                if (!canClickDeck || e.nativeEvent.button !== 0) return;
+                onPointerInteract();
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                if (!canClickDeck || e.nativeEvent.button !== 0) return;
+                e.stopPropagation();
+                soundEngine.playCardDraw();
+                if (hasFreeDraw) onDrawFree();
+                else onDrawExtra();
+              }}
+            >
+              <mesh
+                position={[0, deckLayers * 0.7, 0]}
+                scale={[1, deckLayers * 1.4, 1]}
+                geometry={DECK_CARD_GEO}
+                raycast={isOwn ? undefined : NO_RAYCAST}
+              >
+                <meshLambertMaterial
+                  color={hasFreeDraw ? '#1e4631' : '#1f2937'}
+                  emissive={hasFreeDraw ? '#22c55e' : '#000000'}
+                  emissiveIntensity={hasFreeDraw ? 0.3 : 0}
+                />
               </mesh>
               <mesh
                 position={[0, deckLayers * 1.4 + 0.5, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
-                raycast={NO_RAYCAST}
+                raycast={isOwn ? undefined : NO_RAYCAST}
               >
                 <planeGeometry args={[CARD_W, CARD_H]} />
-                <meshLambertMaterial map={backTex} />
+                <meshLambertMaterial
+                  map={backTex}
+                  emissive={hasFreeDraw ? '#4ade80' : '#000000'}
+                  emissiveIntensity={hasFreeDraw ? (deckHovered ? 0.35 : 0.2) : 0}
+                />
               </mesh>
-            </>
+            </group>
           )}
-          <sprite position={[0, deckLayers * 1.4 + 20, 0]} scale={[46, 18, 1]} raycast={NO_RAYCAST}>
-            <spriteMaterial map={getPileBadgeTexture(String(player.deckCount), 'rgba(34, 32, 30, 0.9)')} transparent />
+          <sprite
+            position={[0, deckLayers * 1.4 + (hasFreeDraw ? 24 : 20), 0]}
+            scale={hasFreeDraw ? [96, 22, 1] : [46, 18, 1]}
+            raycast={NO_RAYCAST}
+          >
+            <spriteMaterial
+              map={
+                hasFreeDraw
+                  ? getPileBadgeTexture(`+1 БЕСПЛ. · ${player.deckCount}`, 'rgba(22, 128, 61, 0.96)')
+                  : getPileBadgeTexture(String(player.deckCount), 'rgba(34, 32, 30, 0.9)')
+              }
+              transparent
+            />
           </sprite>
         </group>
       )}
@@ -519,6 +616,7 @@ export function PlayerBoardV4({
               onInspect={onInspect}
               onFloop={onFloop}
               onDiscard={onDiscardField}
+              onDiscardBlocked={onDiscardBlocked}
               onPickTarget={onPickTarget}
               onToggleToken={onToggleToken}
               onHoverCreature={onHoverCreature}

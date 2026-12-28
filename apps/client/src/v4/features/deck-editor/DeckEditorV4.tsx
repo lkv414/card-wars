@@ -140,6 +140,15 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     });
   };
 
+  const removeAt = (index: number) => {
+    setDraft((d) => {
+      if (index < 0 || index >= d.cards.length) return d;
+      const next = d.cards.slice();
+      next.splice(index, 1);
+      return { ...d, cards: next };
+    });
+  };
+
   const swapLands = (fromIdx: number, toIdx: number) => {
     if (toIdx < 0 || toIdx >= draft.lands.length || fromIdx === toIdx) return;
     setDraft((d) => {
@@ -209,9 +218,9 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   };
 
   return (
-    <main className="h-[100dvh] w-full overflow-hidden flex flex-col px-2 py-2 sm:px-3 sm:py-3">
-      {/* Compact mobile header */}
-      <header className="lg:hidden flex items-center justify-between gap-2 pb-2 shrink-0">
+    <main className="cw-editor-shell h-[100dvh] w-full overflow-hidden flex flex-col px-2 py-2 sm:px-3 sm:py-3">
+      {/* Compact mobile portrait header */}
+      <header className="cw-editor-mobile items-center justify-between gap-2 pb-2 shrink-0">
         <Button variant="secondary" size="sm" onClick={requestClose} aria-label="Назад">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -229,8 +238,8 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         </Button>
       </header>
 
-      {/* Desktop 3-column workspace */}
-      <div className="hidden lg:grid lg:grid-cols-[272px_minmax(0,1fr)_320px] gap-3 flex-1 min-h-0 max-w-[1600px] w-full mx-auto">
+      {/* Desktop & mobile landscape 3-column workspace (same layout as v3) */}
+      <div className="cw-editor-desktop flex-1 min-h-0 max-w-[1600px] w-full mx-auto">
         <DeckEditorFilters
           hero={hero}
           search={search}
@@ -277,6 +286,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
           onAddCard={addCard}
           onRemoveOne={removeOne}
+          onRemoveAt={removeAt}
           onInspectCard={(cardId) => setInspected({ cardId })}
           onOpenSmartFill={() => setSmartFillOpen(true)}
           onOpenClearConfirm={() => setConfirmClearOpen(true)}
@@ -284,11 +294,11 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         />
       </div>
 
-      {/* Mobile / tablet tabbed workspace */}
+      {/* Mobile portrait tabbed workspace */}
       <Tabs
         value={mobileTab}
         onValueChange={(v) => setMobileTab(v as 'catalog' | 'deck' | 'filters')}
-        className="lg:hidden flex flex-col gap-2 flex-1 min-h-0"
+        className="cw-editor-mobile flex-col gap-2 flex-1 min-h-0"
       >
         <TabsContent value="catalog" className="min-h-0 flex-1 flex flex-col">
           <DeckEditorCatalog
@@ -314,6 +324,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
             onAddCard={addCard}
             onRemoveOne={removeOne}
+            onRemoveAt={removeAt}
             onInspectCard={(cardId) => setInspected({ cardId })}
             onOpenSmartFill={() => setSmartFillOpen(true)}
             onOpenClearConfirm={() => setConfirmClearOpen(true)}

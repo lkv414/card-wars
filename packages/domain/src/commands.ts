@@ -22,6 +22,7 @@ export type Command =
   | { type: 'floop'; player: PlayerId; instanceId: string; targets?: TargetChoice[] }
   | { type: 'hero_ability'; player: PlayerId; targets?: TargetChoice[] }
   | { type: 'resolve_choice'; player: PlayerId; answer: ChoiceAnswer }
+  | { type: 'draw_free'; player: PlayerId }
   | { type: 'draw_extra'; player: PlayerId }
   | { type: 'discard_from_hand'; player: PlayerId; instanceId: string; unfreezeZone?: number }
   | { type: 'discard_from_field'; player: PlayerId; instanceId: string; unfreezeZone?: number }

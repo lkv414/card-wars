@@ -59,6 +59,9 @@ export interface BattleSceneV4Props {
   onInspect: (info: ZoomedCardState) => void;
   onFloop: (instanceId: string, cardId: string) => void;
   onDiscardField: (instanceId: string) => void;
+  onDiscardBlocked: () => void;
+  onDrawFree: () => void;
+  onDrawExtra: () => void;
   onPickTarget: (choice: TargetChoice) => void;
   onToggleToken: (entry: Omit<DiegeticTokenDraftEntry, 'count'>) => void;
   onResolveOptional: (proceed: boolean) => void;
@@ -83,6 +86,9 @@ export function BattleSceneV4({
   onInspect,
   onFloop,
   onDiscardField,
+  onDiscardBlocked,
+  onDrawFree,
+  onDrawExtra,
   onPickTarget,
   onToggleToken,
   onResolveOptional,
@@ -199,6 +205,9 @@ export function BattleSceneV4({
             onInspect={onInspect}
             onFloop={onFloop}
             onDiscardField={onDiscardField}
+            onDiscardBlocked={onDiscardBlocked}
+            onDrawFree={onDrawFree}
+            onDrawExtra={onDrawExtra}
             onPickTarget={onPickTarget}
             onToggleToken={onToggleToken}
             onOpenDiscard={handleOpenDiscard}

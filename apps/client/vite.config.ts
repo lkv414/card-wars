@@ -31,12 +31,12 @@ interface BuildMeta {
 }
 
 function resolveBuildMeta(): BuildMeta {
-  let major = 3;
-  let minor = 1;
+  let major = 4;
+  let minor = 0;
   let patch = 0;
   try {
     const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version?: string };
-    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(pkg.version ?? '3.1.0');
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(pkg.version ?? '4.0.0');
     if (m) {
       major = Number(m[1]);
       minor = Number(m[2]);
@@ -254,7 +254,7 @@ export default defineConfig({
       '/ws-sandbox': { target: 'http://127.0.0.1:8787', ws: true },
       '/health': { target: 'http://127.0.0.1:8787' },
       '/version': { target: 'http://127.0.0.1:8787' },
-      '/api': { target: 'http://127.0.0.1:8787' },
+      '/api': { target: 'http://127.0.0.1:8787', ws: true },
     },
   },
   build: {

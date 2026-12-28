@@ -1090,6 +1090,8 @@ export class Room extends DurableObject {
       anyLand: Boolean(state.anyLand),
       simplifiedDiscard: Boolean(state.simplifiedDiscard),
       lethalExceedsDefense: Boolean(state.lethalExceedsDefense),
+      instantStart: true,
+      manualFreeDraw: true,
     });
 
     state.match = match;

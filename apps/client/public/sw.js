@@ -1,7 +1,7 @@
-// Service Worker for Card Wars v3
+// Service Worker for Card Wars v4
 // Provides offline shell caching and static asset caching.
 
-const CACHE_VERSION = 'v3.1.186';
+const CACHE_VERSION = 'v4.0.0';
 const CACHE_NAME = `card-wars-${CACHE_VERSION}`;
 const CONTENT_CACHE_NAME = 'card-wars-content-v1';
 const THUMBS_CACHE_NAME = 'card-wars-thumbs-v1';

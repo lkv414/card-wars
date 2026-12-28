@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
+import { catalog } from '@card-wars/content';
 import type { TargetChoice } from '@card-wars/protocol';
 import { soundEngine } from '../../../sound/SoundEngine';
 import { CardDetailDialog, RulesDialogV4, SettingsDialog } from '../../shared/components';
+import { CardImage } from '../../shared/media';
 import { Button } from '../../shared/ui';
 import {
   subscribeTransportEvents,
@@ -43,6 +45,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   const tokenDraft = useMatchUiStore((s) => s.diegeticTokenDraft);
   const damageDraft = useMatchUiStore((s) => s.diegeticDamageDraft);
   const tomatoMode = useMatchUiStore((s) => s.tomatoMode);
+  const fieldDragGhost = useMatchUiStore((s) => s.fieldDragGhost);
   const patchUi = useMatchUiStore((s) => s.patch);
   const addEmote = useMatchUiStore((s) => s.addEmote);
 
@@ -113,20 +116,24 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
     ? Object.values(damageDraft).reduce((sum, val) => sum + val, 0)
     : 0;
   const isShortViewport = typeof window !== 'undefined' && window.innerHeight < 560;
-  const showHand = view.status === 'running' && view.myHand.length > 0;
+  const showHand =
+    (view.status === 'running' || view.status === 'mulligan') && view.myHand.length > 0;
   const handInsetPx = !showHand ? 0 : handCollapsed ? 36 : isShortViewport ? 122 : 162;
+  const me = view.players[view.me];
 
   const statusText = tomatoMode
     ? 'Выберите соперника в списке справа, чтобы бросить томат'
     : unfreezeMode
       ? 'Выберите карту в руке для сброса, чтобы разморозить землю'
-      : controller.activeAsk
-        ? (controller.activeAsk.label ?? targeting?.label ?? 'Выберите цель на столе')
-        : view.pending?.player === view.me && view.pending.kind === 'optional'
-          ? 'Подтвердите действие над картой (Да / Нет)'
-          : view.pending && view.pending.player !== view.me
-            ? `Ожидание выбора игрока ${view.players[view.pending.player]?.nickname ?? ''}...`
-            : null;
+      : view.status === 'mulligan' && me?.mulliganDecision !== null
+        ? 'Ожидание остальных игроков...'
+        : controller.activeAsk
+          ? (controller.activeAsk.label ?? targeting?.label ?? 'Выберите цель на столе')
+          : view.pending?.player === view.me && view.pending.kind === 'optional'
+            ? 'Подтвердите действие над картой (Да / Нет)'
+            : view.pending && view.pending.player !== view.me
+              ? `Ожидание выбора игрока ${view.players[view.pending.player]?.nickname ?? ''}...`
+              : null;
 
   const canRematch = Boolean(mode === 'offline' || you?.isHost);
 
@@ -146,6 +153,9 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
           onInspect={controller.inspectCard}
           onFloop={controller.floopFieldCard}
           onDiscardField={controller.discardFieldCard}
+          onDiscardBlocked={controller.notifyDiscardBlocked}
+          onDrawFree={controller.drawFree}
+          onDrawExtra={controller.drawExtra}
           onPickTarget={(c: TargetChoice) => controller.pickTarget(c)}
           onToggleToken={controller.toggleTokenDraft}
           onResolveOptional={controller.resolveOptional}
@@ -251,7 +261,9 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         isMyTurn={controller.isMyTurn}
         isMainPhase={controller.isMainPhase}
         onGoBattle={controller.goBattle}
+        onDrawFree={controller.drawFree}
         onDrawExtra={controller.drawExtra}
+        onMulligan={controller.mulligan}
         onHeroAbility={controller.activateHeroAbility}
         onSurrender={controller.surrender}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -259,13 +271,11 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         onInspectHero={(heroId) => controller.inspectCard({ cardId: heroId, isHero: true })}
       />
 
-      {/* Lightweight ribbon ONLY for non-board picks & mulligan */}
+      {/* Lightweight ribbon ONLY for non-board picks & rare fallbacks */}
       <CardRibbonOverlay
         view={view}
         activeAsk={controller.activeAsk}
         validCandidates={controller.validCandidates}
-        onKeepHand={controller.keepHand}
-        onMulligan={controller.mulligan}
         onPickTarget={controller.pickTarget}
         onChooseWord={controller.chooseWord}
         onInspect={controller.inspectCard}
@@ -296,6 +306,43 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         onRematch={controller.rematch}
         onExitToMenu={onExitToMenu}
       />
+
+      {/* Floating ghost when dragging a card from the 3D board toward discard */}
+      {fieldDragGhost && (() => {
+        const meta = catalog.getCard(fieldDragGhost.cardId);
+        return (
+          <div
+            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2"
+            style={{ left: fieldDragGhost.x, top: fieldDragGhost.y }}
+          >
+            <div
+              className="relative w-20 aspect-[63/89] rounded-lg border-2 overflow-hidden shadow-2xl"
+              style={{
+                borderColor: fieldDragGhost.overDiscard
+                  ? fieldDragGhost.allowed
+                    ? '#ef4444'
+                    : '#f59e0b'
+                  : '#EE8B5E',
+              }}
+            >
+              <CardImage
+                src={meta?.image}
+                alt={meta?.name ?? fieldDragGhost.cardId}
+                quality="thumb"
+                className="h-full w-full"
+              />
+            </div>
+            {fieldDragGhost.overDiscard && (
+              <div
+                className="mt-1 rounded-md px-2 py-0.5 text-center text-[10px] font-bold text-cw-text shadow-md whitespace-nowrap"
+                style={{ backgroundColor: fieldDragGhost.allowed ? '#991b1b' : '#92400e' }}
+              >
+                {fieldDragGhost.allowed ? 'В сброс' : 'Нужен «Упрощённый сброс»'}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Portrait orientation gate for 3D match */}
       <OrientationGateV4 />

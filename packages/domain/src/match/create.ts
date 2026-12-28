@@ -11,6 +11,7 @@ import type {
   TeamState,
   TeamVariant,
 } from '../types';
+import { startTurn } from './turn';
 
 export interface PlayerSetup {
   id: PlayerId;
@@ -36,6 +37,10 @@ export interface MatchSetup {
   lethalExceedsDefense?: boolean;
   /** Extension hook for manual attack-order selection (defaults to false: left-to-right). */
   manualAttackOrder?: boolean;
+  /** Skip blocking mulligan screen: start immediately in `running` with optional round-1 mulligan. */
+  instantStart?: boolean;
+  /** Require player to claim their 1 free draw per turn manually (`draw_free`, 0 AP). */
+  manualFreeDraw?: boolean;
 }
 
 /**
@@ -171,6 +176,8 @@ export function createMatch(
       actions: 0,
       burnTokens: 0,
       mulligansUsed: 0,
+      mulliganLocked: false,
+      freeDrawsRemaining: 0,
       surrendered: false,
       eliminated: false,
       teamId,
@@ -189,6 +196,8 @@ export function createMatch(
     simplifiedDiscard: Boolean(setup.simplifiedDiscard),
     lethalExceedsDefense: Boolean(setup.lethalExceedsDefense),
     manualAttackOrder: Boolean(setup.manualAttackOrder),
+    instantStart: Boolean(setup.instantStart),
+    manualFreeDraw: Boolean(setup.manualFreeDraw),
     combatCursor: null,
     startTurnCursor: null,
     endingTurn: false,
@@ -240,6 +249,16 @@ export function createMatch(
       teams: teams ? Object.values(teams).map((t) => ({ id: t.id, playerIds: [...t.playerIds] })) : null,
     },
   ];
+
+  if (state.instantStart) {
+    state.status = 'running';
+    startTurn(state, {
+      config: deps.config,
+      catalog: deps.catalog,
+      events,
+      frame: { queue: [], steps: 0 },
+    });
+  }
 
   return { state, events };
 }

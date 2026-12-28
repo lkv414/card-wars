@@ -4,7 +4,7 @@ declare const __CW_BUILD_TIME__: string | undefined;
 declare const __CW_GIT_COMMIT__: string | undefined;
 
 export const APP_VERSION: string =
-  typeof __CW_APP_VERSION__ !== 'undefined' ? __CW_APP_VERSION__ : 'v3.1.186';
+  typeof __CW_APP_VERSION__ !== 'undefined' ? __CW_APP_VERSION__ : 'v4.0.0';
 export const BUILD_TIME: string =
   typeof __CW_BUILD_TIME__ !== 'undefined' ? __CW_BUILD_TIME__ : '2026-12-26T11:18:44.242Z';
 export const GIT_COMMIT: string =

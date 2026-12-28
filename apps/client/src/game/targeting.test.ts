@@ -78,6 +78,8 @@ function makeMockView(players: string[], me: string = players[0]!): PlayerView {
           teamId: null,
           battleReady: false,
           mulliganDecision: 'keep',
+          canMulligan: false,
+          freeDrawsRemaining: 0,
           heroAbilityUsesThisTurn: 0,
           heroOncePerGameUsed: false,
         },

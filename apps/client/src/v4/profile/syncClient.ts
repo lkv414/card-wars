@@ -1,6 +1,16 @@
 import { mergeProfiles } from './merge';
 import type { ProfileDocument } from './types';
 
+function makeTabClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Unique identifier for this browser tab so echoed updates can be ignored. */
+export const TAB_CLIENT_ID = makeTabClientId();
+
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -116,7 +126,10 @@ export async function syncProfileWithServer(localDoc: ProfileDocument): Promise<
   const ciphertext = await encryptProfileBlob(merged, syncKey);
   const putRes = await fetch(`/api/sync/${slotId}`, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      'x-sync-client': TAB_CLIENT_ID,
+    },
     body: JSON.stringify({ ciphertext }),
   });
   if (!putRes.ok) {
@@ -124,4 +137,137 @@ export async function syncProfileWithServer(localDoc: ProfileDocument): Promise<
   }
   const putData = (await putRes.json()) as { ok?: boolean; updatedAt?: number };
   return { doc: merged, updatedAt: putData.updatedAt ?? Date.now() };
+}
+
+const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 15000];
+const PING_INTERVAL_MS = 30000;
+
+export interface ProfileSyncStreamCallbacks {
+  onRemoteProfile: (doc: ProfileDocument, updatedAt: number) => void;
+  onConnectionChange?: (connected: boolean) => void;
+}
+
+/**
+ * Opens a resilient WebSocket subscription to the ProfileSync Durable Object
+ * for real-time E2E-encrypted cross-device updates.
+ */
+export function createProfileSyncStream(
+  syncKey: string,
+  callbacks: ProfileSyncStreamCallbacks,
+): { close: () => void } {
+  let closed = false;
+  let attempt = 0;
+  let socket: WebSocket | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopPing = () => {
+    if (pingTimer !== null) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (closed || reconnectTimer !== null) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+    attempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void connect();
+    }, delay);
+  };
+
+  const connect = async () => {
+    if (closed || typeof WebSocket === 'undefined' || typeof location === 'undefined') return;
+    let slotId: string;
+    try {
+      slotId = await deriveSlotId(syncKey);
+    } catch {
+      return;
+    }
+    if (closed) return;
+
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/api/sync/${slotId}`);
+    socket = ws;
+
+    ws.addEventListener('open', () => {
+      if (closed) {
+        ws.close();
+        return;
+      }
+      attempt = 0;
+      callbacks.onConnectionChange?.(true);
+      stopPing();
+      pingTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send('ping');
+          } catch {
+            // ignore send failure
+          }
+        }
+      }, PING_INTERVAL_MS);
+    });
+
+    ws.addEventListener('message', (event) => {
+      if (typeof event.data !== 'string' || event.data === 'pong') return;
+      let frame: { t?: string; ciphertext?: string; updatedAt?: number; senderId?: string };
+      try {
+        frame = JSON.parse(event.data) as typeof frame;
+      } catch {
+        return;
+      }
+      if (frame.t !== 'sync_state' && frame.t !== 'sync_updated') return;
+      if (!frame.ciphertext) return;
+      if (frame.t === 'sync_updated' && frame.senderId === TAB_CLIENT_ID) return;
+      void decryptProfileBlob(frame.ciphertext, syncKey)
+        .then((remoteDoc) => {
+          if (!closed) {
+            callbacks.onRemoteProfile(remoteDoc, frame.updatedAt ?? Date.now());
+          }
+        })
+        .catch(() => {
+          // ignore undecryptable frames
+        });
+    });
+
+    ws.addEventListener('close', () => {
+      stopPing();
+      if (socket === ws) socket = null;
+      callbacks.onConnectionChange?.(false);
+      scheduleReconnect();
+    });
+
+    ws.addEventListener('error', () => {
+      try {
+        ws.close();
+      } catch {
+        // ignore close failure
+      }
+    });
+  };
+
+  void connect();
+
+  return {
+    close: () => {
+      closed = true;
+      stopPing();
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (socket) {
+        try {
+          socket.close();
+        } catch {
+          // ignore close failure
+        }
+        socket = null;
+      }
+    },
+  };
 }

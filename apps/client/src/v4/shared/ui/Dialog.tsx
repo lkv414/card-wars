@@ -39,8 +39,8 @@ export function Dialog({
           aria-label={title ? undefined : ariaLabel}
           className={cn(
             'fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2',
-            'w-[min(94vw,640px)] max-h-[calc(100dvh-24px)]',
-            'flex flex-col gap-4 rounded-xl border border-cw-border-strong bg-cw-surface-container p-5 text-cw-text shadow-cw-panel',
+            'w-[min(94vw,640px)] max-h-[calc(100dvh-20px)]',
+            'flex flex-col gap-3 sm:gap-4 rounded-xl border border-cw-border-strong bg-cw-surface-container p-3.5 sm:p-5 text-cw-text shadow-cw-panel',
             className,
           )}
         >

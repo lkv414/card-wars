@@ -155,10 +155,15 @@ function startPlayerTurn(
     if ((draft as MatchState).status === 'finished' || p.eliminated || draft.pending) return;
   }
 
-  // Добор: free draws are automatic (docs/RULES.md, «Ход игрока»).
+  // Добор: manual click-to-draw in live matches (`manualFreeDraw`), automatic otherwise.
   draft.phase = 'draw';
   emit(ctx, { type: 'phase_changed', player: pid, phase: 'draw' });
-  drawCards(draft, ctx, pid, ctx.config.freeDrawsPerTurn);
+  if (draft.manualFreeDraw) {
+    p.freeDrawsRemaining = p.deck.length > 0 ? ctx.config.freeDrawsPerTurn : 0;
+  } else {
+    p.freeDrawsRemaining = 0;
+    drawCards(draft, ctx, pid, ctx.config.freeDrawsPerTurn);
+  }
 
   draft.phase = 'main';
   emit(ctx, { type: 'phase_changed', player: pid, phase: 'main' });
@@ -265,6 +270,11 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
   }
   if (draft.pending) return;
   draft.endingTurn = false;
+
+  for (const pid of draft.activePlayers) {
+    const ap = draft.players[pid];
+    if (ap) ap.freeDrawsRemaining = 0;
+  }
 
   draft.castSpells = [];
   // 'next_turn' бафы живут до конца СЛЕДУЮЩЕГО хода (docs §H12); обычные

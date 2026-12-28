@@ -132,6 +132,8 @@ export const PlayerPublicViewSchema = z.object({
   teamId: z.string().nullable(),
   battleReady: z.boolean(),
   mulliganDecision: z.enum(['keep', 'mulligan']).nullable(),
+  canMulligan: z.boolean().default(false),
+  freeDrawsRemaining: z.number().default(0),
   heroAbilityUsesThisTurn: z.number().default(0),
   heroOncePerGameUsed: z.boolean().default(false),
 });
@@ -317,6 +319,7 @@ const clientCommandOptions = [
   }),
   /** Free-text word chosen at match start (Колдунья-охотница, docs §H7). */
   z.object({ type: z.literal('choose_word'), player: z.string(), word: z.string().min(1).max(100) }),
+  z.object({ type: z.literal('draw_free'), player: z.string() }),
   z.object({ type: z.literal('draw_extra'), player: z.string() }),
   z.object({
     type: z.literal('discard_from_hand'),

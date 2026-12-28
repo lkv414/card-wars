@@ -49,6 +49,7 @@ export interface MatchController {
   discardHandCard: (instanceId: string) => void;
   floopFieldCard: (instanceId: string, cardId: string) => void;
   discardFieldCard: (instanceId: string) => void;
+  notifyDiscardBlocked: () => void;
   activateHeroAbility: () => void;
   pickTarget: (candidate: TargetChoice) => void;
   resolveOptional: (proceed: boolean) => void;
@@ -60,6 +61,7 @@ export interface MatchController {
   resetDamageDraft: () => void;
   confirmDamageDraft: () => void;
   goBattle: () => void;
+  drawFree: () => void;
   drawExtra: () => void;
   mulligan: () => void;
   keepHand: () => void;
@@ -306,6 +308,10 @@ export function useMatchController(): MatchController {
     [canDiscardFieldCard, sendCommand, view],
   );
 
+  const notifyDiscardBlocked = useCallback(() => {
+    showHint('Включите «Упрощённый сброс» в лобби, чтобы сбрасывать карты с поля');
+  }, [showHint]);
+
   const activateHeroAbility = useCallback(() => {
     if (!view || !isMainPhase) return;
     const myHeroId = view.players[view.me]?.heroId;
@@ -433,6 +439,11 @@ export function useMatchController(): MatchController {
     sendCommand({ type: 'go_battle', player: view.me });
   }, [sendCommand, view]);
 
+  const drawFree = useCallback(() => {
+    if (!view) return;
+    sendCommand({ type: 'draw_free', player: view.me });
+  }, [sendCommand, view]);
+
   const drawExtra = useCallback(() => {
     if (!view) return;
     sendCommand({ type: 'draw_extra', player: view.me });
@@ -488,6 +499,7 @@ export function useMatchController(): MatchController {
     discardHandCard,
     floopFieldCard,
     discardFieldCard,
+    notifyDiscardBlocked,
     activateHeroAbility,
     pickTarget,
     resolveOptional,
@@ -499,6 +511,7 @@ export function useMatchController(): MatchController {
     resetDamageDraft,
     confirmDamageDraft,
     goBattle,
+    drawFree,
     drawExtra,
     mulligan,
     keepHand,

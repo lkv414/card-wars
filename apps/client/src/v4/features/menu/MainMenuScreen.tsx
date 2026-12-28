@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CONFIG } from '@card-wars/protocol';
-import { BookOpen, Bot, Layers, Palette, ScrollText, Settings, Swords, User } from 'lucide-react';
+import { BookOpen, Layers, Palette, ScrollText, Settings, Swords, User } from 'lucide-react';
 import { soundEngine } from '../../../sound/SoundEngine';
 import { APP_VERSION } from '../../../version';
 import { clearOfflineMatchState, loadOfflineMatchState } from '../../profile';
@@ -76,10 +76,10 @@ export function MainMenuScreen({
   const canJoin = isOnline && codeInput.length === CONFIG.lobbyCodeDigits;
 
   return (
-    <main className="h-[100dvh] w-full overflow-hidden flex items-center justify-center px-4 py-4 sm:px-6 lg:px-12 lg:py-8">
-      <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.65fr)_minmax(340px,420px)] lg:gap-10 lg:items-center min-h-0">
+    <main className="h-[100dvh] w-full overflow-hidden flex items-center justify-center px-3 py-2 sm:px-5 sm:py-3 lg:px-12 lg:py-8">
+      <div className="cw-menu-layout mx-auto h-full w-full max-w-[1440px] min-h-0">
         {/* Left open stage: top-played hero + card snake directly on tabletop */}
-        <div className="min-w-0 min-h-0 flex-1 lg:h-full lg:max-h-[760px] flex flex-col justify-center">
+        <div className="min-w-0 min-h-0 flex-1 overflow-hidden h-full lg:max-h-[760px] flex flex-col justify-center">
           <CardSnakeShowcase
             selection={snakeSelection}
             activeDeckName={activeDeck?.name ?? 'Бимо (набор)'}
@@ -98,13 +98,13 @@ export function MainMenuScreen({
         {/* Right unified compact command square */}
         <Panel
           padding="lg"
-          className="w-full max-w-[420px] mx-auto lg:mx-0 shrink-0 flex flex-col gap-5"
+          className="cw-menu-panel cw-scroll w-full max-w-[420px] mx-auto lg:mx-0 shrink-0 flex flex-col gap-3 p-4 sm:p-5 lg:p-6 lg:gap-5"
         >
-          <div className="flex flex-col gap-1">
-            <h1 className="font-display text-[32px] lg:text-[40px] font-extrabold leading-none tracking-[-0.02em] text-cw-text m-0">
+          <div className="flex flex-col gap-0.5">
+            <h1 className="cw-menu-title font-display text-[26px] sm:text-[32px] lg:text-[40px] font-extrabold leading-none tracking-[-0.02em] text-cw-text m-0">
               CARD WARS
             </h1>
-            <p className="text-sm font-semibold text-cw-text-muted m-0">Карточные Войны</p>
+            <p className="cw-short-hide text-sm font-semibold text-cw-text-muted m-0">Карточные Войны</p>
           </div>
 
           {savedMatch && (
@@ -138,37 +138,24 @@ export function MainMenuScreen({
               variant="primary"
               size="lg"
               fullWidth
-              disabled={!isOnline}
               onClick={() => {
                 soundEngine.playGong();
-                onCreateOnline();
+                if (isOnline) onCreateOnline();
+                else onStartBots();
               }}
             >
               <Swords className="h-5 w-5" aria-hidden="true" />
-              Создать битву
+              {isOnline ? 'Создать битву' : 'Создать битву (офлайн)'}
             </Button>
 
             {!isOnline && (
               <p className="text-xs font-semibold text-cw-text-muted m-0 text-center">
-                Не в сети: онлайн недоступен, игра с ботами работает
+                Не в сети: откроется офлайн-лобби с ботами
               </p>
             )}
 
             {/* Tier 2: Calm Secondary Actions */}
             <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="secondary"
-                size="md"
-                className="col-span-2"
-                onClick={() => {
-                  soundEngine.playGong();
-                  onStartBots();
-                }}
-              >
-                <Bot className="h-4 w-4" aria-hidden="true" />
-                Спарринг с ботом
-              </Button>
-
               <Button
                 variant="secondary"
                 size="md"
@@ -197,7 +184,7 @@ export function MainMenuScreen({
 
           {/* Compact room code join row */}
           <form
-            className="flex flex-col gap-2 pt-3 border-t border-cw-border"
+            className="flex flex-col gap-1.5 pt-2.5 lg:gap-2 lg:pt-3 border-t border-cw-border"
             onSubmit={(e) => {
               e.preventDefault();
               if (!canJoin) return;
@@ -211,6 +198,7 @@ export function MainMenuScreen({
             <div className="flex items-center gap-2">
               <Input
                 id="v4-room-code"
+                compact
                 inputMode="numeric"
                 maxLength={CONFIG.lobbyCodeDigits}
                 placeholder={'•'.repeat(CONFIG.lobbyCodeDigits)}
@@ -219,14 +207,14 @@ export function MainMenuScreen({
                 onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, ''))}
                 className="text-center font-bold cw-tabular"
               />
-              <Button type="submit" variant="secondary" size="md" disabled={!canJoin}>
+              <Button type="submit" variant="secondary" size="sm" disabled={!canJoin} className="shrink-0">
                 Войти
               </Button>
             </div>
           </form>
 
           {/* Compact integrated footer bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-cw-border">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2.5 lg:gap-2 lg:pt-3 border-t border-cw-border">
             <button
               type="button"
               onClick={() => {
@@ -274,7 +262,7 @@ export function MainMenuScreen({
               <BookOpen className="h-3 w-3" aria-hidden="true" />
               Офлайн готов
             </span>
-            <span className="cw-tabular">v{APP_VERSION}</span>
+            <span className="cw-tabular">{APP_VERSION.startsWith('v') ? APP_VERSION : `v${APP_VERSION}`}</span>
           </div>
         </Panel>
       </div>

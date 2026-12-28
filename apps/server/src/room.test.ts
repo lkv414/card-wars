@@ -174,7 +174,19 @@ describe('Room Durable Object', () => {
 
     const snap = ws1.lastOf('snapshot');
     expect(snap).toBeDefined();
-    expect(snap!.view.status).toBe('mulligan');
+    expect(snap!.view.status).toBe('running');
+    expect(snap!.view.players.p1!.freeDrawsRemaining).toBe(1);
+    expect(snap!.view.players.p1!.canMulligan).toBe(true);
+    const handBeforeDraw = snap!.view.myHand.length;
+
+    await room.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({ t: 'command', command: { type: 'draw_free', player: 'p1' } }),
+    );
+    const afterDraw = ws1.lastOf('snapshot')!;
+    expect(afterDraw.view.myHand.length).toBe(handBeforeDraw + 1);
+    expect(afterDraw.view.players.p1!.freeDrawsRemaining).toBe(0);
+    expect(afterDraw.view.players.p1!.actions).toBe(2);
 
     await room.webSocketMessage(
       ws1 as unknown as WebSocket,
@@ -188,12 +200,6 @@ describe('Room Durable Object', () => {
 
     vi.useFakeTimers();
     try {
-      await room.webSocketMessage(
-        ws1 as unknown as WebSocket,
-        JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }),
-      );
-      vi.advanceTimersByTime(5_000);
-      await room.alarm();
       expect(ws1.lastOf('snapshot')!.view.status).toBe('running');
 
       await room.webSocketMessage(
@@ -285,11 +291,6 @@ describe('Room Durable Object', () => {
     await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
     await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }));
     await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
-
-    // Hurry during mulligan must be ignored
-    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'hurry', player: 'p1', target: 'p2' }));
-    expect(ws1.lastOf('timer')).toBeUndefined();
-
     await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }));
     await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p2' } }));
 
@@ -434,8 +435,7 @@ describe('Room Durable Object', () => {
       );
     }
     await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }));
-    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p1' } }));
-    await room.webSocketMessage(ws2 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'keep_hand', player: 'p2' } }));
+    await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'command', command: { type: 'draw_free', player: 'p1' } }));
     await room.webSocketMessage(ws1 as unknown as WebSocket, JSON.stringify({ t: 'emote', emote: 'gg' }));
 
     expect(ws2.lastOf('events')).toBeDefined();

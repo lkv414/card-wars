@@ -351,6 +351,7 @@ function markBattleReady(
   if (draft.phase !== 'main') throw new DomainError('wrong_phase', `phase is ${draft.phase}`);
   const p = player(draft, playerId);
   if (p.battleReady) return; // stale timer / duplicate press
+  p.mulliganLocked = true;
   if (attackOrder && attackOrder.length > 0 && draft.manualAttackOrder) {
     draft.combatAttackOrder = { ...(draft.combatAttackOrder ?? {}), [playerId]: attackOrder };
   }
@@ -400,12 +401,15 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       return;
     }
     case 'play_card':
+      if (draft.players[command.player]) draft.players[command.player]!.mulliganLocked = true;
       handlePlayCard(draft, ctx, command.player, command.instanceId, command.zone, command.unfreezeWith, command.targets);
       return;
     case 'floop':
+      if (draft.players[command.player]) draft.players[command.player]!.mulliganLocked = true;
       handleFloop(draft, ctx, command.player, command.instanceId, command.targets);
       return;
     case 'hero_ability':
+      if (draft.players[command.player]) draft.players[command.player]!.mulliganLocked = true;
       handleHeroAbility(draft, ctx, command.player, command.targets);
       return;
     case 'resolve_choice': {
@@ -417,6 +421,21 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       resolvePending(draft, ctx, command.answer);
       return;
     }
+    case 'draw_free': {
+      requireActiveMain(draft, command.player);
+      const p = player(draft, command.player);
+      if ((p.freeDrawsRemaining ?? 0) <= 0) {
+        throw new DomainError('free_draw_unavailable', 'free draw already used this turn');
+      }
+      if (p.deck.length === 0) {
+        p.freeDrawsRemaining = 0;
+        throw new DomainError('deck_empty', 'deck is empty');
+      }
+      p.mulliganLocked = true;
+      p.freeDrawsRemaining = Math.max(0, (p.freeDrawsRemaining ?? 0) - 1);
+      drawCards(draft, ctx, command.player, 1);
+      return;
+    }
     case 'draw_extra': {
       requireActiveMain(draft, command.player);
       const p = player(draft, command.player);
@@ -424,6 +443,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       if (p.actions < ctx.config.extraDrawCost) {
         throw new DomainError('insufficient_actions', 'not enough actions for an extra draw');
       }
+      p.mulliganLocked = true;
       p.actions -= ctx.config.extraDrawCost;
       drawCards(draft, ctx, command.player, 1);
       return;
@@ -448,6 +468,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
         }
         unfreezeLand(draft, ctx, command.player, command.unfreezeZone);
       }
+      p.mulliganLocked = true;
       inst.location = 'discard';
       moveId(p.hand, p.discard, command.instanceId);
       emit(ctx, { type: 'card_discarded', player: command.player, instanceId: command.instanceId, cardId: inst.cardId, from: 'hand' });
@@ -462,6 +483,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
         throw new DomainError('discard_not_allowed', 'discard from field requires simplified discard mode');
       }
       const p = player(draft, command.player);
+      p.mulliganLocked = true;
       const inst = instance(draft, command.instanceId);
       if (inst.controller !== command.player || (inst.location !== 'field' && inst.location !== 'companion')) {
         throw new DomainError('card_not_in_play', 'card is not on your field');

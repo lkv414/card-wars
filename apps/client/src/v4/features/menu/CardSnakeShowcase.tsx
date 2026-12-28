@@ -45,10 +45,10 @@ export function CardSnakeShowcase({
   return (
     <section
       aria-label="Любимые карты и активная колода"
-      className="relative flex min-w-0 flex-col justify-between h-full min-h-0"
+      className="relative flex min-w-0 flex-col justify-between gap-2 h-full min-h-0 overflow-hidden"
     >
       {/* Hero anchor bar cleanly sitting directly on the open tabletop */}
-      <div className="flex items-center gap-3 sm:gap-4 shrink-0 z-10">
+      <div className="flex items-center gap-2.5 sm:gap-3 lg:gap-4 shrink-0 z-10 min-w-0">
         <button
           type="button"
           onClick={() => onInspect({ cardId: hero.id, isHero: true })}
@@ -60,22 +60,22 @@ export function CardSnakeShowcase({
             alt={hero.name}
             quality="thumb"
             priority
-            className="w-14 sm:w-16 lg:w-20 aspect-[1019/1365]"
+            className="w-12 sm:w-14 lg:w-20 aspect-[1019/1365]"
           />
         </button>
 
-        <div className="flex flex-col gap-1 min-w-0">
-          <span className="font-display text-lg lg:text-2xl font-bold text-cw-text truncate">
+        <div className="flex flex-col gap-0.5 lg:gap-1 min-w-0">
+          <span className="font-display text-base sm:text-lg lg:text-2xl font-bold text-cw-text truncate">
             {hero.name}
           </span>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-semibold text-cw-text-secondary cw-tabular">
-            <span className="truncate max-w-[180px] sm:max-w-[240px]">{activeDeckName}</span>
-            <span className="text-cw-text-muted">{activeDeckCount} карт</span>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs lg:text-sm font-semibold text-cw-text-secondary cw-tabular min-w-0">
+            <span className="truncate max-w-[160px] sm:max-w-[220px]">{activeDeckName}</span>
+            <span className="text-cw-text-muted shrink-0">{activeDeckCount} карт</span>
             {isFromStats && heroPlays > 0 && (
-              <span className="text-cw-text-muted">Игр героем: {heroPlays}</span>
+              <span className="cw-short-hide text-cw-text-muted shrink-0">Игр героем: {heroPlays}</span>
             )}
           </div>
-          <div className="mt-1">
+          <div className="mt-0.5 lg:mt-1">
             <Button variant="secondary" size="sm" onClick={onChangeDeck}>
               Сменить колоду
             </Button>
@@ -84,7 +84,7 @@ export function CardSnakeShowcase({
       </div>
 
       {/* Desktop winding S-curve card snake directly on open tabletop */}
-      <div className="relative hidden lg:block flex-1 min-h-0 w-full mt-2">
+      <div className="cw-snake-desktop relative flex-1 min-h-0 w-full mt-2">
         {cards.slice(0, DESKTOP_SNAKE_SLOTS.length).map((item, idx) => {
           const slot = DESKTOP_SNAKE_SLOTS[idx]!;
           return (
@@ -125,12 +125,12 @@ export function CardSnakeShowcase({
         })}
       </div>
 
-      {/* Mobile & compact horizontal ribbon of 5 cards */}
-      <div className="lg:hidden flex items-center justify-center gap-2 overflow-hidden py-3 min-h-0 flex-1">
+      {/* Mobile & compact landscape horizontal ribbon of 5 cards */}
+      <div className="cw-snake-ribbon items-center justify-center overflow-hidden py-2 min-h-0 flex-1">
         {cards.slice(0, 5).map((item, idx) => {
           const offset = idx - 2;
           const tilt = offset * 4;
-          const drop = Math.abs(offset) * 6;
+          const drop = Math.abs(offset) * 4;
           return (
             <button
               key={item.card.id}
@@ -140,7 +140,7 @@ export function CardSnakeShowcase({
                 transform: `translateY(${drop}px) rotate(${tilt}deg)`,
                 zIndex: 10 - Math.abs(offset),
               }}
-              className="relative -mx-2 w-[clamp(66px,18vw,96px)] shrink-0 aspect-[63/89] rounded-lg overflow-hidden border border-cw-card-rim/35 bg-cw-surface-input shadow-cw-card cursor-pointer transition-transform duration-150 active:-translate-y-2"
+              className="cw-snake-card relative shrink-0 aspect-[63/89] rounded-lg overflow-hidden border border-cw-card-rim/35 bg-cw-surface-input shadow-cw-card cursor-pointer transition-transform duration-150 active:-translate-y-2"
             >
               <CardImage
                 src={item.card.image}

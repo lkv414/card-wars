@@ -147,12 +147,31 @@ export function AppV4() {
   }, [hydrate]);
 
   useEffect(() => {
+    const preventNativeDrag = (event: DragEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      event.preventDefault();
+    };
+    window.addEventListener('dragstart', preventNativeDrag);
+    return () => {
+      window.removeEventListener('dragstart', preventNativeDrag);
+    };
+  }, []);
+
+  useEffect(() => {
     const syncOnline = () => setOnline(navigator.onLine);
+    const syncOnVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine && useProfileStore.getState().profile.syncKey) {
+        void useProfileStore.getState().syncNow();
+      }
+    };
     window.addEventListener('online', syncOnline);
     window.addEventListener('offline', syncOnline);
+    document.addEventListener('visibilitychange', syncOnVisible);
     return () => {
       window.removeEventListener('online', syncOnline);
       window.removeEventListener('offline', syncOnline);
+      document.removeEventListener('visibilitychange', syncOnVisible);
     };
   }, [setOnline]);
 

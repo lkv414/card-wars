@@ -138,6 +138,8 @@ export interface PlayerState {
   heroOncePerGameUsed?: boolean;
   researchNotes?: string[];
   mulligansUsed: number;
+  mulliganLocked?: boolean;
+  freeDrawsRemaining?: number;
   surrendered: boolean;
   eliminated: boolean;
   teamId: string | null;
@@ -217,6 +219,10 @@ export interface MatchState {
   lethalExceedsDefense?: boolean;
   /** Extension hook for manual attack-order selection in combat (default false: left-to-right). */
   manualAttackOrder?: boolean;
+  /** Skip blocking mulligan screen: start immediately in `running` with optional round-1 mulligan. */
+  instantStart?: boolean;
+  /** Require player to claim their 1 free draw per turn manually (`draw_free`, 0 AP). */
+  manualFreeDraw?: boolean;
   /** Optional per-player attack order for the current combat phase. */
   combatAttackOrder?: Record<PlayerId, number[]>;
   /** Saved combat progress when combat pauses on draft.pending. */

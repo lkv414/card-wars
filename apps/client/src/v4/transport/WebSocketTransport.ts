@@ -21,6 +21,8 @@ export const REJECT_RU: Record<string, string> = {
   already_surrendered: 'Вы уже сдались',
   floop_forbidden_first_turn: 'В первый ход нельзя использовать Флюп',
   deck_empty: 'Колода пуста',
+  free_draw_unavailable: 'Бесплатная карта в этом ходу уже взята',
+  discard_not_allowed: 'Сброс доступен при включённом «Упрощённом сбросе» в лобби',
   mulligan_unavailable: 'Муллиган уже недоступен',
   invalid_card_type: 'Неподходящий тип карты',
   invalid_target: 'Недопустимая цель',

@@ -37,6 +37,14 @@ export interface DiegeticTokenDraftEntry {
   count: number;
 }
 
+export interface FieldDragGhost {
+  cardId: string;
+  x: number;
+  y: number;
+  overDiscard: boolean;
+  allowed: boolean;
+}
+
 export interface MatchUiStore {
   cameraMode: CameraMode;
   cameraSnap: CameraSnap;
@@ -47,10 +55,12 @@ export interface MatchUiStore {
   activeEmote: EmoteToast | null;
 
   /** UNO 2D hand interaction state */
+  handOrder: string[];
   unoFocusedHandId: string | null;
   unoActiveHandId: string | null;
   unoHoverZone: number | null;
   unoOverDiscard: boolean;
+  fieldDragGhost: FieldDragGhost | null;
 
   /** Active 3D targeting & diegetic choice state */
   targeting: TargetingState | null;
@@ -66,6 +76,7 @@ export interface MatchUiStore {
   patch: (partial: Partial<MatchUiStore>) => void;
   setCameraSnap: (snap: CameraSnap) => void;
   toggleSidebar: () => void;
+  setHandOrder: (order: string[]) => void;
   setUnoActive: (instanceId: string | null) => void;
   setTargeting: (targeting: TargetingState | null) => void;
   resetInteraction: () => void;
@@ -84,10 +95,12 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
   discardModalPlayer: null,
   activeEmote: null,
 
+  handOrder: [],
   unoFocusedHandId: null,
   unoActiveHandId: null,
   unoHoverZone: null,
   unoOverDiscard: false,
+  fieldDragGhost: null,
 
   targeting: null,
   dragTargetFrom: null,
@@ -111,6 +124,8 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
 
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
+  setHandOrder: (handOrder) => set({ handOrder }),
+
   setUnoActive: (unoActiveHandId) =>
     set({
       unoActiveHandId,
@@ -131,6 +146,7 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
       unoActiveHandId: null,
       unoHoverZone: null,
       unoOverDiscard: false,
+      fieldDragGhost: null,
       targeting: null,
       dragTargetFrom: null,
       diegeticTokenDraft: [],

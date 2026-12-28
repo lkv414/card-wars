@@ -308,6 +308,8 @@ export class LocalMatchEngine {
               anyLand: this.lobby.anyLand,
               simplifiedDiscard: this.lobby.simplifiedDiscard,
               lethalExceedsDefense: this.lobby.lethalExceedsDefense,
+              instantStart: true,
+              manualFreeDraw: true,
             },
           );
           this.matchState = state;

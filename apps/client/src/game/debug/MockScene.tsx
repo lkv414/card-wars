@@ -90,6 +90,8 @@ function buildView(): PlayerView {
       teamId: null,
       battleReady: false,
       mulliganDecision: null,
+      canMulligan: false,
+      freeDrawsRemaining: 0,
       heroAbilityUsesThisTurn: 0,
       heroOncePerGameUsed: false,
     };

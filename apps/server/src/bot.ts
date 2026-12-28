@@ -3027,6 +3027,13 @@ export function decideBotCandidates(view: PlayerView, deps: BotDeps): Command[] 
   if (me.battleReady) return [];
   if (view.phase !== 'main') return [];
 
+  if (me.canMulligan && shouldMulligan(view, deps)) {
+    return [{ type: 'mulligan', player: view.me }];
+  }
+  if ((me.freeDrawsRemaining ?? 0) > 0 && me.deckCount > 0) {
+    return [{ type: 'draw_free', player: view.me }];
+  }
+
   const scored: ScoredCommand[] = [
     ...playCandidates(view, deps),
     ...floopCandidates(view, deps),

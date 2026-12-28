@@ -116,4 +116,39 @@ describe('ProfileSync DO', () => {
     const secondRes = await sync.fetch(new Request(`https://example.com/pair?code=${created.code}`));
     expect(secondRes.status).toBe(404);
   });
+
+  it('broadcasts sync_updated to connected WebSockets on PUT /sync', async () => {
+    const sent: string[] = [];
+    const mockWs = { send: (msg: string) => sent.push(msg) } as unknown as WebSocket;
+    const baseCtx = createMockSqlCtx();
+    const ctxWithWs = {
+      ...baseCtx,
+      getWebSockets: (tag?: string) => (tag === slotId ? [mockWs] : []),
+    } as unknown as DurableObjectState;
+
+    const sync = new ProfileSync(ctxWithWs, {} as Env);
+    const putRes = await sync.fetch(
+      new Request(`https://example.com/sync?slotId=${slotId}`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          'x-sync-client': 'tab-pc-1',
+        },
+        body: JSON.stringify({ ciphertext: 'iv.updated-cipher' }),
+      }),
+    );
+
+    expect(putRes.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    const frame = JSON.parse(sent[0]!) as {
+      t: string;
+      ciphertext: string;
+      updatedAt: number;
+      senderId: string;
+    };
+    expect(frame.t).toBe('sync_updated');
+    expect(frame.ciphertext).toBe('iv.updated-cipher');
+    expect(frame.senderId).toBe('tab-pc-1');
+    expect(frame.updatedAt).toBeGreaterThan(0);
+  });
 });

@@ -72,11 +72,11 @@ export function DeckEditorFilters({
   onReset,
 }: DeckEditorFiltersProps) {
   return (
-    <Panel padding="sm" className="flex flex-col gap-3 h-full min-h-0 overflow-hidden">
+    <Panel padding="sm" className="cw-editor-panel flex flex-col gap-2 lg:gap-3 h-full min-h-0 overflow-hidden">
       {onBack && (
         <div className="shrink-0">
-          <Button variant="secondary" size="sm" onClick={onBack}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <Button variant="secondary" size="sm" onClick={onBack} className="cw-compact-btn">
+            <ArrowLeft className="h-3.5 w-3.5 lg:h-4 lg:w-4" aria-hidden="true" />
             Назад
           </Button>
         </div>
@@ -92,57 +92,57 @@ export function DeckEditorFilters({
           onInspectHero(hero.id);
         }}
         title="Нажмите чтобы сменить героя (ПКМ — увеличить)"
-        className="flex items-center gap-3 rounded-lg border border-cw-border bg-cw-surface-input p-2 text-left shrink-0 cursor-pointer hover:border-cw-focus transition-colors"
+        className="flex items-center gap-2 rounded-lg border border-cw-border bg-cw-surface-input p-1 lg:p-1.5 text-left shrink-0 cursor-pointer hover:border-cw-focus transition-colors min-w-0"
       >
         <CardImage
           src={hero.image}
           alt={hero.name}
           quality="thumb"
           priority
-          className="h-16 w-12 shrink-0 rounded-sm border border-cw-border"
+          className="h-9 w-7 lg:h-16 lg:w-12 shrink-0 rounded-sm border border-cw-border"
         />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-bold text-cw-text-muted">Герой (сменить)</div>
-          <div className="font-display text-sm font-bold text-cw-text truncate">{hero.name}</div>
+          <div className="cw-short-hide text-[10px] lg:text-[11px] font-bold text-cw-text-muted truncate">Герой (сменить)</div>
+          <div className="font-display text-xs lg:text-sm font-bold text-cw-text truncate">{hero.name}</div>
           {hero.ability?.text && (
-            <p className="m-0 mt-0.5 text-[11px] leading-snug text-cw-text-secondary line-clamp-2">
+            <p className="cw-short-hide m-0 mt-0.5 text-[11px] leading-snug text-cw-text-secondary line-clamp-2">
               {hero.ability.text}
             </p>
           )}
         </div>
       </button>
 
-      <div className="cw-scroll flex-1 min-h-0 flex flex-col gap-3 pr-1">
+      <div className="cw-scroll flex-1 min-h-0 flex flex-col gap-2 lg:gap-3 pr-0.5">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-cw-text-muted" aria-hidden="true" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cw-text-muted" aria-hidden="true" />
           <Input
             compact
             type="search"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Поиск карты..."
+            placeholder="Поиск..."
             aria-label="Поиск карты"
-            className="pl-9"
+            className="cw-compact-input pl-8"
           />
         </div>
 
-        <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer">
-          <span>Только мои земли</span>
+        <label className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0">
+          <span className="truncate">Мои земли</span>
           <Switch checked={onlyMyLands} onCheckedChange={onOnlyMyLandsChange} />
         </label>
 
         <label
-          className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer"
+          className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0"
           title="Показать только карты из 5 базовых физических наборов"
         >
-          <span>Только 5 наборов</span>
+          <span className="truncate">5 наборов</span>
           <Switch checked={onlyFiveSets} onCheckedChange={onOnlyFiveSetsChange} />
         </label>
 
-        <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer">
-          <span className="inline-flex items-center gap-1">
-            <Star className="h-3.5 w-3.5 text-cw-warning" aria-hidden="true" />
-            Только избранные
+        <label className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0">
+          <span className="inline-flex items-center gap-1 min-w-0">
+            <Star className="h-3.5 w-3.5 shrink-0 text-cw-warning" aria-hidden="true" />
+            <span className="truncate">Избранные</span>
           </span>
           <Switch checked={onlyFavorites} onCheckedChange={onOnlyFavoritesChange} />
         </label>
@@ -233,9 +233,9 @@ export function DeckEditorFilters({
         </label>
       </div>
 
-      <Button variant="ghost" size="sm" onClick={onReset} className="shrink-0">
+      <Button variant="ghost" size="sm" onClick={onReset} className="cw-compact-btn shrink-0">
         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-        Сбросить фильтры
+        Сбросить
       </Button>
     </Panel>
   );

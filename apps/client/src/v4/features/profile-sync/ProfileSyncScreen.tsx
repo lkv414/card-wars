@@ -171,8 +171,8 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
             : 'Готово';
 
   const statsColumn = (
-    <div className="flex flex-col gap-4 min-h-0 h-full">
-      <Panel padding="md" className="flex flex-col gap-4 shrink-0">
+    <div className="cw-scroll flex flex-col gap-3 min-h-0 h-full pr-1">
+      <Panel padding="md" className="flex flex-col gap-3 shrink-0">
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
@@ -277,7 +277,7 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
       </Panel>
 
       {/* Scrollable full breakdown */}
-      <Panel padding="md" className="flex flex-col gap-3 flex-1 min-h-0">
+      <Panel padding="md" className="flex flex-col gap-3 min-h-[220px] flex-1 shrink-0">
         <Tabs defaultValue="cards" className="flex flex-col gap-3 flex-1 min-h-0">
           <TabsList className="w-fit">
             <TabsTrigger value="cards">Карты ({stats.cardRanking.length})</TabsTrigger>
@@ -425,6 +425,7 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
           <img
             src={qrDataUrl}
             alt="QR-код для сопряжения устройств"
+            draggable={false}
             className="h-44 w-44 rounded-md bg-cw-card-rim p-1"
           />
         ) : (
@@ -536,14 +537,14 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-cw-text m-0">Профиль</h1>
         </header>
 
-        {/* Desktop 2-column layout */}
-        <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px] gap-5 flex-1 min-h-0">
+        {/* Desktop & landscape 2-column layout */}
+        <div className="cw-profile-desktop flex-1 min-h-0">
           {statsColumn}
           {syncColumn}
         </div>
 
-        {/* Mobile / tablet tabbed zero-scroll layout */}
-        <div className="lg:hidden flex flex-col gap-3 flex-1 min-h-0">
+        {/* Mobile portrait tabbed zero-scroll layout */}
+        <div className="cw-profile-mobile flex-col gap-3 flex-1 min-h-0">
           <Tabs defaultValue="stats" className="flex flex-col gap-3 flex-1 min-h-0">
             <TabsList className="w-fit shrink-0">
               <TabsTrigger value="stats">Статистика</TabsTrigger>

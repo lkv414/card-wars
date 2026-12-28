@@ -93,15 +93,15 @@ export function CardDetailDialog({ target, onClose }: CardDetailDialogProps) {
       <div
         className={
           target.isHero
-            ? 'grid grid-cols-1 sm:grid-cols-[380px_minmax(0,1fr)] gap-6 items-start'
-            : 'grid grid-cols-1 sm:grid-cols-[340px_minmax(0,1fr)] gap-6 items-start'
+            ? 'grid grid-cols-1 sm:grid-cols-[minmax(140px,200px)_minmax(0,1fr)] lg:grid-cols-[380px_minmax(0,1fr)] gap-4 lg:gap-6 items-start'
+            : 'grid grid-cols-1 sm:grid-cols-[minmax(140px,200px)_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)] gap-4 lg:gap-6 items-start'
         }
       >
         <div
           className={
             target.isHero
-              ? 'mx-auto w-full max-w-[380px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input'
-              : 'mx-auto w-full max-w-[340px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input'
+              ? 'mx-auto w-full max-w-[200px] lg:max-w-[380px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input'
+              : 'mx-auto w-full max-w-[200px] lg:max-w-[340px] rounded-xl overflow-hidden border border-cw-border-strong shadow-cw-card bg-cw-surface-input'
           }
         >
           <CardImage
@@ -109,7 +109,12 @@ export function CardDetailDialog({ target, onClose }: CardDetailDialogProps) {
             alt={name}
             quality="full"
             priority
-            className={target.isHero ? 'w-full aspect-[1019/1365]' : 'w-full aspect-[63/89]'}
+            className={
+              target.isHero
+                ? 'w-full aspect-[1019/1365] max-h-[58dvh] lg:max-h-none'
+                : 'w-full aspect-[63/89] max-h-[58dvh] lg:max-h-none'
+            }
+            imgClassName="object-contain"
             fallback={
               <div className="p-4 text-center text-sm font-bold text-cw-text-muted">{name}</div>
             }

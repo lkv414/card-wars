@@ -5,7 +5,6 @@ import {
   Check,
   CheckSquare,
   Copy,
-  Download,
   Edit3,
   Eye,
   FolderPlus,
@@ -13,7 +12,6 @@ import {
   Lock,
   Package,
   Plus,
-  Shuffle,
   Square,
   Trash2,
   Unlock,
@@ -22,7 +20,6 @@ import {
   OFFICIAL_SAVED_DECKS,
   decodeDeckCode,
   encodeDeckCode,
-  generateRandomDeck,
   isOfficialDeckId,
   newChest,
   newDeck,
@@ -30,7 +27,7 @@ import {
   type DeckChest,
   type SavedDeck,
 } from '../../../decks';
-import { PLAYABLE_LAND_TYPES, resolveLandImageUrl } from '../../../decks/landImages';
+import { resolveLandImageUrl } from '../../../decks/landImages';
 import { soundEngine } from '../../../sound/SoundEngine';
 import { pushToast, useProfileStore } from '../../stores';
 import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
@@ -40,10 +37,6 @@ import {
   Dialog,
   Input,
   Panel,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '../../shared/ui';
 import { DeckEditorV4 } from '../deck-editor/DeckEditorV4';
 import { computeDeckSummary } from './deckSummary';
@@ -80,10 +73,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
   const [editing, setEditing] = useState<SavedDeck | null>(null);
   const [inspectDeck, setInspectDeck] = useState<SavedDeck | null>(null);
   const [inspectedCard, setInspectedCard] = useState<CardDetailTarget | null>(null);
-
-  // Import dialog
-  const [importOpen, setImportOpen] = useState(false);
-  const [importCode, setImportCode] = useState('');
 
   // Chest create/rename dialog
   const [chestDialog, setChestDialog] = useState<
@@ -174,24 +163,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
     );
   }
 
-  const handleCreateRandom = () => {
-    soundEngine.playCardDraw();
-    const hero = heroes[Math.floor(Math.random() * heroes.length)]!;
-    const lt = PLAYABLE_LAND_TYPES[Math.floor(Math.random() * PLAYABLE_LAND_TYPES.length)]!;
-    const lands = [lt, lt, lt, lt];
-    const deck: SavedDeck = {
-      ...newDeck(),
-      name: `Случайная (${hero.name})`,
-      heroId: hero.id,
-      lands,
-      cards: generateRandomDeck(hero.id, lands),
-      ...(activeChestForNew ? { chestId: activeChestForNew } : {}),
-    };
-    upsertDeck(deck);
-    setSelectedDeckId(deck.id);
-    flash(`Создана «${deck.name}»`);
-  };
-
   const handleCopyShareLink = async (deck: SavedDeck) => {
     const errs = validateSavedDeck(deck);
     if (errs.length > 0) {
@@ -205,34 +176,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
     } catch {
       flash('Не удалось скопировать ссылку');
     }
-  };
-
-  const handleImportSubmit = () => {
-    const raw = importCode.trim();
-    const maybeParam = (() => {
-      try {
-        const u = new URL(raw);
-        return u.searchParams.get('deck') ?? raw;
-      } catch {
-        return raw;
-      }
-    })();
-    const res = decodeDeckCode(maybeParam);
-    if (!res.ok) {
-      soundEngine.playError();
-      flash(res.error);
-      return;
-    }
-    const imported: SavedDeck = {
-      ...res.deck,
-      id: newDeck().id,
-      ...(activeChestForNew ? { chestId: activeChestForNew } : {}),
-    };
-    upsertDeck(imported);
-    setSelectedDeckId(imported.id);
-    setImportCode('');
-    setImportOpen(false);
-    flash(`Импортирована колода «${imported.name}»`);
   };
 
   const handleSaveChest = () => {
@@ -491,10 +434,11 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
   };
 
   return (
-    <main className="h-[100dvh] w-full overflow-hidden flex flex-col px-4 py-3 sm:px-6 sm:py-4">
-      <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-3 min-h-0">
-        <header className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+    <main className="h-[100dvh] w-full overflow-hidden flex flex-col px-2.5 py-2 sm:px-4 sm:py-3 lg:px-6 lg:py-4">
+      <div className="cw-decks-layout mx-auto h-full w-full max-w-[1440px] flex-1 min-h-0">
+        {/* Left column: all buttons, tabs, selection & chests */}
+        <Panel padding="sm" className="cw-scroll flex flex-col gap-2.5 shrink-0 min-h-0">
+          <div className="flex items-center justify-between gap-2 shrink-0">
             <Button
               variant="secondary"
               size="sm"
@@ -506,15 +450,16 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Назад
             </Button>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-cw-text m-0 truncate">
+            <h1 className="font-display text-base lg:text-lg font-bold text-cw-text m-0 truncate">
               Мои колоды
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-1.5 shrink-0">
             <Button
               variant="primary"
               size="sm"
+              fullWidth
               onClick={() => {
                 soundEngine.playButtonClick();
                 const created = newDeck();
@@ -524,235 +469,206 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
               <Plus className="h-4 w-4" aria-hidden="true" />
               Новая колода
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleCreateRandom}>
-              <Shuffle className="h-4 w-4" aria-hidden="true" />
-              Случайная
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Импорт
-            </Button>
-          </div>
-        </header>
-
-        <Tabs
-          value={tab}
-          onValueChange={(v) => setTab(v as 'my' | 'official')}
-          className="flex flex-col gap-3 flex-1 min-h-0"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <TabsList>
-              <TabsTrigger value="my">Мои ({decks.length})</TabsTrigger>
-              <TabsTrigger value="official">Официальные ({OFFICIAL_SAVED_DECKS.length})</TabsTrigger>
-            </TabsList>
-
-            {tab === 'my' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant={selectMode ? 'primary' : 'ghost'}
-                  size="sm"
-                  onClick={() => {
-                    setSelectMode((v) => !v);
-                    setCheckedIds(new Set());
-                  }}
-                >
-                  {selectMode ? 'Готово' : 'Выбрать несколько'}
-                </Button>
-                {selectMode && checkedIds.size > 0 && (
-                  <>
-                    <select
-                      aria-label="Целевой сундук"
-                      value={moveTargetChest}
-                      onChange={(e) => setMoveTargetChest(e.target.value)}
-                      className="h-9 rounded-sm border border-cw-border bg-cw-surface-input px-2 text-xs font-bold text-cw-text"
-                    >
-                      <option value="none">Без сундука</option>
-                      {chests.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <Button variant="secondary" size="sm" onClick={handleBulkMove}>
-                      Перенести ({checkedIds.size})
-                    </Button>
-                    <Button variant="danger" size="sm" onClick={handleBulkDelete}>
-                      Удалить
-                    </Button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {tab === 'official' && (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant={officialScope === 'all' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => setOfficialScope('all')}
-                >
-                  Все наборы
-                </Button>
-                <Button
-                  variant={officialScope === 'five' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => setOfficialScope('five')}
-                >
-                  Базовые 5
-                </Button>
-              </div>
-            )}
           </div>
 
-          <TabsContent value="my" className="min-h-0 flex-1 flex flex-col lg:grid lg:grid-cols-[240px_minmax(0,1fr)] gap-4">
-            {/* Chests sidebar (horizontal scrollable bar on mobile, vertical rail on desktop) */}
-            <Panel padding="sm" className="flex lg:flex-col gap-2 shrink-0 overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto cw-scroll">
-              <div className="hidden lg:flex items-center justify-between gap-2 px-1 pb-1">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-cw-text-muted">
-                  <Package className="h-4 w-4" aria-hidden="true" />
+          {/* Mode switch */}
+          <div className="grid grid-cols-2 gap-1 rounded-md border border-cw-border bg-cw-surface-input p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab('my')}
+              className={`rounded-sm px-2 py-1.5 text-xs font-bold cursor-pointer truncate ${
+                tab === 'my'
+                  ? 'bg-cw-secondary text-cw-text'
+                  : 'text-cw-text-muted hover:text-cw-text'
+              }`}
+            >
+              Мои ({decks.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('official')}
+              className={`rounded-sm px-2 py-1.5 text-xs font-bold cursor-pointer truncate ${
+                tab === 'official'
+                  ? 'bg-cw-secondary text-cw-text'
+                  : 'text-cw-text-muted hover:text-cw-text'
+              }`}
+            >
+              Готовые ({OFFICIAL_SAVED_DECKS.length})
+            </button>
+          </div>
+
+          {tab === 'my' ? (
+            <div className="flex flex-col gap-2 min-h-0">
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-cw-text-muted">
+                  <Package className="h-3.5 w-3.5" aria-hidden="true" />
                   Сундуки
                 </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Новый сундук"
-                  onClick={() => {
-                    setChestName('');
-                    setChestDialog({ kind: 'create' });
-                  }}
-                >
-                  <FolderPlus className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setChestFilter('all')}
-                className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-xs font-bold cursor-pointer whitespace-nowrap ${
-                  effectiveFilter === 'all'
-                    ? 'bg-cw-primary text-cw-on-primary'
-                    : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
-                }`}
-              >
-                <span>Все колоды</span>
-                <span className="cw-tabular">{decks.length}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setChestFilter('none')}
-                className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-xs font-bold cursor-pointer whitespace-nowrap ${
-                  effectiveFilter === 'none'
-                    ? 'bg-cw-primary text-cw-on-primary'
-                    : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
-                }`}
-              >
-                <span>Без сундука</span>
-                <span className="cw-tabular">{chestCounts.unassigned}</span>
-              </button>
-
-              {chests.map((chest) => {
-                const count = chestCounts.byId.get(chest.id) ?? 0;
-                const active = effectiveFilter === chest.id;
-                return (
-                  <div
-                    key={chest.id}
-                    className={`flex shrink-0 items-center justify-between gap-1 rounded-md px-2 py-1.5 ${
-                      active ? 'bg-cw-primary text-cw-on-primary' : 'bg-cw-surface-input text-cw-text-secondary'
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectMode((v) => !v);
+                      setCheckedIds(new Set());
+                    }}
+                    className={`rounded-sm px-2 py-1 text-[11px] font-bold cursor-pointer ${
+                      selectMode
+                        ? 'bg-cw-primary text-cw-on-primary'
+                        : 'text-cw-text-muted hover:bg-cw-secondary hover:text-cw-text'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setChestFilter(chest.id)}
-                      className="flex flex-1 items-center justify-between gap-2 text-left text-xs font-bold cursor-pointer min-w-0 whitespace-nowrap"
-                    >
-                      <span className="truncate max-w-[110px]">{chest.name}</span>
-                      <span className="cw-tabular">{count}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={chest.locked ? 'Открыть замок сундука' : 'Закрыть сундук замочком'}
-                      onClick={() => upsertChest({ ...chest, locked: !chest.locked })}
-                      className="hidden lg:inline-flex p-1 opacity-80 hover:opacity-100 cursor-pointer"
-                    >
-                      {chest.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                    </button>
-                    {!chest.locked && (
-                      <button
-                        type="button"
-                        aria-label="Удалить сундук"
-                        onClick={() => deleteChest(chest.id)}
-                        className="hidden lg:inline-flex p-1 opacity-80 hover:opacity-100 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    {selectMode ? 'Готово' : 'Выбрать'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Новый сундук"
+                    onClick={() => {
+                      setChestName('');
+                      setChestDialog({ kind: 'create' });
+                    }}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-cw-text-secondary hover:bg-cw-secondary hover:text-cw-text cursor-pointer"
+                  >
+                    <FolderPlus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              {selectMode && checkedIds.size > 0 && (
+                <div className="flex flex-col gap-1.5 rounded-md border border-cw-border bg-cw-surface-input p-2 shrink-0">
+                  <select
+                    aria-label="Целевой сундук"
+                    value={moveTargetChest}
+                    onChange={(e) => setMoveTargetChest(e.target.value)}
+                    className="h-8 rounded-sm border border-cw-border bg-cw-surface-container px-2 text-xs font-bold text-cw-text"
+                  >
+                    <option value="none">Без сундука</option>
+                    {chests.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Button variant="secondary" size="sm" onClick={handleBulkMove} className="h-8 text-xs px-1.5">
+                      Перенести ({checkedIds.size})
+                    </Button>
+                    <Button variant="danger" size="sm" onClick={handleBulkDelete} className="h-8 text-xs px-1.5">
+                      Удалить
+                    </Button>
                   </div>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setChestName('');
-                  setChestDialog({ kind: 'create' });
-                }}
-                className="lg:hidden shrink-0 inline-flex items-center gap-1 rounded-md border border-dashed border-cw-border px-3 py-2 text-xs font-bold text-cw-text-muted cursor-pointer whitespace-nowrap"
-              >
-                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                Сундук
-              </button>
-            </Panel>
-
-            <div className="cw-scroll flex-1 min-h-0 pr-1">
-              {visibleDecks.length === 0 ? (
-                <Panel padding="lg" className="text-center text-sm text-cw-text-muted">
-                  В этом сундуке пока нет колод. Создайте новую или перенесите существующую.
-                </Panel>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
-                  {visibleDecks.map((d) => renderDeckCard(d, false))}
                 </div>
               )}
-            </div>
-          </TabsContent>
 
-          <TabsContent value="official" className="cw-scroll flex-1 min-h-0 pr-1">
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
+              <div className="cw-decks-chests min-h-0">
+                <button
+                  type="button"
+                  onClick={() => setChestFilter('all')}
+                  className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                    effectiveFilter === 'all'
+                      ? 'bg-cw-primary text-cw-on-primary'
+                      : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                  }`}
+                >
+                  <span>Все колоды</span>
+                  <span className="cw-tabular">{decks.length}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setChestFilter('none')}
+                  className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                    effectiveFilter === 'none'
+                      ? 'bg-cw-primary text-cw-on-primary'
+                      : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                  }`}
+                >
+                  <span>Без сундука</span>
+                  <span className="cw-tabular">{chestCounts.unassigned}</span>
+                </button>
+
+                {chests.map((chest) => {
+                  const count = chestCounts.byId.get(chest.id) ?? 0;
+                  const active = effectiveFilter === chest.id;
+                  return (
+                    <div
+                      key={chest.id}
+                      className={`flex shrink-0 items-center justify-between gap-1 rounded-md px-2 py-1 ${
+                        active ? 'bg-cw-primary text-cw-on-primary' : 'bg-cw-surface-input text-cw-text-secondary'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setChestFilter(chest.id)}
+                        className="flex flex-1 items-center justify-between gap-2 text-left text-xs font-bold cursor-pointer min-w-0 whitespace-nowrap"
+                      >
+                        <span className="truncate max-w-[110px]">{chest.name}</span>
+                        <span className="cw-tabular">{count}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={chest.locked ? 'Открыть замок сундука' : 'Закрыть сундук замочком'}
+                        onClick={() => upsertChest({ ...chest, locked: !chest.locked })}
+                        className="p-1 opacity-80 hover:opacity-100 cursor-pointer"
+                      >
+                        {chest.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                      </button>
+                      {!chest.locked && (
+                        <button
+                          type="button"
+                          aria-label="Удалить сундук"
+                          onClick={() => deleteChest(chest.id)}
+                          className="p-1 opacity-80 hover:opacity-100 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5 shrink-0">
+              <Button
+                variant={officialScope === 'all' ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setOfficialScope('all')}
+              >
+                Все наборы
+              </Button>
+              <Button
+                variant={officialScope === 'five' ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setOfficialScope('five')}
+              >
+                Базовые 5
+              </Button>
+            </div>
+          )}
+        </Panel>
+
+        {/* Right column: full-height scrollable decks list */}
+        <div className="cw-scroll flex-1 min-h-0 h-full pr-1">
+          {tab === 'my' ? (
+            visibleDecks.length === 0 ? (
+              <Panel padding="lg" className="text-center text-sm text-cw-text-muted">
+                В этом сундуке пока нет колод. Создайте новую или перенесите существующую.
+              </Panel>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5 sm:gap-3 pb-2">
+                {visibleDecks.map((d) => renderDeckCard(d, false))}
+              </div>
+            )
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5 sm:gap-3 pb-2">
               {officialList.map((d) => {
                 const raw = officialDecks.find((o) => o.id === d.id);
                 return renderDeckCard(d, true, raw?.setName);
               })}
             </div>
-          </TabsContent>
-        </Tabs>
+          )}
+        </div>
       </div>
-
-      {/* Import code dialog */}
-      <Dialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        title="Импорт колоды по коду или ссылке"
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setImportOpen(false)}>
-              Отмена
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleImportSubmit} disabled={!importCode.trim()}>
-              Импортировать
-            </Button>
-          </>
-        }
-      >
-        <label className="flex flex-col gap-2">
-          <span className="text-xs font-bold text-cw-text-muted">Вставьте код колоды или ссылку</span>
-          <Input
-            value={importCode}
-            onChange={(e) => setImportCode(e.target.value)}
-            placeholder="https://.../decks?deck=..."
-          />
-        </label>
-      </Dialog>
 
       {/* Create / Rename Chest dialog */}
       <Dialog

@@ -64,6 +64,31 @@ export class ProfileSync extends DurableObject<Env> {
         return jsonNoStore({ ok: false, error: 'Некорректный идентификатор слота' }, 400);
       }
 
+      if (request.method === 'GET' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+        const pair = new WebSocketPair();
+        const client = pair[0];
+        const server = pair[1];
+        this.ctx.acceptWebSocket(server, [slotId]);
+        const rows = this.ctx.storage.sql
+          .exec('SELECT ciphertext, updated_at FROM sync_blobs WHERE slot_id = ?', slotId)
+          .toArray();
+        const row = rows[0] as { ciphertext?: string; updated_at?: number } | undefined;
+        if (row?.ciphertext) {
+          try {
+            server.send(
+              JSON.stringify({
+                t: 'sync_state',
+                ciphertext: row.ciphertext,
+                updatedAt: row.updated_at ?? 0,
+              }),
+            );
+          } catch {
+            // ignore closed socket during handshake
+          }
+        }
+        return new Response(null, { status: 101, webSocket: client });
+      }
+
       if (request.method === 'GET') {
         const rows = this.ctx.storage.sql
           .exec('SELECT ciphertext, updated_at FROM sync_blobs WHERE slot_id = ?', slotId)
@@ -101,6 +126,23 @@ export class ProfileSync extends DurableObject<Env> {
           parsed.ciphertext,
           now,
         );
+        const senderId = request.headers.get('x-sync-client') ?? '';
+        const sockets = typeof this.ctx.getWebSockets === 'function' ? this.ctx.getWebSockets(slotId) : [];
+        if (sockets.length > 0) {
+          const payload = JSON.stringify({
+            t: 'sync_updated',
+            ciphertext: parsed.ciphertext,
+            updatedAt: now,
+            senderId,
+          });
+          for (const ws of sockets) {
+            try {
+              ws.send(payload);
+            } catch {
+              // ignore stale socket send errors
+            }
+          }
+        }
         return jsonNoStore({ ok: true, updatedAt: now });
       }
 
@@ -171,5 +213,31 @@ export class ProfileSync extends DurableObject<Env> {
     }
 
     return jsonNoStore({ ok: false, error: 'Not found' }, 404);
+  }
+
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+    if (message === 'ping') {
+      try {
+        ws.send('pong');
+      } catch {
+        // ignore closed socket
+      }
+    }
+  }
+
+  webSocketClose(ws: WebSocket): void {
+    try {
+      ws.close();
+    } catch {
+      // ignore already closed socket
+    }
+  }
+
+  webSocketError(ws: WebSocket): void {
+    try {
+      ws.close();
+    } catch {
+      // ignore already closed socket
+    }
   }
 }

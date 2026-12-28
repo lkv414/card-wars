@@ -14,6 +14,7 @@ export interface DeckEditorDeckPanelProps {
   onNameChange: (name: string) => void;
   onAddCard: (cardId: string) => void;
   onRemoveOne: (cardId: string) => void;
+  onRemoveAt?: (index: number) => void;
   onInspectCard: (cardId: string) => void;
   onOpenSmartFill: () => void;
   onOpenClearConfirm: () => void;
@@ -28,12 +29,13 @@ export function DeckEditorDeckPanel({
   onNameChange,
   onAddCard,
   onRemoveOne,
+  onRemoveAt,
   onInspectCard,
   onOpenSmartFill,
   onOpenClearConfirm,
   onSave,
 }: DeckEditorDeckPanelProps) {
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
 
   const summary = useMemo(() => computeDeckSummary(cardsList), [cardsList]);
   const grouped = useMemo(() => {
@@ -41,19 +43,28 @@ export function DeckEditorDeckPanel({
     for (const id of cardsList) {
       map.set(id, (map.get(id) ?? 0) + 1);
     }
-    return [...map.entries()]
-      .map(([cardId, qty]) => ({ cardId, qty, card: catalog.getCard(cardId) }))
-      .sort(
-        (a, b) =>
-          (a.card?.cost ?? 0) - (b.card?.cost ?? 0) ||
-          (a.card?.name ?? a.cardId).localeCompare(b.card?.name ?? b.cardId, 'ru'),
-      );
+    return [...map.entries()].map(([cardId, qty]) => ({
+      cardId,
+      qty,
+      card: catalog.getCard(cardId),
+    }));
   }, [cardsList]);
 
+  const orderedCards = useMemo(
+    () =>
+      cardsList.map((cardId, index) => ({
+        key: `${index}-${cardId}`,
+        index,
+        cardId,
+        card: catalog.getCard(cardId),
+      })),
+    [cardsList],
+  );
+
   return (
-    <Panel padding="sm" className="flex flex-col gap-3 h-full min-h-0 overflow-hidden">
-      <div className="flex flex-col gap-2 shrink-0">
-        <div className="flex items-center gap-2">
+    <Panel padding="sm" className="cw-editor-panel flex flex-col gap-1.5 lg:gap-3 h-full min-h-0 overflow-hidden min-w-0">
+      <div className="flex flex-col gap-1 lg:gap-2 shrink-0 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
           <Input
             compact
             maxLength={40}
@@ -61,9 +72,10 @@ export function DeckEditorDeckPanel({
             onChange={(e) => onNameChange(e.target.value)}
             placeholder="Название колоды"
             aria-label="Название колоды"
+            className="cw-compact-input min-w-0"
           />
           <span
-            className={`shrink-0 rounded-sm px-2.5 py-1.5 text-xs font-bold cw-tabular ${
+            className={`shrink-0 rounded-sm px-1.5 lg:px-2.5 py-1 text-[10px] lg:text-xs font-bold cw-tabular ${
               isValid
                 ? 'bg-cw-success/20 text-cw-success border border-cw-success/40'
                 : 'bg-cw-surface-input text-cw-text-secondary border border-cw-border'
@@ -71,44 +83,40 @@ export function DeckEditorDeckPanel({
           >
             {cardsList.length}/{CONFIG.deckSize}
           </span>
-        </div>
-
-        {/* Live composition + avg cost + mana curve line */}
-        <p className="m-0 rounded-md bg-cw-surface-input px-2.5 py-2 text-[11px] font-bold text-cw-text-secondary cw-tabular leading-snug">
-          {summary.line}
-        </p>
-
-        {unplayableCount > 0 && (
-          <p className="m-0 text-xs font-semibold text-cw-warning cw-tabular">
-            Нет подходящей земли для {unplayableCount} карт
-          </p>
-        )}
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-cw-text-muted">Карты в колоде</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Списком"
-              onClick={() => setViewMode('list')}
-              className={`rounded-sm p-1.5 cursor-pointer ${
-                viewMode === 'list' ? 'bg-cw-secondary text-cw-text' : 'text-cw-text-muted hover:text-cw-text'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               aria-label="Сеткой"
               onClick={() => setViewMode('grid')}
-              className={`rounded-sm p-1.5 cursor-pointer ${
+              className={`rounded-sm p-1 cursor-pointer ${
                 viewMode === 'grid' ? 'bg-cw-secondary text-cw-text' : 'text-cw-text-muted hover:text-cw-text'
               }`}
             >
               <Grid className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              aria-label="Списком"
+              onClick={() => setViewMode('list')}
+              className={`rounded-sm p-1 cursor-pointer ${
+                viewMode === 'list' ? 'bg-cw-secondary text-cw-text' : 'text-cw-text-muted hover:text-cw-text'
+              }`}
+            >
+              <List className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
+
+        {/* Live composition + avg cost + mana curve line */}
+        <p className="cw-short-hide m-0 rounded-md bg-cw-surface-input px-2.5 py-2 text-[11px] font-bold text-cw-text-secondary cw-tabular leading-snug">
+          {summary.line}
+        </p>
+
+        {unplayableCount > 0 && (
+          <p className="m-0 text-[10px] lg:text-xs font-semibold text-cw-warning cw-tabular truncate">
+            Нет земли для {unplayableCount} карт
+          </p>
+        )}
       </div>
 
       <div className="cw-scroll flex-1 min-h-0 pr-1">
@@ -163,17 +171,17 @@ export function DeckEditorDeckPanel({
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-1.5">
-            {grouped.map(({ cardId, qty, card }) => (
-              <div key={cardId} className="relative rounded-md overflow-hidden border border-cw-border bg-cw-surface-input">
+          <div className="grid grid-cols-4 gap-1">
+            {orderedCards.map(({ key, index, cardId, card }) => (
+              <div key={key} className="relative rounded-md overflow-hidden border border-cw-border bg-cw-surface-input">
                 <button
                   type="button"
-                  onClick={() => onRemoveOne(cardId)}
+                  onClick={() => (onRemoveAt ? onRemoveAt(index) : onRemoveOne(cardId))}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     onInspectCard(cardId);
                   }}
-                  className="w-full cursor-pointer"
+                  className="block w-full cursor-pointer"
                   title="Нажмите, чтобы убрать копию"
                 >
                   <CardImage
@@ -183,9 +191,6 @@ export function DeckEditorDeckPanel({
                     className="w-full aspect-[63/89]"
                   />
                 </button>
-                <span className="absolute bottom-1 right-1 rounded-sm bg-cw-surface/90 px-1 py-0.5 text-[10px] font-bold text-cw-text cw-tabular">
-                  ×{qty}
-                </span>
               </div>
             ))}
           </div>
@@ -193,25 +198,33 @@ export function DeckEditorDeckPanel({
       </div>
 
       {/* Action footer */}
-      <div className="flex flex-col gap-2 pt-2 border-t border-cw-border shrink-0">
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" className="flex-1" onClick={onOpenSmartFill}>
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            Умная сборка
+      <div className="cw-deck-footer-row flex flex-col gap-1.5 lg:gap-2 pt-1.5 lg:pt-2 border-t border-cw-border shrink-0 min-w-0">
+        <div className="cw-deck-footer-sub flex items-center gap-1.5 min-w-0">
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label="Умная сборка"
+            title="Умная сборка"
+            className="cw-compact-btn flex-1 min-w-0 px-2"
+            onClick={onOpenSmartFill}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="cw-deck-footer-label truncate">Умная сборка</span>
           </Button>
           <Button
             variant="ghost"
             size="sm"
             disabled={cardsList.length === 0}
             aria-label="Очистить колоду"
+            className="cw-compact-btn shrink-0 px-1.5"
             onClick={onOpenClearConfirm}
           >
-            <Trash2 className="h-4 w-4 text-cw-danger" aria-hidden="true" />
+            <Trash2 className="h-3.5 w-3.5 lg:h-4 lg:w-4 text-cw-danger" aria-hidden="true" />
           </Button>
         </div>
-        <Button variant="primary" size="md" fullWidth onClick={onSave}>
-          <Check className="h-4 w-4" aria-hidden="true" />
-          Сохранить
+        <Button variant="primary" size="md" fullWidth className="cw-compact-btn flex-1 min-w-0" onClick={onSave}>
+          <Check className="h-3.5 w-3.5 lg:h-4 lg:w-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">Сохранить</span>
         </Button>
       </div>
     </Panel>

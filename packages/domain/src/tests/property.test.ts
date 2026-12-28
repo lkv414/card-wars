@@ -87,6 +87,8 @@ function toCommand(c: Sample): Command {
       return { type: 'play_card', player: c.player, instanceId: c.instanceId, zone: c.zone, unfreezeWith: c.unfreezeWith };
     case 'floop':
       return { type: 'floop', player: c.player, instanceId: c.instanceId };
+    case 'draw_free':
+      return { type: 'draw_free', player: c.player };
     case 'draw_extra':
       return { type: 'draw_extra', player: c.player };
     case 'discard_from_hand':

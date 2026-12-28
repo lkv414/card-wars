@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { catalog } from '@card-wars/content';
@@ -13,8 +13,11 @@ import { CardImage } from '../../shared/media';
 import { cn } from '../../shared/ui';
 import { useMatchUiStore, type ZoomedCardState } from '../../stores';
 import { boardRaycastRef } from './boardRaycastRef';
+import { moveHandCard, orderHandCards } from './handOrder';
 
 const ACTIVATE_UP_PX = -52;
+const REORDER_START_PX = 16;
+const REORDER_TO_PLAY_UP_PX = -68;
 const DEACTIVATE_DOWN_PX = -32;
 const TAP_MAX_DIST = 12;
 
@@ -39,12 +42,12 @@ interface ActiveDragState {
   startY: number;
   curX: number;
   curY: number;
-  activated: boolean;
+  mode: 'pending' | 'reorder' | 'play';
 }
 
 /**
  * 2D UNO-style hand fan powered by `motion/react` + Pointer Capture:
- * - horizontal scrub highlights/lifts card under finger
+ * - horizontal drag reorders cards cleanly inside the hand (e.g. 6th card to 1st)
  * - pulling UP activates card & raycasts exact 3D lane / discard
  * - pulling back DOWN springs card cleanly back into hand
  * - short tap picks (in unfreeze/own_hand_card mode) or inspects card
@@ -63,9 +66,10 @@ export function UnoHand2D({
   onInspect,
 }: UnoHand2DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const dragRef = useRef<ActiveDragState | null>(null);
 
+  const handOrder = useMatchUiStore((s) => s.handOrder);
+  const setHandOrder = useMatchUiStore((s) => s.setHandOrder);
   const focusedId = useMatchUiStore((s) => s.unoFocusedHandId);
   const hoverZone = useMatchUiStore((s) => s.unoHoverZone);
   const overDiscard = useMatchUiStore((s) => s.unoOverDiscard);
@@ -73,35 +77,26 @@ export function UnoHand2D({
   const setUnoActive = useMatchUiStore((s) => s.setUnoActive);
 
   const [dragGhost, setDragGhost] = useState<ActiveDragState | null>(null);
+  const [reorderState, setReorderState] = useState<{ id: string; xOffset: number } | null>(null);
 
-  const cards = view.myHand;
-  const total = cards.length;
-  const maxWidth = typeof window !== 'undefined' && window.innerWidth < 760 ? 520 : 760;
-
-  const findCardAtX = useCallback(
-    (clientX: number): HandCardView | null => {
-      if (cards.length === 0) return null;
-      let best: HandCardView | null = null;
-      let bestDist = Infinity;
-      for (const c of cards) {
-        const el = cardRefs.current.get(c.instanceId);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const d = Math.abs(clientX - cx);
-        if (d < bestDist) {
-          bestDist = d;
-          best = c;
-        }
-      }
-      return best;
-    },
-    [cards],
+  const orderedCards = useMemo(
+    () => orderHandCards(view.myHand, handOrder),
+    [view.myHand, handOrder],
   );
+  const total = orderedCards.length;
+  const maxWidth = typeof window !== 'undefined' && window.innerWidth < 760 ? 520 : 760;
+  const isShort = typeof window !== 'undefined' && window.innerHeight < 560;
+  const cardW = isShort ? 74 : 100;
+  const trayHeight = collapsed ? 36 : isShort ? 122 : 162;
+  const hoverScale = isShort ? 1.65 : 2.0;
+  const hoverLiftY = isShort ? -54 : -92;
+  const maxStep = cardW + 10;
+  const step = total > 1 ? Math.min(maxStep, (maxWidth - cardW) / (total - 1)) : 0;
 
   const clearDrag = useCallback(() => {
     dragRef.current = null;
     setDragGhost(null);
+    setReorderState(null);
     setUnoActive(null);
     patchUi({ unoFocusedHandId: null, unoHoverZone: null, unoOverDiscard: false });
   }, [patchUi, setUnoActive]);
@@ -111,6 +106,8 @@ export function UnoHand2D({
       clearDrag();
     };
   }, [clearDrag]);
+
+  const canActivatePlay = (isMainPhase || canDiscardHand) && !pickHandMode && !unfreezeActive;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, card: HandCardView) => {
     if (e.button === 2) {
@@ -129,7 +126,7 @@ export function UnoHand2D({
       startY: e.clientY,
       curX: e.clientX,
       curY: e.clientY,
-      activated: false,
+      mode: 'pending',
     };
     dragRef.current = state;
     patchUi({ unoFocusedHandId: card.instanceId });
@@ -142,33 +139,59 @@ export function UnoHand2D({
 
     drag.curX = e.clientX;
     drag.curY = e.clientY;
+    const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
 
-    if (!drag.activated) {
-      if (dy <= ACTIVATE_UP_PX && (isMainPhase || canDiscardHand) && !pickHandMode && !unfreezeActive) {
-        drag.activated = true;
+    if (drag.mode === 'pending') {
+      if (dy <= ACTIVATE_UP_PX && canActivatePlay) {
+        drag.mode = 'play';
+        setUnoActive(drag.instanceId);
+        setDragGhost({ ...drag });
+      } else if (Math.abs(dx) >= REORDER_START_PX && total > 1) {
+        drag.mode = 'reorder';
+        const rect = containerRef.current?.getBoundingClientRect();
+        const centerX = rect ? rect.left + rect.width / 2 : e.clientX;
+        setReorderState({ id: drag.instanceId, xOffset: e.clientX - centerX });
+        return;
+      } else {
+        return;
+      }
+    } else if (drag.mode === 'reorder') {
+      if (dy <= REORDER_TO_PLAY_UP_PX && canActivatePlay) {
+        drag.mode = 'play';
+        setReorderState(null);
         setUnoActive(drag.instanceId);
         setDragGhost({ ...drag });
       } else {
-        // Horizontal UNO scrub selects the card under the finger/cursor
-        const scrubbed = findCardAtX(e.clientX);
-        if (scrubbed && scrubbed.instanceId !== drag.instanceId) {
-          drag.instanceId = scrubbed.instanceId;
-          drag.card = scrubbed;
-          patchUi({ unoFocusedHandId: scrubbed.instanceId });
+        const rect = containerRef.current?.getBoundingClientRect();
+        const centerX = rect ? rect.left + rect.width / 2 : e.clientX;
+        const xOffset = e.clientX - centerX;
+        setReorderState({ id: drag.instanceId, xOffset });
+
+        const currentIds = orderHandCards(
+          view.myHand,
+          useMatchUiStore.getState().handOrder,
+        ).map((c) => c.instanceId);
+        const currentIdx = currentIds.indexOf(drag.instanceId);
+        if (currentIdx >= 0 && step > 0 && currentIds.length > 1) {
+          const rawIdx = Math.round(xOffset / step + (currentIds.length - 1) / 2);
+          const targetIdx = Math.max(0, Math.min(currentIds.length - 1, rawIdx));
+          if (targetIdx !== currentIdx) {
+            setHandOrder(moveHandCard(currentIds, drag.instanceId, targetIdx));
+          }
         }
         return;
       }
-    } else if (dy > DEACTIVATE_DOWN_PX) {
+    } else if (drag.mode === 'play' && dy > DEACTIVATE_DOWN_PX) {
       // Pull back down cancels activation and returns card smoothly to hand
-      drag.activated = false;
+      drag.mode = 'pending';
       setUnoActive(null);
       setDragGhost(null);
       patchUi({ unoHoverZone: null, unoOverDiscard: false });
       return;
     }
 
-    if (drag.activated) {
+    if (drag.mode === 'play') {
       const worldPt = boardRaycastRef.projectScreenToTable(e.clientX, e.clientY);
       const nextZone = worldPt ? zoneFromWorld(view, worldPt.x, worldPt.z) : null;
       const nextDiscard = worldPt ? overMyDiscard(view, worldPt.x, worldPt.z) : false;
@@ -189,13 +212,17 @@ export function UnoHand2D({
     const dy = e.clientY - drag.startY;
     const dist = Math.hypot(dx, dy);
     const activeCard = drag.card;
-    const wasActivated = drag.activated;
+    const finalMode = drag.mode;
     const finalZone = useMatchUiStore.getState().unoHoverZone;
     const finalDiscard = useMatchUiStore.getState().unoOverDiscard;
 
     clearDrag();
 
-    if (dist < TAP_MAX_DIST) {
+    if (finalMode === 'reorder') {
+      return;
+    }
+
+    if (finalMode === 'pending' && dist < TAP_MAX_DIST) {
       if (unfreezeActive || (pickHandMode && validHandIds.has(activeCard.instanceId))) {
         onDiscardCard(activeCard.instanceId);
         return;
@@ -204,7 +231,7 @@ export function UnoHand2D({
       return;
     }
 
-    if (!wasActivated) return;
+    if (finalMode !== 'play') return;
 
     if (finalDiscard && canDiscardHand) {
       onDiscardCard(activeCard.instanceId);
@@ -223,15 +250,7 @@ export function UnoHand2D({
 
   if (total === 0) return null;
 
-  // Responsive card sizing & hover magnification inside dedicated Zone 3 tray
-  const isShort = typeof window !== 'undefined' && window.innerHeight < 560;
-  const cardW = isShort ? 74 : 100;
-  const trayHeight = collapsed ? 36 : isShort ? 122 : 162;
-  const hoverScale = isShort ? 1.65 : 2.0;
-  const hoverLiftY = isShort ? -54 : -92;
-  const maxStep = cardW + 10;
-  const step = total > 1 ? Math.min(maxStep, (maxWidth - cardW) / (total - 1)) : 0;
-  const focusedIdx = cards.findIndex((c) => c.instanceId === focusedId);
+  const focusedIdx = orderedCards.findIndex((c) => c.instanceId === focusedId);
 
   const ghostMeta = dragGhost ? catalog.getCard(dragGhost.card.cardId) : undefined;
   const ghostVisual =
@@ -269,33 +288,36 @@ export function UnoHand2D({
             maxWidth: Math.min(maxWidth, total > 1 ? (total - 1) * step + cardW + 48 : cardW + 48),
           }}
         >
-          {cards.map((card, i) => {
+          {orderedCards.map((card, i) => {
             const meta = catalog.getCard(card.cardId);
             const isFree = view.playableFreeIds.includes(card.instanceId);
             const vis = resolveHandCardVisual(card, meta?.cost, isFree);
             const palette = vis.primaryKind ? HAND_EFFECT_PALETTE[vis.primaryKind] : null;
-            const isFocused = focusedId === card.instanceId;
+            const isReorderingThis = reorderState?.id === card.instanceId;
+            const isFocused = !reorderState && focusedId === card.instanceId;
             const isDraggingThis = dragGhost?.instanceId === card.instanceId;
             const isPickable = unfreezeActive || (pickHandMode && validHandIds.has(card.instanceId));
 
             const center = (total - 1) / 2;
             const offset = i - center;
-            let x = offset * step;
-            if (focusedIdx >= 0 && i !== focusedIdx) {
+            let x = isReorderingThis && reorderState ? reorderState.xOffset : offset * step;
+            if (!reorderState && focusedIdx >= 0 && i !== focusedIdx) {
               x += i < focusedIdx ? -28 : 28;
             }
-            const rot = isFocused ? 0 : offset * 1.4;
+            const rot = isReorderingThis || isFocused ? 0 : offset * 1.4;
             const archY = Math.abs(offset) * Math.abs(offset) * 0.65;
-            const y = isFocused ? hoverLiftY : isPickable ? -12 + archY : archY;
-            const scale = isFocused ? hoverScale : 1;
+            const y = isReorderingThis
+              ? -28
+              : isFocused
+                ? hoverLiftY
+                : isPickable
+                  ? -12 + archY
+                  : archY;
+            const scale = isReorderingThis ? 1.15 : isFocused ? hoverScale : 1;
 
             return (
               <motion.div
                 key={card.instanceId}
-                ref={(el) => {
-                  if (el) cardRefs.current.set(card.instanceId, el);
-                  else cardRefs.current.delete(card.instanceId);
-                }}
                 animate={{
                   x,
                   y,
@@ -303,19 +325,23 @@ export function UnoHand2D({
                   scale,
                   opacity: isDraggingThis ? 0.25 : 1,
                 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                transition={
+                  isReorderingThis
+                    ? { type: 'spring', stiffness: 900, damping: 52 }
+                    : { type: 'spring', stiffness: 420, damping: 32 }
+                }
                 style={{
                   position: 'absolute',
                   bottom: 8,
                   width: cardW,
-                  zIndex: isFocused ? 60 : 10 + i,
+                  zIndex: isReorderingThis ? 80 : isFocused ? 60 : 10 + i,
                   borderColor: isPickable
                     ? '#EE8B5E'
                     : palette?.border ?? 'transparent',
                 }}
                 className={cn(
                   'pointer-events-auto aspect-[63/89] rounded-lg border overflow-hidden bg-transparent cursor-grab active:cursor-grabbing',
-                  isFocused ? 'shadow-2xl' : 'shadow-cw-card',
+                  isFocused || isReorderingThis ? 'shadow-2xl' : 'shadow-cw-card',
                   isPickable && 'ring-2 ring-cw-focus',
                 )}
                 onPointerDown={(e) => handlePointerDown(e, card)}

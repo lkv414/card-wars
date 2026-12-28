@@ -21,6 +21,7 @@ export type RejectCode =
   | 'already_surrendered'
   | 'floop_forbidden_first_turn'
   | 'deck_empty'
+  | 'free_draw_unavailable'
   | 'mulligan_unavailable'
   | 'invalid_card_type'
   | 'invalid_target'

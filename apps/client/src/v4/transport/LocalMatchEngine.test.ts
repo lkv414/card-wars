@@ -25,14 +25,15 @@ describe('LocalMatchEngine (offline bot engine)', () => {
 
     engine.handleLobbyCommand({ type: 'ready', ready: true });
     engine.handleLobbyCommand({ type: 'start' });
-    expect(engine.getMatchStatus()).toBe('mulligan');
+    expect(engine.getMatchStatus()).toBe('running');
     expect(latestSave).not.toBeNull();
 
-    // Host keeps starting hand
-    const kept = engine.handleCommand({ type: 'keep_hand', player: engine.hostId });
-    expect(kept).toBe(true);
+    // Host claims the manual free draw and passes to the bot turn
+    const drew = engine.handleCommand({ type: 'draw_free', player: engine.hostId });
+    expect(drew).toBe(true);
+    expect(engine.handleCommand({ type: 'go_battle', player: engine.hostId })).toBe(true);
 
-    // Let bot finish mulligan and take up to 15 actions safely
+    // Let bot take up to 15 actions safely
     let botSteps = 0;
     while (engine.hasPendingBotAction() && botSteps < 15) {
       expect(engine.stepBot()).toBe(true);

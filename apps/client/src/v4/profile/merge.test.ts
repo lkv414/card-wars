@@ -99,4 +99,22 @@ describe('profile CRDT merge & stats', () => {
     expect(restored.nickname.value).toBe('Экспорт');
     expect(aggregateStats(restored.statsByDevice).favoriteCard).toEqual({ cardId: 'card-x', plays: 2 });
   });
+
+  it('propagates PC deck deletions to phone profile on merge', () => {
+    const phoneDoc = createDefaultProfile('phone-1', 100);
+    const starterId = Object.keys(phoneDoc.decks)[0]!;
+    expect(activeDecksOf(phoneDoc).some((d) => d.id === starterId)).toBe(true);
+
+    const pcDoc = structuredClone(phoneDoc);
+    pcDoc.deviceId = 'pc-1';
+    pcDoc.decks[starterId] = {
+      ...pcDoc.decks[starterId]!,
+      updatedAt: 500,
+      deletedAt: 500,
+    };
+
+    const merged = mergeProfiles(phoneDoc, pcDoc);
+    expect(activeDecksOf(merged).some((d) => d.id === starterId)).toBe(false);
+    expect(merged.decks[starterId]?.deletedAt).toBe(500);
+  });
 });

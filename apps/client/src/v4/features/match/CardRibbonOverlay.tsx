@@ -11,8 +11,6 @@ export interface CardRibbonOverlayProps {
   view: PlayerView;
   activeAsk: TargetAsk | null;
   validCandidates: TargetChoice[];
-  onKeepHand: () => void;
-  onMulligan: () => void;
   onPickTarget: (choice: TargetChoice) => void;
   onChooseWord: (word: string) => void;
   onInspect: (info: ZoomedCardState) => void;
@@ -27,7 +25,6 @@ const RIBBON_ASK_KINDS = new Set([
 
 /**
  * Lightweight floating UNO-style ribbon ONLY for non-board zones:
- * - Mulligan phase (`keep_hand` / `mulligan`)
  * - Non-board card picks (`peek_card`, `revealed_card`, `own_discard_card`, `any_discard_card`)
  * - Rare fallback steppers when 3D diegetic plates don't fit (`choose_option > 5`, `amount range > 6`, `choose_word`)
  */
@@ -35,8 +32,6 @@ export function CardRibbonOverlay({
   view,
   activeAsk,
   validCandidates,
-  onKeepHand,
-  onMulligan,
   onPickTarget,
   onChooseWord,
   onInspect,
@@ -46,70 +41,6 @@ export function CardRibbonOverlay({
   const [amountVal, setAmountVal] = useState<number | null>(null);
 
   const me = view.players[view.me];
-
-  // Mulligan phase ribbon
-  if (view.status === 'mulligan' && me) {
-    const decided = me.mulliganDecision !== null;
-    if (minimized) {
-      return (
-        <div className="fixed left-1/2 top-14 z-30 -translate-x-1/2">
-          <Button variant="secondary" size="sm" onClick={() => setMinimized(false)}>
-            <Eye className="h-4 w-4" aria-hidden="true" />
-            Показать стартовую руку
-          </Button>
-        </div>
-      );
-    }
-
-    return (
-      <div className="fixed left-1/2 top-1/2 z-30 flex max-w-[min(94vw,760px)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-4 rounded-xl border border-cw-border-strong bg-cw-surface-container/95 p-5 shadow-cw-panel backdrop-blur-xs">
-        <div className="flex w-full items-center justify-between gap-3">
-          <div>
-            <h2 className="m-0 font-display text-lg font-bold text-cw-text">Стартовая рука</h2>
-            <p className="m-0 text-xs text-cw-text-muted">
-              {decided ? 'Ожидание остальных игроков...' : 'Оставьте руку или пересдайте один раз'}
-            </p>
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => setMinimized(true)}>
-            <EyeOff className="h-4 w-4" aria-hidden="true" />
-            Стол
-          </Button>
-        </div>
-
-        <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-1">
-          {view.myHand.map((c) => {
-            const meta = catalog.getCard(c.cardId);
-            return (
-              <button
-                key={c.instanceId}
-                type="button"
-                onClick={() => onInspect({ cardId: c.cardId, instanceId: c.instanceId })}
-                className="w-24 shrink-0 overflow-hidden rounded-lg border border-cw-border-strong bg-cw-surface-input shadow-cw-card hover:-translate-y-1 transition-transform cursor-pointer"
-              >
-                <CardImage
-                  src={meta?.image}
-                  alt={meta?.name ?? c.cardId}
-                  quality="thumb"
-                  className="aspect-[63/89] w-full"
-                />
-              </button>
-            );
-          })}
-        </div>
-
-        {!decided && (
-          <div className="flex items-center gap-3">
-            <Button variant="secondary" size="md" onClick={onMulligan}>
-              Пересдать
-            </Button>
-            <Button variant="primary" size="md" onClick={onKeepHand}>
-              Оставить руку
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   // Non-board card picks (peek / revealed / discard)
   if (activeAsk && RIBBON_ASK_KINDS.has(activeAsk.kind)) {

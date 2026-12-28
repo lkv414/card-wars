@@ -112,6 +112,9 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   const totalDamageDraft = damageDraft
     ? Object.values(damageDraft).reduce((sum, val) => sum + val, 0)
     : 0;
+  const isShortViewport = typeof window !== 'undefined' && window.innerHeight < 560;
+  const showHand = view.status === 'running' && view.myHand.length > 0;
+  const handInsetPx = !showHand ? 0 : handCollapsed ? 36 : isShortViewport ? 122 : 162;
 
   const statusText = tomatoMode
     ? 'Выберите соперника в списке справа, чтобы бросить томат'
@@ -129,103 +132,101 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
 
   return (
     <div className="relative flex h-dvh w-dvw overflow-hidden bg-cw-surface text-cw-text select-none">
-      {/* Left main column: Zone 1 (3D Table) + Zone 3 (Dedicated Hand Tray) */}
-      <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Zone 1: 3D Arena centered inside open rectangle (excludes sidebar & hand tray) */}
-        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-          <BattleSceneV4
-            view={view}
-            activeAsk={controller.activeAsk}
-            sourceInstanceId={controller.effectiveSourceId}
-            validCandidates={controller.validCandidates}
-            tokenRemovalSpec={controller.tokenRemovalSpec}
-            damageDistSpec={controller.damageDistSpec}
-            canDiscardField={controller.canDiscardFieldCard}
-            isMainPhase={controller.isMainPhase}
-            onInspect={controller.inspectCard}
-            onFloop={controller.floopFieldCard}
-            onDiscardField={controller.discardFieldCard}
-            onPickTarget={(c: TargetChoice) => controller.pickTarget(c)}
-            onToggleToken={controller.toggleTokenDraft}
-            onResolveOptional={controller.resolveOptional}
-            onAdjustDamage={controller.adjustDamageDraft}
-            onToggleHand={toggleHand}
-          />
+      {/* Left main column: full-bleed 3D table centered above the transparent hand via camera viewOffset */}
+      <div className="relative h-full min-w-0 flex-1 overflow-hidden">
+        <BattleSceneV4
+          view={view}
+          activeAsk={controller.activeAsk}
+          sourceInstanceId={controller.effectiveSourceId}
+          validCandidates={controller.validCandidates}
+          tokenRemovalSpec={controller.tokenRemovalSpec}
+          damageDistSpec={controller.damageDistSpec}
+          canDiscardField={controller.canDiscardFieldCard}
+          isMainPhase={controller.isMainPhase}
+          onInspect={controller.inspectCard}
+          onFloop={controller.floopFieldCard}
+          onDiscardField={controller.discardFieldCard}
+          onPickTarget={(c: TargetChoice) => controller.pickTarget(c)}
+          onToggleToken={controller.toggleTokenDraft}
+          onResolveOptional={controller.resolveOptional}
+          onAdjustDamage={controller.adjustDamageDraft}
+          onToggleHand={toggleHand}
+          bottomInsetPx={handInsetPx}
+        />
 
-          {/* Top minimal floating status & diegetic confirm pills centered over Zone 1 */}
-          <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">
-            {statusText && (
-              <div className="pointer-events-auto flex max-w-[min(90%,560px)] items-center gap-2 rounded-full border border-cw-border-strong bg-cw-surface-container/92 px-3.5 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel backdrop-blur-xs">
-                <span className="truncate">{statusText}</span>
-                {(targeting?.mode === 'active' || unfreezeMode || tomatoMode) && (
-                  <button
-                    type="button"
-                    aria-label="Отменить"
-                    onClick={() => {
-                      if (tomatoMode) patchUi({ tomatoMode: false });
-                      else controller.cancelTargeting();
-                    }}
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cw-secondary text-cw-text-secondary hover:text-cw-text cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            )}
+        {/* Top minimal floating status & diegetic confirm pills centered over the play area */}
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">
+          {statusText && (
+            <div className="pointer-events-auto flex max-w-[min(90%,560px)] items-center gap-2 rounded-full border border-cw-border/40 bg-cw-surface-container/88 px-3.5 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel backdrop-blur-xs">
+              <span className="truncate">{statusText}</span>
+              {(targeting?.mode === 'active' || unfreezeMode || tomatoMode) && (
+                <button
+                  type="button"
+                  aria-label="Отменить"
+                  onClick={() => {
+                    if (tomatoMode) patchUi({ tomatoMode: false });
+                    else controller.cancelTargeting();
+                  }}
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cw-secondary text-cw-text-secondary hover:text-cw-text cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
 
-            {/* Token removal confirm pill */}
-            {controller.tokenRemovalSpec && (
-              <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cw-focus bg-cw-surface-container/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
-                <span className="cw-tabular">
-                  Снято: {totalTokenDraft} / {controller.tokenRemovalSpec.min}–{controller.tokenRemovalSpec.max}
-                </span>
-                <Button variant="ghost" size="sm" className="h-7 px-2" onClick={controller.resetTokenDraft}>
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Сбросить
-                </Button>
-                <Button variant="primary" size="sm" className="h-7 px-2.5" onClick={controller.confirmTokenDraft}>
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  Готово
-                </Button>
-              </div>
-            )}
+          {/* Token removal confirm pill */}
+          {controller.tokenRemovalSpec && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cw-focus bg-cw-surface-container/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
+              <span className="cw-tabular">
+                Снято: {totalTokenDraft} / {controller.tokenRemovalSpec.min}–{controller.tokenRemovalSpec.max}
+              </span>
+              <Button variant="ghost" size="sm" className="h-7 px-2" onClick={controller.resetTokenDraft}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Сбросить
+              </Button>
+              <Button variant="primary" size="sm" className="h-7 px-2.5" onClick={controller.confirmTokenDraft}>
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Готово
+              </Button>
+            </div>
+          )}
 
-            {/* Damage distribution confirm pill */}
-            {controller.damageDistSpec && (
-              <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cw-focus bg-cw-surface-container/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
-                <span className="cw-tabular">
-                  {controller.damageDistSpec.mode === 'add' && controller.damageDistSpec.totalToAdd !== undefined
-                    ? `Урон: ${totalDamageDraft} / ${controller.damageDistSpec.totalToAdd}`
-                    : `Всего урона: ${totalDamageDraft}`}
-                </span>
-                <Button variant="ghost" size="sm" className="h-7 px-2" onClick={controller.resetDamageDraft}>
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Сбросить
-                </Button>
-                <Button variant="primary" size="sm" className="h-7 px-2.5" onClick={controller.confirmDamageDraft}>
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  Готово
-                </Button>
-              </div>
-            )}
+          {/* Damage distribution confirm pill */}
+          {controller.damageDistSpec && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cw-focus bg-cw-surface-container/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
+              <span className="cw-tabular">
+                {controller.damageDistSpec.mode === 'add' && controller.damageDistSpec.totalToAdd !== undefined
+                  ? `Урон: ${totalDamageDraft} / ${controller.damageDistSpec.totalToAdd}`
+                  : `Всего урона: ${totalDamageDraft}`}
+              </span>
+              <Button variant="ghost" size="sm" className="h-7 px-2" onClick={controller.resetDamageDraft}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Сбросить
+              </Button>
+              <Button variant="primary" size="sm" className="h-7 px-2.5" onClick={controller.confirmDamageDraft}>
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Готово
+              </Button>
+            </div>
+          )}
 
-            {/* Hint / Emote toasts */}
-            {hint && (
-              <div className="rounded-lg border border-cw-warning/60 bg-cw-surface-elevated/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
-                {hint}
-              </div>
-            )}
-            {activeEmote && (
-              <div className="rounded-lg border border-cw-border-strong bg-cw-surface-elevated/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
-                <span className="text-cw-primary">{activeEmote.sender}:</span> {activeEmote.text}
-              </div>
-            )}
-          </div>
+          {/* Hint / Emote toasts */}
+          {hint && (
+            <div className="rounded-lg border border-cw-warning/60 bg-cw-surface-elevated/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
+              {hint}
+            </div>
+          )}
+          {activeEmote && (
+            <div className="rounded-lg border border-cw-border/50 bg-cw-surface-elevated/95 px-3 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel">
+              <span className="text-cw-primary">{activeEmote.sender}:</span> {activeEmote.text}
+            </div>
+          )}
         </div>
 
-        {/* Zone 3: Dedicated bottom hand tray (overflow-visible lets hovered card magnify upward!) */}
-        {view.status === 'running' && view.myHand.length > 0 && (
-          <div className="relative z-30 shrink-0 overflow-visible">
+        {/* Seamless transparent hand overlay centered under the table */}
+        {showHand && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 overflow-visible">
             <UnoHand2D
               view={view}
               collapsed={handCollapsed}

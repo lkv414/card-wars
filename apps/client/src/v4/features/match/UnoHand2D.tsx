@@ -247,24 +247,24 @@ export function UnoHand2D({
 
   return (
     <div
-      className="relative flex w-full flex-col items-center justify-end overflow-visible border-t border-cw-border bg-cw-surface-container/88 backdrop-blur-xs"
+      className="pointer-events-none relative flex w-full flex-col items-center justify-end overflow-visible bg-transparent"
       style={{ height: trayHeight }}
     >
-      {/* Collapse / expand pill floating cleanly at tray top seam */}
+      {/* Collapse / expand pill floating softly above the hand */}
       <button
         type="button"
         onClick={onToggleCollapsed}
-        className="absolute -top-3.5 left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-cw-border-strong bg-cw-surface-container px-3 py-0.5 text-[11px] font-bold text-cw-text-secondary hover:bg-cw-surface-elevated hover:text-cw-text cursor-pointer shadow-sm"
+        className="pointer-events-auto absolute -top-2.5 left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-cw-border/35 bg-cw-surface-container/65 px-3 py-0.5 text-[11px] font-bold text-cw-text-secondary hover:bg-cw-surface-elevated/85 hover:text-cw-text cursor-pointer backdrop-blur-sm transition-colors"
       >
         {collapsed ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
         Рука ({total})
       </button>
 
-      {/* Hand fan centered cleanly inside Zone 3 */}
+      {/* Hand fan centered cleanly over the bottom of the table */}
       {!collapsed && (
         <div
           ref={containerRef}
-          className="relative flex h-full w-full items-end justify-center overflow-visible select-none touch-none"
+          className="pointer-events-none relative flex h-full w-full items-end justify-center overflow-visible select-none touch-none"
           style={{
             maxWidth: Math.min(maxWidth, total > 1 ? (total - 1) * step + cardW + 48 : cardW + 48),
           }}
@@ -311,10 +311,10 @@ export function UnoHand2D({
                   zIndex: isFocused ? 60 : 10 + i,
                   borderColor: isPickable
                     ? '#EE8B5E'
-                    : palette?.border ?? 'rgba(245, 240, 230, 0.22)',
+                    : palette?.border ?? 'transparent',
                 }}
                 className={cn(
-                  'aspect-[63/89] rounded-lg border-2 overflow-hidden bg-cw-surface-input cursor-grab active:cursor-grabbing',
+                  'pointer-events-auto aspect-[63/89] rounded-lg border overflow-hidden bg-transparent cursor-grab active:cursor-grabbing',
                   isFocused ? 'shadow-2xl' : 'shadow-cw-card',
                   isPickable && 'ring-2 ring-cw-focus',
                 )}

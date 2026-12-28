@@ -32,10 +32,12 @@ export function CameraRigV4({
   view,
   cardPointerGuardRef,
   onToggleHand,
+  bottomInsetPx = 0,
 }: {
   view: PlayerView;
   cardPointerGuardRef: React.MutableRefObject<number>;
   onToggleHand: () => void;
+  bottomInsetPx?: number;
 }) {
   const { camera, gl, size, invalidate } = useThree();
   const cameraMode = useMatchUiStore((s) => s.cameraMode);
@@ -52,7 +54,22 @@ export function CameraRigV4({
   const zoomRef = useRef<number>(1);
   const curZoomRef = useRef<number>(1);
   const laneBlendRef = useRef<number>(0);
+  const curInsetRef = useRef<number>(bottomInsetPx);
+  const lastViewOffsetRef = useRef<number>(-1);
   const initializedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    invalidate();
+  }, [bottomInsetPx, invalidate]);
+
+  useEffect(() => {
+    return () => {
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.clearViewOffset();
+        camera.updateProjectionMatrix();
+      }
+    };
+  }, [camera]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -176,20 +193,25 @@ export function CameraRigV4({
     const zDiff = zoomRef.current - curZoomRef.current;
     const targetLaneBlend = laneCloseUp ? 1 : 0;
     const lDiff = targetLaneBlend - laneBlendRef.current;
+    const insetDiff = bottomInsetPx - curInsetRef.current;
 
     curAngleRef.current += angDiff * k;
     curURef.current += uDiff * k;
     curCombatRef.current += cDiff * k;
     curZoomRef.current += zDiff * k;
     laneBlendRef.current += lDiff * k;
+    curInsetRef.current += insetDiff * k;
 
-    const aspect = size.width / Math.max(1, size.height);
+    const inset = curInsetRef.current;
+    const effectiveHeight = Math.max(240, size.height - inset);
+    const aspect = size.width / effectiveHeight;
+    const fitPullBack = size.height / Math.max(260, size.height - inset * 0.72);
     const pose = interpolateCameraPose(
       viewRef.current,
       curAngleRef.current,
       easeInOutCubic(Math.max(0, Math.min(1, curURef.current))),
       aspect,
-      curZoomRef.current,
+      curZoomRef.current * fitPullBack,
       curCombatRef.current,
     );
 
@@ -211,9 +233,22 @@ export function CameraRigV4({
     camera.position.set(_tmpPos.current.x + shake.x, _tmpPos.current.y + shake.y, _tmpPos.current.z + shake.z);
     camera.up.copy(_tmpUp.current);
     camera.lookAt(_tmpLook.current);
-    if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - pose.fov) > 0.05) {
-      camera.fov = pose.fov;
-      camera.updateProjectionMatrix();
+    if (camera instanceof THREE.PerspectiveCamera) {
+      let needsProjUpdate = false;
+      if (Math.abs(camera.fov - pose.fov) > 0.05) {
+        camera.fov = pose.fov;
+        needsProjUpdate = true;
+      }
+      if (Math.abs(inset - lastViewOffsetRef.current) > 0.25) {
+        lastViewOffsetRef.current = inset;
+        if (inset >= 0.5 && size.width > 0 && size.height > 0) {
+          camera.setViewOffset(size.width, size.height, 0, inset / 2, size.width, size.height);
+        } else {
+          camera.clearViewOffset();
+        }
+        needsProjUpdate = true;
+      }
+      if (needsProjUpdate) camera.updateProjectionMatrix();
     }
 
     const moving =
@@ -222,6 +257,7 @@ export function CameraRigV4({
       Math.abs(cDiff) > 0.001 ||
       Math.abs(zDiff) > 0.001 ||
       Math.abs(lDiff) > 0.002 ||
+      Math.abs(insetDiff) > 0.25 ||
       hasShake;
     if (moving) invalidate();
   });

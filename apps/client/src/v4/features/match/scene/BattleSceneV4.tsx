@@ -64,6 +64,7 @@ export interface BattleSceneV4Props {
   onResolveOptional: (proceed: boolean) => void;
   onAdjustDamage: (instanceId: string, delta: number) => void;
   onToggleHand: () => void;
+  bottomInsetPx?: number;
 }
 
 /**
@@ -87,6 +88,7 @@ export function BattleSceneV4({
   onResolveOptional,
   onAdjustDamage,
   onToggleHand,
+  bottomInsetPx = 0,
 }: BattleSceneV4Props) {
   const themeId = useSettingsStore((s) => s.themeId);
   const customTheme = useSettingsStore((s) => s.customTheme);
@@ -173,6 +175,7 @@ export function BattleSceneV4({
           view={view}
           cardPointerGuardRef={cardPointerGuardRef}
           onToggleHand={onToggleHand}
+          bottomInsetPx={bottomInsetPx}
         />
 
         {view.order.map((pid) => (

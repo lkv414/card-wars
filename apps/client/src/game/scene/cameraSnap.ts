@@ -1,7 +1,22 @@
 import * as THREE from 'three';
 import type { PlayerView } from '@card-wars/protocol';
 import { boardTransform, cameraOrbitFor, zoneWorldTransform } from './layout';
-export { parseSnapTarget } from '../../store';
+
+/** Parses a snap identifier into its layer and optional player target ID (pure, no Three.js import). */
+export function parseSnapTarget(snap?: string): {
+  layer: 'top' | 'combat' | 'player' | 'follow' | 'opponents';
+  playerId: string | null;
+} {
+  if (!snap || snap === 'follow') return { layer: 'follow', playerId: null };
+  if (snap === 'opponents') return { layer: 'opponents', playerId: null };
+  if (snap === 'top') return { layer: 'top', playerId: null };
+  if (snap.startsWith('top_')) return { layer: 'top', playerId: snap.slice(4) };
+  if (snap === 'combat') return { layer: 'combat', playerId: null };
+  if (snap.startsWith('combat_')) return { layer: 'combat', playerId: snap.slice(7) };
+  if (snap === 'self') return { layer: 'player', playerId: null };
+  if (snap.startsWith('player_')) return { layer: 'player', playerId: snap.slice(7) };
+  return { layer: 'player', playerId: snap };
+}
 
 export type CameraMode = 'follow' | 'self' | 'top' | 'opponents' | 'manual';
 export type CameraSnap = 'top' | 'self' | 'opponents' | 'follow' | `player_${string}` | string;

@@ -22,6 +22,7 @@ export interface ThemePack {
   preview: ThemePreviewPalette;
   cssVars: Record<string, string>;
   hudVariant: 'slate' | 'hologram';
+  sceneTheme: ActiveThemeId;
   soundProfile: 'tabletop' | 'hologram';
   loadAppBackdrop?: () => Promise<{ default: ComponentType<{ quality: Quality }> }>;
 }

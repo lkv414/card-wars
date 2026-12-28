@@ -37,5 +37,6 @@ export const GRAPHITE_SLATE_THEME: ThemePack = {
     '--scrollbar-track': '#1A1816',
   },
   hudVariant: 'slate',
+  sceneTheme: 'graphite-slate',
   soundProfile: 'tabletop',
 };

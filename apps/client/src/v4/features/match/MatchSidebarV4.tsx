@@ -1,0 +1,579 @@
+import { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Dices,
+  Download,
+  Flag,
+  Flame,
+  Heart,
+  Layers,
+  MessageSquare,
+  ScrollText,
+  Settings,
+  Sparkles,
+  Swords,
+  Timer,
+  Users,
+  Zap,
+} from 'lucide-react';
+import { catalog } from '@card-wars/content';
+import type { PlayerView, TimerInfo } from '@card-wars/protocol';
+import { heroImageOf, heroNameOf } from '../../../game/hud/names';
+import { CardImage } from '../../shared/media';
+import { Button, Dialog, Popover, cn } from '../../shared/ui';
+import { useConnectionStore, useMatchUiStore } from '../../stores';
+
+const QUICK_PHRASES = ['Привет!', 'Отличный ход!', 'Упс...', 'Поторопись!', 'Круто!', 'Сдавайся!'];
+
+const PHASE_LABELS: Record<PlayerView['phase'], string> = {
+  draw: 'Добор',
+  main: 'Основная',
+  combat: 'Бой',
+};
+
+function formatClock(ms: number): string {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export interface MatchSidebarV4Props {
+  view: PlayerView;
+  timer: TimerInfo | null;
+  isMyTurn: boolean;
+  isMainPhase: boolean;
+  onGoBattle: () => void;
+  onDrawExtra: () => void;
+  onHeroAbility: () => void;
+  onSurrender: () => void;
+  onOpenSettings: () => void;
+  onOpenRules: () => void;
+  onInspectHero: (heroId: string) => void;
+}
+
+/**
+ * Compact collapsible right-side match sidebar (228px expanded / 52px collapsed icon rail).
+ * Single terracotta primary CTA (`В бой`), clean phase/timer, hero vitals, players roster,
+ * inline journal, Radix Popover emotes, and Radix confirm dialog for surrender.
+ */
+export function MatchSidebarV4({
+  view,
+  timer,
+  isMyTurn,
+  isMainPhase,
+  onGoBattle,
+  onDrawExtra,
+  onHeroAbility,
+  onSurrender,
+  onOpenSettings,
+  onOpenRules,
+  onInspectHero,
+}: MatchSidebarV4Props) {
+  const sidebarCollapsed = useMatchUiStore((s) => s.sidebarCollapsed);
+  const journalOpen = useMatchUiStore((s) => s.journalOpen);
+  const cameraMode = useMatchUiStore((s) => s.cameraMode);
+  const tomatoMode = useMatchUiStore((s) => s.tomatoMode);
+  const toggleSidebar = useMatchUiStore((s) => s.toggleSidebar);
+  const setCameraSnap = useMatchUiStore((s) => s.setCameraSnap);
+  const patchUi = useMatchUiStore((s) => s.patch);
+
+  const hurry = useConnectionStore((s) => s.hurry);
+  const sendEmote = useConnectionStore((s) => s.sendEmote);
+  const sendTomato = useConnectionStore((s) => s.sendTomato);
+
+  const [surrenderOpen, setSurrenderOpen] = useState(false);
+  const [emotesOpen, setEmotesOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Tick timer display locally every second while timer is running
+  useEffect(() => {
+    if (!timer || timer.paused) return;
+    const id = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [timer]);
+
+  const activePid = view.activePlayer || view.activePlayers[0] || view.me;
+  const activeSlot = timer?.timers.find((t) => t.player === activePid);
+  const remainingMs = activeSlot
+    ? activeSlot.running && timer
+      ? activeSlot.remainingMs - Math.max(0, nowMs - timer.serverNowMs)
+      : activeSlot.remainingMs
+    : null;
+
+  const me = view.players[view.me];
+  const myHero = me ? catalog.getHero(me.heroId) : undefined;
+  const hasActiveHeroAbility = myHero?.ability?.kind === 'active';
+  const heroAbilityCost = myHero?.ability?.cost ?? 0;
+  const canUseHeroAbility = Boolean(
+    isMainPhase && hasActiveHeroAbility && me && me.actions >= heroAbilityCost,
+  );
+  const canDrawExtra = Boolean(isMainPhase && me && me.actions >= 1 && me.deckCount > 0);
+  const hpPercent = me && me.maxLives > 0 ? Math.max(0, Math.min(100, (me.lives / me.maxLives) * 100)) : 0;
+
+  const downloadJournal = () => {
+    const content = view.journal.join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `card-wars-journal-r${view.round}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (sidebarCollapsed) {
+    return (
+      <aside className="fixed right-0 top-0 bottom-0 z-30 flex w-[52px] flex-col items-center justify-between border-l border-cw-border bg-cw-surface-container/92 py-2.5 backdrop-blur-xs">
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            aria-label="Развернуть панель"
+            onClick={toggleSidebar}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-cw-border bg-cw-secondary text-cw-text hover:bg-cw-secondary-hover cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Мой стол"
+            onClick={() => setCameraSnap(cameraMode === 'top' ? 'self' : 'top')}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-cw-border bg-cw-surface-input text-cw-text-secondary hover:text-cw-text cursor-pointer"
+          >
+            <Layers className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          {me && (
+            <div className="flex flex-col items-center rounded-md bg-cw-surface-input px-1.5 py-1.5 text-[11px] font-bold cw-tabular">
+              <Heart className="h-3.5 w-3.5 text-cw-danger" aria-hidden="true" />
+              <span>{me.lives}</span>
+            </div>
+          )}
+          {me && (
+            <div className="flex flex-col items-center rounded-md bg-cw-surface-input px-1.5 py-1.5 text-[11px] font-bold cw-tabular">
+              <Zap className="h-3.5 w-3.5 text-cw-warning" aria-hidden="true" />
+              <span>{me.actions}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            aria-label="В бой"
+            disabled={!isMainPhase}
+            onClick={onGoBattle}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-cw-primary text-cw-on-primary disabled:opacity-40 hover:bg-cw-primary-hover cursor-pointer"
+          >
+            <Swords className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Настройки"
+            onClick={onOpenSettings}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-cw-text-secondary hover:bg-cw-secondary hover:text-cw-text cursor-pointer"
+          >
+            <Settings className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <>
+      <aside className="fixed right-0 top-0 bottom-0 z-30 flex w-[228px] flex-col gap-2.5 border-l border-cw-border bg-cw-surface-container/94 p-2.5 text-cw-text backdrop-blur-xs">
+        {/* Top bar: collapse + phase + timer */}
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-cw-text-muted">
+              Раунд {view.round} · {PHASE_LABELS[view.phase]}
+            </div>
+            {remainingMs !== null && (
+              <div
+                className={cn(
+                  'inline-flex items-center gap-1 text-xs font-bold cw-tabular',
+                  remainingMs < 15000 ? 'text-cw-danger' : 'text-cw-text',
+                )}
+              >
+                <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                {formatClock(remainingMs)}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Свернуть панель"
+            onClick={toggleSidebar}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-cw-border bg-cw-secondary text-cw-text-secondary hover:text-cw-text cursor-pointer"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Camera quick buttons */}
+        <div className="grid grid-cols-3 gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCameraSnap('follow')}
+            className={cn(
+              'rounded-sm px-1.5 py-1 text-[10px] font-bold cursor-pointer border',
+              cameraMode === 'follow'
+                ? 'border-cw-primary bg-cw-secondary text-cw-text'
+                : 'border-cw-border bg-cw-surface-input text-cw-text-muted hover:text-cw-text',
+            )}
+          >
+            За ходом
+          </button>
+          <button
+            type="button"
+            onClick={() => setCameraSnap('self')}
+            className={cn(
+              'rounded-sm px-1.5 py-1 text-[10px] font-bold cursor-pointer border',
+              cameraMode === 'self'
+                ? 'border-cw-primary bg-cw-secondary text-cw-text'
+                : 'border-cw-border bg-cw-surface-input text-cw-text-muted hover:text-cw-text',
+            )}
+          >
+            Мой стол
+          </button>
+          <button
+            type="button"
+            onClick={() => setCameraSnap('top')}
+            className={cn(
+              'rounded-sm px-1.5 py-1 text-[10px] font-bold cursor-pointer border',
+              cameraMode === 'top'
+                ? 'border-cw-primary bg-cw-secondary text-cw-text'
+                : 'border-cw-border bg-cw-surface-input text-cw-text-muted hover:text-cw-text',
+            )}
+          >
+            Сверху
+          </button>
+        </div>
+
+        {/* My Hero block */}
+        {me && (
+          <div className="flex flex-col gap-2 rounded-lg border border-cw-border bg-cw-surface-input p-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onInspectHero(me.heroId)}
+              className="flex items-center gap-2 text-left cursor-pointer"
+            >
+              <div className="h-11 w-9 shrink-0 overflow-hidden rounded border border-cw-border">
+                <CardImage
+                  src={heroImageOf(me.heroId)}
+                  alt={heroNameOf(me.heroId)}
+                  quality="thumb"
+                  className="h-full w-full"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-bold text-cw-text">
+                  {heroNameOf(me.heroId)}
+                </div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-cw-surface-container">
+                    <div
+                      className="h-full bg-cw-danger transition-[transform] duration-200 origin-left"
+                      style={{ transform: `scaleX(${hpPercent / 100})` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-bold text-cw-text cw-tabular">
+                    {me.lives}/{me.maxLives}
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                {Array.from({ length: Math.max(me.actions, 2) }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={cn(
+                      'inline-block h-3 w-3 rotate-45 rounded-[2px] border',
+                      i < me.actions
+                        ? 'border-cw-warning bg-cw-warning'
+                        : 'border-cw-border bg-transparent',
+                    )}
+                  />
+                ))}
+                <span className="ml-1 text-[11px] font-bold text-cw-text-secondary cw-tabular">
+                  {me.actions} ОД
+                </span>
+              </div>
+              {me.burnTokens > 0 && (
+                <span className="inline-flex items-center gap-0.5 rounded bg-cw-danger/20 px-1.5 py-0.5 text-[10px] font-bold text-cw-danger cw-tabular">
+                  <Flame className="h-3 w-3" aria-hidden="true" />
+                  {me.burnTokens}
+                </span>
+              )}
+            </div>
+
+            {hasActiveHeroAbility && (
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                disabled={!canUseHeroAbility}
+                onClick={onHeroAbility}
+                className="h-8 text-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                Герой ({heroAbilityCost} ОД)
+              </Button>
+            )}
+          </div>
+        )}
+
+        {/* Players roster */}
+        <div className="flex flex-col gap-1 shrink-0">
+          <div className="flex items-center gap-1 px-0.5 text-[10px] font-bold uppercase tracking-wide text-cw-text-muted">
+            <Users className="h-3 w-3" aria-hidden="true" />
+            Игроки
+          </div>
+          {view.order.map((pid) => {
+            const p = view.players[pid];
+            if (!p) return null;
+            const active = view.activePlayers.includes(pid);
+            return (
+              <button
+                key={pid}
+                type="button"
+                onClick={() => {
+                  if (tomatoMode && pid !== view.me) {
+                    sendTomato(pid);
+                    patchUi({ tomatoMode: false });
+                  } else {
+                    setCameraSnap(pid === view.me ? 'self' : `player_${pid}`);
+                  }
+                }}
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-xs cursor-pointer transition-colors',
+                  active
+                    ? 'border-cw-primary/60 bg-cw-secondary'
+                    : 'border-cw-border bg-cw-surface-input/70 hover:bg-cw-secondary/70',
+                  p.eliminated && 'opacity-45 line-through',
+                  tomatoMode && pid !== view.me && 'ring-1 ring-cw-danger',
+                )}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={cn(
+                      'h-2 w-2 shrink-0 rounded-full',
+                      active ? 'bg-cw-primary' : p.connected ? 'bg-cw-success' : 'bg-cw-text-muted',
+                    )}
+                  />
+                  <span className="truncate font-bold text-cw-text">{p.nickname}</span>
+                </div>
+                <span className="shrink-0 font-bold text-cw-text-secondary cw-tabular">
+                  {p.lives}♥ · {p.handCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Action buttons stack — ONE terracotta primary CTA */}
+        <div className="flex flex-col gap-1.5 shrink-0">
+          <div
+            onMouseEnter={() => patchUi({ combatForecastHover: true })}
+            onMouseLeave={() => patchUi({ combatForecastHover: false })}
+          >
+            <Button
+              variant="primary"
+              size="md"
+              fullWidth
+              disabled={!isMainPhase}
+              onClick={onGoBattle}
+            >
+              <Swords className="h-4 w-4" aria-hidden="true" />
+              В бой
+            </Button>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            fullWidth
+            disabled={!canDrawExtra}
+            onClick={onDrawExtra}
+          >
+            Добор (−1 ОД)
+          </Button>
+          {!isMyTurn && activePid !== view.me && (
+            <Button variant="ghost" size="sm" fullWidth onClick={() => hurry(activePid)}>
+              Поторопить
+            </Button>
+          )}
+        </div>
+
+        {/* Expandable inline journal */}
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
+          {journalOpen && (
+            <div className="cw-scroll flex-1 min-h-0 rounded-md border border-cw-border bg-cw-surface-input p-2 text-[11px] leading-snug text-cw-text-secondary">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="font-bold text-cw-text">Журнал</span>
+                <button
+                  type="button"
+                  aria-label="Скачать журнал"
+                  onClick={downloadJournal}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-cw-secondary text-cw-text-muted hover:text-cw-text cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              {view.journal.length === 0 ? (
+                <p className="m-0 text-cw-text-muted">Событий пока нет</p>
+              ) : (
+                <ul className="m-0 flex flex-col gap-1 pl-0 list-none">
+                  {view.journal.slice(-40).map((line, i) => (
+                    <li key={i} className="border-b border-cw-border/40 pb-1 last:border-b-0">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom utility rail */}
+        <div className="grid grid-cols-5 gap-1 border-t border-cw-border pt-2 shrink-0">
+          <button
+            type="button"
+            aria-label="Журнал"
+            onClick={() => patchUi({ journalOpen: !journalOpen })}
+            className={cn(
+              'inline-flex h-8 items-center justify-center rounded-md cursor-pointer',
+              journalOpen
+                ? 'bg-cw-secondary text-cw-text'
+                : 'text-cw-text-secondary hover:bg-cw-secondary hover:text-cw-text',
+            )}
+          >
+            <ScrollText className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <Popover
+            open={emotesOpen}
+            onOpenChange={setEmotesOpen}
+            side="left"
+            align="end"
+            trigger={
+              <button
+                type="button"
+                aria-label="Эмоции"
+                className="inline-flex h-8 items-center justify-center rounded-md text-cw-text-secondary hover:bg-cw-secondary hover:text-cw-text cursor-pointer"
+              >
+                <MessageSquare className="h-4 w-4" aria-hidden="true" />
+              </button>
+            }
+          >
+            <div className="flex w-52 flex-col gap-2">
+              <div className="text-xs font-bold text-cw-text">Эмоции</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {QUICK_PHRASES.map((phrase) => (
+                  <button
+                    key={phrase}
+                    type="button"
+                    onClick={() => {
+                      sendEmote('phrase', phrase);
+                      setEmotesOpen(false);
+                    }}
+                    className="rounded-md border border-cw-border bg-cw-surface-input px-2 py-1 text-[11px] font-bold text-cw-text hover:bg-cw-secondary cursor-pointer"
+                  >
+                    {phrase}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5 pt-1 border-t border-cw-border">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="flex-1 h-8 text-xs"
+                  onClick={() => {
+                    sendEmote('dice');
+                    setEmotesOpen(false);
+                  }}
+                >
+                  <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+                  d6
+                </Button>
+                <Button
+                  variant={tomatoMode ? 'primary' : 'secondary'}
+                  size="sm"
+                  className="flex-1 h-8 text-xs"
+                  onClick={() => {
+                    patchUi({ tomatoMode: !tomatoMode });
+                    setEmotesOpen(false);
+                  }}
+                >
+                  <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+                  Томат
+                </Button>
+              </div>
+            </div>
+          </Popover>
+
+          <button
+            type="button"
+            aria-label="Правила"
+            onClick={onOpenRules}
+            className="inline-flex h-8 items-center justify-center rounded-md text-cw-text-secondary hover:bg-cw-secondary hover:text-cw-text cursor-pointer"
+          >
+            <BookOpen className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Настройки"
+            onClick={onOpenSettings}
+            className="inline-flex h-8 items-center justify-center rounded-md text-cw-text-secondary hover:bg-cw-secondary hover:text-cw-text cursor-pointer"
+          >
+            <Settings className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Сдаться"
+            onClick={() => setSurrenderOpen(true)}
+            className="inline-flex h-8 items-center justify-center rounded-md text-cw-danger hover:bg-cw-danger/15 cursor-pointer"
+          >
+            <Flag className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </aside>
+
+      <Dialog
+        open={surrenderOpen}
+        onOpenChange={setSurrenderOpen}
+        title="Сдаться в партии?"
+        className="w-[min(92vw,380px)]"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setSurrenderOpen(false)}>
+              Отмена
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setSurrenderOpen(false);
+                onSurrender();
+              }}
+            >
+              Сдаться
+            </Button>
+          </>
+        }
+      >
+        <p className="m-0 text-sm text-cw-text-secondary">
+          Партия будет завершена как поражение. Вы уверены?
+        </p>
+      </Dialog>
+    </>
+  );
+}

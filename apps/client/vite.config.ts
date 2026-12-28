@@ -14,11 +14,14 @@ import {
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
+import { buildThumbs } from './scripts/build-thumbs.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const repoRoot = resolve(here, '../..');
 const contentDir = resolve(here, '../../content');
+const thumbsCacheDir = resolve(here, '.cache/thumbs');
 const distDir = resolve(here, 'dist');
 
 interface BuildMeta {
@@ -149,10 +152,10 @@ function contentAssets(): Plugin {
       });
     },
     buildStart() {
-      // Clean stale bundle artifacts without wiping dist/content so incremental builds skip copying ~1,900 assets.
+      // Clean stale bundle artifacts without wiping dist/content or dist/content-thumbs so incremental builds stay fast.
       if (!existsSync(distDir)) return;
       for (const entry of readdirSync(distDir)) {
-        if (entry === 'content') continue;
+        if (entry === 'content' || entry === 'content-thumbs') continue;
         rmSync(join(distDir, entry), { recursive: true, force: true });
       }
     },
@@ -281,8 +284,50 @@ function designLabTokens(): Plugin {
   };
 }
 
+// Serves generated WebP thumbnails & LQIP blur previews in dev and incrementally syncs them to dist/content-thumbs.
+function contentThumbs(): Plugin {
+  return {
+    name: 'card-wars-content-thumbs',
+    configureServer(server) {
+      server.middlewares.use('/content-thumbs', (req, res) => {
+        const urlPath = decodeURIComponent((req.url ?? '').split('?')[0] ?? '');
+        const filePath = resolve(join(thumbsCacheDir, urlPath));
+        if (!filePath.startsWith(thumbsCacheDir + sep)) {
+          res.statusCode = 403;
+          res.end('Forbidden');
+          return;
+        }
+        if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+          res.statusCode = 404;
+          res.end('Not found');
+          return;
+        }
+        res.setHeader('Content-Type', MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        createReadStream(filePath).pipe(res);
+      });
+    },
+    async closeBundle() {
+      await buildThumbs({ contentDir, cacheDir: thumbsCacheDir, silent: false });
+      const distThumbs = join(distDir, 'content-thumbs');
+      if (existsSync(thumbsCacheDir)) {
+        mkdirSync(distThumbs, { recursive: true });
+        for (const sub of ['thumb', 'lqip']) {
+          const srcSub = join(thumbsCacheDir, sub);
+          const tgtSub = join(distThumbs, sub);
+          if (existsSync(srcSub)) syncPath(srcSub, tgtSub);
+        }
+        const manifestSrc = join(thumbsCacheDir, 'offline-manifest.json');
+        if (existsSync(manifestSrc)) {
+          copyFileSync(manifestSrc, join(distThumbs, 'offline-manifest.json'));
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), contentAssets(), designLabTokens()],
+  plugins: [tailwindcss(), react(), contentAssets(), contentThumbs(), designLabTokens()],
   define: {
     __CW_APP_VERSION__: JSON.stringify(buildMeta.appVersion),
     __CW_BUILD_TIME__: JSON.stringify(buildMeta.buildTime),
@@ -323,6 +368,12 @@ export default defineConfig({
           }
           if (norm.includes('packages/content')) {
             return 'content';
+          }
+          if (norm.includes('node_modules/motion') || norm.includes('node_modules/framer-motion')) {
+            return 'motion';
+          }
+          if (norm.includes('node_modules/@radix-ui')) {
+            return 'radix';
           }
           if (norm.includes('node_modules/zod')) {
             return 'zod';

@@ -4,7 +4,8 @@
 const CACHE_VERSION = 'v3.1.186';
 const CACHE_NAME = `card-wars-${CACHE_VERSION}`;
 const CONTENT_CACHE_NAME = 'card-wars-content-v1';
-const MAX_CONTENT_CACHE_ENTRIES = 300;
+const THUMBS_CACHE_NAME = 'card-wars-thumbs-v1';
+const MAX_CONTENT_CACHE_ENTRIES = 2500;
 
 async function safeCachePut(cache, req, res) {
   try {
@@ -54,7 +55,11 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME && key !== CONTENT_CACHE_NAME) {
+            if (
+              key !== CACHE_NAME &&
+              key !== CONTENT_CACHE_NAME &&
+              key !== THUMBS_CACHE_NAME
+            ) {
               return caches.delete(key);
             }
             return undefined;
@@ -137,7 +142,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Content art scans & portraits (/content/...) -> Cache First in bounded content cache
+  // 3. Lightweight WebP thumbnails & LQIP previews (/content-thumbs/...) -> Cache First (no low eviction cap)
+  if (url.pathname.startsWith('/content-thumbs/')) {
+    event.respondWith(
+      caches.open(THUMBS_CACHE_NAME).then(async (thumbsCache) => {
+        const cached = await thumbsCache.match(req);
+        if (cached) return cached;
+        return fetch(req).then((networkRes) => {
+          if (networkRes && networkRes.status === 200) {
+            safeCachePut(thumbsCache, req, networkRes.clone());
+          }
+          return networkRes;
+        });
+      })
+    );
+    return;
+  }
+
+  // 3b. Content art scans & portraits (/content/...) -> Cache First in bounded content cache (2500 entries)
   if (url.pathname.startsWith('/content/')) {
     event.respondWith(
       caches.open(CONTENT_CACHE_NAME).then(async (contentCache) => {

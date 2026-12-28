@@ -1,0 +1,171 @@
+/* Hallmark · built: card-wars-v4 · theme: graphite-slate · tokens: :root */
+@import "tailwindcss";
+
+@theme {
+  /* Surface & Neutrals (Warm Charcoal Stone) */
+  --color-cw-surface: var(--cw-surface);
+  --color-cw-surface-container: var(--cw-surface-container);
+  --color-cw-surface-elevated: var(--cw-surface-elevated);
+  --color-cw-surface-input: var(--cw-surface-input);
+
+  /* Primary & Secondary Accents */
+  --color-cw-primary: var(--cw-primary);
+  --color-cw-primary-hover: var(--cw-primary-hover);
+  --color-cw-on-primary: var(--cw-on-primary);
+  --color-cw-secondary: var(--cw-secondary);
+  --color-cw-secondary-hover: var(--cw-secondary-hover);
+  --color-cw-on-secondary: var(--cw-on-secondary);
+
+  /* Text & Borders */
+  --color-cw-text: var(--cw-text);
+  --color-cw-text-secondary: var(--cw-text-secondary);
+  --color-cw-text-muted: var(--cw-text-muted);
+  --color-cw-border: var(--cw-border);
+  --color-cw-border-strong: var(--cw-border-strong);
+  --color-cw-card-rim: var(--cw-card-rim);
+  --color-cw-focus: var(--cw-focus);
+
+  /* Semantic */
+  --color-cw-success: var(--cw-success);
+  --color-cw-danger: var(--cw-danger);
+  --color-cw-warning: var(--cw-warning);
+
+  /* Land Accents */
+  --color-cw-land-corn: var(--cw-land-corn);
+  --color-cw-land-blue: var(--cw-land-blue);
+  --color-cw-land-good: var(--cw-land-good);
+  --color-cw-land-ice: var(--cw-land-ice);
+  --color-cw-land-sand: var(--cw-land-sand);
+  --color-cw-land-swamp: var(--cw-land-swamp);
+  --color-cw-land-rainbow: var(--cw-land-rainbow);
+  --color-cw-land-lava: var(--cw-land-lava);
+
+  /* Typography */
+  --font-display: var(--cw-font-display);
+  --font-body: var(--cw-font-body);
+  --font-sans: var(--cw-font-body);
+
+  /* Radii */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+
+  /* Shadows */
+  --shadow-cw-panel: var(--cw-shadow-panel);
+  --shadow-cw-card: var(--cw-shadow-card);
+}
+
+:root {
+  color-scheme: dark;
+
+  --cw-surface: #22201E;
+  --cw-surface-container: #2B2825;
+  --cw-surface-elevated: #322E2A;
+  --cw-surface-input: #1A1816;
+
+  --cw-primary: #C64D22;
+  --cw-primary-hover: #D9592B;
+  --cw-on-primary: #FFFDF9;
+
+  --cw-secondary: #35312D;
+  --cw-secondary-hover: #423D38;
+  --cw-on-secondary: #F5F0E6;
+
+  --cw-text: #F5F0E6;
+  --cw-text-secondary: #CFC8BC;
+  --cw-text-muted: #A69F93;
+
+  --cw-border: rgba(245, 240, 230, 0.14);
+  --cw-border-strong: rgba(245, 240, 230, 0.28);
+  --cw-card-rim: #F5F0E6;
+  --cw-focus: #EE8B5E;
+
+  --cw-success: #4E9F68;
+  --cw-danger: #D1493E;
+  --cw-warning: #E0A33A;
+
+  --cw-land-corn: #D8A93A;
+  --cw-land-blue: #3C78B8;
+  --cw-land-good: #D874A5;
+  --cw-land-ice: #69B8D6;
+  --cw-land-sand: #CFA86B;
+  --cw-land-swamp: #6C9A3E;
+  --cw-land-rainbow: #8A68C8;
+  --cw-land-lava: #C84D38;
+
+  --cw-backdrop-scrim: rgba(14, 12, 10, 0.72);
+  --cw-shadow-panel: 0 20px 44px rgba(8, 7, 6, 0.45);
+  --cw-shadow-card: 0 18px 34px rgba(8, 7, 6, 0.58), 0 4px 10px rgba(8, 7, 6, 0.36);
+
+  --cw-font-display: 'Rubik', system-ui, -apple-system, sans-serif;
+  --cw-font-body: 'Nunito', system-ui, -apple-system, sans-serif;
+  --scrollbar-thumb: #4B453F;
+  --scrollbar-track: #1A1816;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow-x: clip;
+    overscroll-behavior: none;
+    background-color: var(--cw-surface);
+    color: var(--cw-text);
+    font-family: var(--cw-font-body);
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--cw-focus);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  ::selection {
+    background-color: var(--cw-primary);
+    color: var(--cw-on-primary);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--cw-font-display);
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+
+  button,
+  [role='button'],
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :is(button, a, input, select, textarea, [role='button'], [role='tab'], [role='switch'], [tabindex]):focus-visible {
+    outline: 2px solid var(--cw-focus);
+    outline-offset: 2px;
+    transition: none;
+  }
+}
+
+.cw-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

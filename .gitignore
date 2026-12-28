@@ -47,3 +47,7 @@ pdf/
 e2e-results/
 playwright-report/
 test-results/
+
+# Local build/thumbnail cache
+.cache/
+apps/client/.cache/

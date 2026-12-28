@@ -1,4 +1,5 @@
 import type { Draft } from 'immer';
+declare const structuredClone: <T>(value: T) => T;
 import type { ApplyResult, Command, DomainDeps } from '../commands';
 import { afterEffects, eliminatePlayer, eliminateTeam } from '../deaths';
 import { drawCards } from '../draw';

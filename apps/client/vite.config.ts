@@ -281,37 +281,46 @@ export default defineConfig({
     emptyOutDir: false,
     reportCompressedSize: false,
     chunkSizeWarningLimit: 750,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          const norm = id.replace(/\\/g, '/');
-          if (
-            norm.includes('node_modules/react/') ||
-            norm.includes('node_modules/react-dom/') ||
-            norm.includes('node_modules/scheduler/') ||
-            norm.includes('node_modules/zustand/') ||
-            norm.includes('node_modules/use-sync-external-store/')
-          ) {
-            return 'react';
-          }
-          if (norm.includes('node_modules/@react-three')) {
-            return 'r3f';
-          }
-          if (norm.includes('node_modules/three')) {
-            return 'three';
-          }
-          if (norm.includes('packages/content')) {
-            return 'content';
-          }
-          if (norm.includes('node_modules/motion') || norm.includes('node_modules/framer-motion')) {
-            return 'motion';
-          }
-          if (norm.includes('node_modules/@radix-ui')) {
-            return 'radix';
-          }
-          if (norm.includes('node_modules/zod')) {
-            return 'zod';
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler|zustand|use-sync-external-store)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'r3f',
+              test: /[\\/]node_modules[\\/]@react-three[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'three',
+              test: /[\\/]node_modules[\\/]three[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'content',
+              test: /[\\/]packages[\\/]content[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'motion',
+              test: /[\\/]node_modules[\\/](motion|framer-motion)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'radix',
+              test: /[\\/]node_modules[\\/]@radix-ui[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'zod',
+              test: /[\\/]node_modules[\\/]zod[\\/]/,
+              priority: 20,
+            },
+          ],
         },
       },
     },

@@ -3,12 +3,8 @@ export function makeVitestConfig(maxWorkers = 2) {
   return {
     test: {
       pool: 'threads',
-      poolOptions: {
-        threads: {
-          minThreads: 1,
-          maxThreads: maxWorkers,
-        },
-      },
+      maxWorkers,
+      exclude: ['**/node_modules/**', '**/.git/**', '**/dist/**'],
     },
   };
 }

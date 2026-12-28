@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+declare const structuredClone: <T>(value: T) => T;
 import { applyCommand, createMatch, type CardCatalog, type CardData, type DomainDeps, type HeroData } from '@card-wars/domain';
 import { PlayerViewSchema } from '@card-wars/protocol';
 import { viewFor } from './view';

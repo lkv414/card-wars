@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createMatch, mirrorZoneIndex, type Command, type MatchState } from '../index';
 import { catalog, defaultConfig, makeSetup, mustOk, P1, P2 } from './helpers';

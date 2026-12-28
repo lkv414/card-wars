@@ -3,12 +3,7 @@ import type { ThemePack } from '../types';
 import {
   DEFAULT_CUSTOM_THEME,
   deriveCustomThemeVars,
-  type CustomThemeConfig,
 } from './accentColor';
-
-export function buildCustomSlateCssVars(config: CustomThemeConfig): Record<string, string> {
-  return deriveCustomThemeVars(config);
-}
 
 export const CUSTOM_SLATE_THEME: ThemePack = {
   id: 'custom-slate',
@@ -22,8 +17,7 @@ export const CUSTOM_SLATE_THEME: ThemePack = {
     accent: DEFAULT_CUSTOM_THEME.primary,
     accentAlt: DEFAULT_CUSTOM_THEME.accent,
   },
-  cssVars: buildCustomSlateCssVars(DEFAULT_CUSTOM_THEME),
-  hudVariant: 'slate',
+  cssVars: deriveCustomThemeVars(DEFAULT_CUSTOM_THEME),
   sceneTheme: 'graphite-slate',
   soundProfile: 'tabletop',
 };

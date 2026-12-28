@@ -46,7 +46,6 @@ export interface ConnectionStore {
   sendTomato: (target: string) => void;
   sendEmote: (kind: 'phrase' | 'dice', text?: string) => void;
   showHint: (message: string) => void;
-  clearError: () => void;
 }
 
 function detach(): void {
@@ -158,8 +157,6 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
       }
     }, 3200);
   },
-
-  clearError: () => set({ error: null }),
 
   connectOnline: (code, nickname, create = false) => {
     const transport = new WebSocketTransport(code, nickname, create);

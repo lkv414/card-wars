@@ -81,7 +81,7 @@ const persistDir = mkdtempSync(join(tmpdir(), 'cw-smoke-'));
 
 const devProc = spawn(
   process.execPath,
-  [wranglerBin, 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', persistDir, '--show-interactive-dev-session=false'],
+  [wranglerBin, 'dev', '-c', '../../wrangler.jsonc', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', persistDir, '--show-interactive-dev-session=false'],
   {
     cwd: serverDir,
     stdio: ['ignore', 'pipe', 'pipe'],

@@ -1,4 +1,4 @@
-import type { Quality } from '../../../quality';
+import type { Quality } from '../../stores/settingsStore';
 
 export interface HologramMenuBackdropProps {
   quality: Quality;

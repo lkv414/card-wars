@@ -65,7 +65,7 @@ import {
   assassinStiltsBuffAction,
   absorbNoop,
 } from './handlers-audit';
-import { EXPANSION_MECHANICS } from './handlers-expansion';
+import { EXPANSION_MECHANICS } from './expansion';
 import { HERO_AND_PASSIVE_EXPANSION_MECHANICS } from './heroes-expansion';
 import type { EffectSource } from './source';
 export type { EffectSource };

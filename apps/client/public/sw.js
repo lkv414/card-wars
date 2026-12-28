@@ -36,14 +36,19 @@ const CORE_ASSETS = [
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png',
+  '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
+  '/content/other/card-back-6cefc0e.webp',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS))
+      .then(async (cache) => {
+        await Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url)));
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -114,7 +119,8 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(req);
           if (cached) return cached;
-          return caches.match('/index.html');
+          const shell = await caches.match('/index.html');
+          return shell || new Response('Offline', { status: 503 });
         })
     );
     return;
@@ -125,18 +131,19 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
-        return fetch(req).then((networkRes) => {
-          if (networkRes && networkRes.status === 200) {
-            const ct = networkRes.headers.get('content-type') || '';
-            // Never return or cache HTML SPA fallback for a JavaScript module script request
-            if (url.pathname.endsWith('.js') && !ct.includes('javascript')) {
-              return new Response('Asset not found', { status: 404, statusText: 'Not Found' });
+        return fetch(req)
+          .then((networkRes) => {
+            if (networkRes && networkRes.status === 200) {
+              const ct = networkRes.headers.get('content-type') || '';
+              if (ct.includes('text/html')) {
+                return new Response('Asset not found', { status: 404, statusText: 'Not Found' });
+              }
+              const copy = networkRes.clone();
+              caches.open(CACHE_NAME).then((cache) => safeCachePut(cache, req, copy));
             }
-            const copy = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => safeCachePut(cache, req, copy));
-          }
-          return networkRes;
-        });
+            return networkRes;
+          })
+          .catch(() => new Response('Offline', { status: 503 }));
       })
     );
     return;
@@ -148,12 +155,18 @@ self.addEventListener('fetch', (event) => {
       caches.open(THUMBS_CACHE_NAME).then(async (thumbsCache) => {
         const cached = await thumbsCache.match(req);
         if (cached) return cached;
-        return fetch(req).then((networkRes) => {
-          if (networkRes && networkRes.status === 200) {
-            safeCachePut(thumbsCache, req, networkRes.clone());
-          }
-          return networkRes;
-        });
+        return fetch(req)
+          .then((networkRes) => {
+            if (networkRes && networkRes.status === 200) {
+              const ct = networkRes.headers.get('content-type') || '';
+              if (ct.includes('text/html')) {
+                return new Response('Not found', { status: 404 });
+              }
+              safeCachePut(thumbsCache, req, networkRes.clone());
+            }
+            return networkRes;
+          })
+          .catch(() => new Response('Offline', { status: 503 }));
       })
     );
     return;
@@ -165,18 +178,24 @@ self.addEventListener('fetch', (event) => {
       caches.open(CONTENT_CACHE_NAME).then(async (contentCache) => {
         const cached = await contentCache.match(req);
         if (cached) return cached;
-        return fetch(req).then((networkRes) => {
-          if (networkRes && networkRes.status === 200) {
-            safeCachePut(contentCache, req, networkRes.clone()).then(() => trimContentCache(contentCache));
-          }
-          return networkRes;
-        });
+        return fetch(req)
+          .then((networkRes) => {
+            if (networkRes && networkRes.status === 200) {
+              const ct = networkRes.headers.get('content-type') || '';
+              if (ct.includes('text/html')) {
+                return new Response('Not found', { status: 404 });
+              }
+              safeCachePut(contentCache, req, networkRes.clone()).then(() => trimContentCache(contentCache));
+            }
+            return networkRes;
+          })
+          .catch(() => new Response('Offline', { status: 503 }));
       })
     );
     return;
   }
 
-  // 3b. Web App Manifest -> Network First so display/orientation updates apply immediately
+  // 4. Web App Manifest -> Network First so display/orientation updates apply immediately
   if (url.pathname === '/manifest.webmanifest') {
     event.respondWith(
       fetch(req)
@@ -187,12 +206,12 @@ self.addEventListener('fetch', (event) => {
           }
           return networkRes;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req).then((c) => c || new Response('Offline', { status: 503 })))
     );
     return;
   }
 
-  // 4. Other static assets (icons) -> Stale-While-Revalidate
+  // 5. Other static assets (icons) -> Stale-While-Revalidate
   event.respondWith(
     caches.match(req).then((cached) => {
       const fetchPromise = fetch(req)
@@ -203,7 +222,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkRes;
         })
-        .catch(() => cached);
+        .catch(() => cached || new Response('Offline', { status: 503 }));
 
       return cached || fetchPromise;
     })

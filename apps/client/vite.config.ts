@@ -177,10 +177,30 @@ function contentAssets(): Plugin {
       const distSwPath = join(distDir, 'sw.js');
       if (existsSync(distSwPath)) {
         const swContent = readFileSync(distSwPath, 'utf8');
-        const nextSw = swContent.replace(
+        const swVersion = `${buildMeta.appVersion}-${buildMeta.gitCommit}`;
+        let nextSw = swContent.replace(
           /const CACHE_VERSION = ['"][^'"]+['"];/,
-          `const CACHE_VERSION = '${buildMeta.appVersion}';`,
+          `const CACHE_VERSION = '${swVersion}';`,
         );
+
+        // Inject built Vite JS/CSS/font chunks into CORE_ASSETS so lazy routes work offline immediately.
+        const distAssetsDir = join(distDir, 'assets');
+        if (existsSync(distAssetsDir)) {
+          const builtAssets = readdirSync(distAssetsDir)
+            .filter((name) => /\.(js|css|woff2)$/i.test(name))
+            .sort()
+            .map((name) => `/assets/${name}`);
+          if (builtAssets.length > 0) {
+            nextSw = nextSw.replace(
+              /const CORE_ASSETS = \[([\s\S]*?)\];/,
+              (_match, inner: string) => {
+                const injected = builtAssets.map((a) => `  '${a}',`).join('\n');
+                return `const CORE_ASSETS = [${inner}${injected}\n];`;
+              },
+            );
+          }
+        }
+
         if (nextSw !== swContent) {
           writeFileSync(distSwPath, nextSw, 'utf8');
         }

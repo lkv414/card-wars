@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { catalog } from '@card-wars/content';
@@ -133,8 +133,13 @@ export function BattleSceneV4({
     [patchUi],
   );
 
+  const [contextLost, setContextLost] = useState(false);
+  const cleanupContextListenersRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     return () => {
+      cleanupContextListenersRef.current?.();
+      cleanupContextListenersRef.current = null;
       disposeAllTextures();
       disposeRibbonTextures();
     };
@@ -167,6 +172,26 @@ export function BattleSceneV4({
         dpr={quality === 'high' ? [1, 2] : [1, 1.25]}
         camera={{ fov: 44, near: 1, far: 3200, position: [0, 540, 620] }}
         gl={{ antialias: quality === 'high', powerPreference: 'high-performance' }}
+        onCreated={({ gl, invalidate }) => {
+          cleanupContextListenersRef.current?.();
+          const canvas = gl.domElement;
+          const handleLost = (e: Event) => {
+            e.preventDefault();
+            setContextLost(true);
+          };
+          const handleRestored = () => {
+            disposeAllTextures();
+            disposeRibbonTextures();
+            setContextLost(false);
+            invalidate();
+          };
+          canvas.addEventListener('webglcontextlost', handleLost, false);
+          canvas.addEventListener('webglcontextrestored', handleRestored, false);
+          cleanupContextListenersRef.current = () => {
+            canvas.removeEventListener('webglcontextlost', handleLost, false);
+            canvas.removeEventListener('webglcontextrestored', handleRestored, false);
+          };
+        }}
       >
         <RaycastBridgeBinder />
         <TableTheme3D
@@ -229,6 +254,12 @@ export function BattleSceneV4({
           onAdjustDamage={onAdjustDamage}
         />
       </Canvas>
+      {contextLost && (
+        <div className="pointer-events-auto absolute inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-cw-surface/92 p-4 text-center text-cw-text">
+          <div className="text-sm font-bold">Потерян контекст 3D-графики (WebGL)</div>
+          <div className="text-xs text-cw-text-secondary">Подождите восстановления или обновите страницу</div>
+        </div>
+      )}
     </div>
   );
 }

@@ -16,7 +16,7 @@ import {
   opponentZoneForView,
   planBotCandidates,
 } from './bot';
-import { config } from './config';
+import { CONFIG as config } from '@card-wars/protocol';
 
 const deps = { config, catalog };
 

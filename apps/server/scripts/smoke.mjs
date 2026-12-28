@@ -144,10 +144,14 @@ await a.wait(
 );
 a.send({ t: 'lobby_command', command: { type: 'start' } });
 
-const snapA1 = await a.wait((m) => m.t === 'snapshot' && m.view.status === 'mulligan', 'снапшот муллигана у A');
-const snapB1 = await b.wait((m) => m.t === 'snapshot' && m.view.status === 'mulligan', 'снапшот муллигана у B');
+const snapA1 = await a.wait((m) => m.t === 'snapshot' && m.view.status === 'running', 'снапшот старта матча у A');
+const snapB1 = await b.wait((m) => m.t === 'snapshot' && m.view.status === 'running', 'снапшот старта матча у B');
 assert(snapB1.view.players[joinedA.you.playerId].handCount === 5, 'рука A = 5 (только счётчик)');
 assert(snapA1.view.mode === 'ffa' && snapA1.view.activePlayers.length === 1, 'режим FFA, один активный');
+assert(snapA1.view.turn === 1 && snapA1.view.activePlayer === joinedA.you.playerId, 'первый ход у A');
+assert(snapA1.view.players[joinedA.you.playerId].freeDrawsRemaining === 1, 'доступен ручной бесплатный добор у A');
+assert(snapA1.view.players[joinedA.you.playerId].canMulligan === true, 'доступен опциональный муллиган у A');
+assert(snapA1.view.journal.length > 0, 'журнал заполнен');
 
 // утечка: id карт руки A не встречаются в виде B
 const jsonB = JSON.stringify(snapB1);
@@ -165,16 +169,14 @@ const findPlayableCreature = (hand) =>
     );
   });
 
-const aHasCheapCreature = Boolean(findPlayableCreature(snapA1.view.myHand));
-a.send({
-  t: 'command',
-  command: { type: aHasCheapCreature ? 'keep_hand' : 'mulligan', player: joinedA.you.playerId },
-});
-b.send({ t: 'command', command: { type: 'mulligan', player: joinedB.you.playerId } });
-const snapA2 = await a.wait((m) => m.t === 'snapshot' && m.view.status === 'running', 'матч идёт (A)');
-await b.wait((m) => m.t === 'snapshot' && m.view.status === 'running', 'матч идёт (B)');
-assert(snapA2.view.turn === 1 && snapA2.view.activePlayer === joinedA.you.playerId, 'первый ход у A');
-assert(snapA2.view.journal.length > 0, 'журнал заполнен');
+// Ручной бесплатный добор в начале хода (0 ОД)
+a.send({ t: 'command', command: { type: 'draw_free', player: joinedA.you.playerId } });
+const snapA2 = await a.wait(
+  (m) => m.t === 'snapshot' && m.view.players[joinedA.you.playerId].freeDrawsRemaining === 0,
+  'бесплатный добор выполнен (A)',
+);
+assert(snapA2.view.players[joinedA.you.playerId].handCount === 6, 'в руке A стало 6 карт');
+assert(snapA2.view.players[joinedA.you.playerId].actions === 2, 'ОД не списано за бесплатный добор');
 
 // A играет доступное существо (или здание/доп. карту, если рука полностью из заклинаний после муллигана)
 const handCard = findPlayableCreature(snapA2.view.myHand);

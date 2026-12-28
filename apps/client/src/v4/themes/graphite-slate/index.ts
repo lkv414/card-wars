@@ -10,7 +10,7 @@ export const GRAPHITE_SLATE_THEME: ThemePack = {
   preview: {
     surface: '#22201E',
     panel: '#2B2825',
-    accent: '#C64D22',
+    accent: '#B5421A',
     accentAlt: '#F5F0E6',
     style: 'slate',
   },
@@ -19,8 +19,8 @@ export const GRAPHITE_SLATE_THEME: ThemePack = {
     '--cw-surface-container': '#2B2825',
     '--cw-surface-elevated': '#322E2A',
     '--cw-surface-input': '#1A1816',
-    '--cw-primary': '#C64D22',
-    '--cw-primary-hover': '#D9592B',
+    '--cw-primary': '#B5421A',
+    '--cw-primary-hover': '#9F3714',
     '--cw-on-primary': '#FFFDF9',
     '--cw-secondary': '#35312D',
     '--cw-secondary-hover': '#423D38',
@@ -36,7 +36,6 @@ export const GRAPHITE_SLATE_THEME: ThemePack = {
     '--scrollbar-thumb': '#4B453F',
     '--scrollbar-track': '#1A1816',
   },
-  hudVariant: 'slate',
   sceneTheme: 'graphite-slate',
   soundProfile: 'tabletop',
 };

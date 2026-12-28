@@ -53,7 +53,8 @@ function OnlineSessionRoute({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     if (status === 'idle' && code) {
-      connectOnline(code, nickname, false);
+      const shouldCreate = new URLSearchParams(window.location.search).get('create') === '1';
+      connectOnline(code, nickname, shouldCreate);
     }
   }, [code, connectOnline, nickname, status]);
 

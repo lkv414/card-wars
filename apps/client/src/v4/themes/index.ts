@@ -12,5 +12,4 @@ export {
   type CustomThemeMode,
   type DerivedAccentTokens,
 } from './custom-slate/accentColor';
-export { buildCustomSlateCssVars } from './custom-slate';
 export type { ActiveThemeId, SceneThemeId, ThemePack, ThemePackId, ThemePreviewPalette } from './types';

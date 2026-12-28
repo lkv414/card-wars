@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { catalog } from '@card-wars/content';
 import type { TargetChoice } from '@card-wars/protocol';
@@ -20,6 +20,43 @@ import { BattleSceneV4 } from './scene/BattleSceneV4';
 import { UnoHand2D } from './UnoHand2D';
 import { useMatchController } from './useMatchController';
 import { useMatchStatsTracker } from './useMatchStatsTracker';
+
+class SceneErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; resetKey: number }
+> {
+  state = { hasError: false, resetKey: 0 };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    console.error('[3D Scene ErrorBoundary]', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-cw-surface p-6 text-center text-cw-text">
+          <div className="text-base font-bold">Не удалось отобразить 3D-стол</div>
+          <div className="max-w-md text-xs text-cw-text-secondary">
+            Возможно, браузер сбросил контекст WebGL или не хватило видеопамяти.
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => this.setState((s) => ({ hasError: false, resetKey: s.resetKey + 1 }))}
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Перезагрузить стол
+          </Button>
+        </div>
+      );
+    }
+    return <div key={this.state.resetKey} className="h-full w-full">{this.props.children}</div>;
+  }
+}
 
 export interface MatchScreenV4Props {
   onExitToMenu: () => void;
@@ -141,28 +178,30 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
     <div className="relative flex h-dvh w-dvw overflow-hidden bg-cw-surface text-cw-text select-none">
       {/* Left main column: full-bleed 3D table centered above the transparent hand via camera viewOffset */}
       <div className="relative h-full min-w-0 flex-1 overflow-hidden">
-        <BattleSceneV4
-          view={view}
-          activeAsk={controller.activeAsk}
-          sourceInstanceId={controller.effectiveSourceId}
-          validCandidates={controller.validCandidates}
-          tokenRemovalSpec={controller.tokenRemovalSpec}
-          damageDistSpec={controller.damageDistSpec}
-          canDiscardField={controller.canDiscardFieldCard}
-          isMainPhase={controller.isMainPhase}
-          onInspect={controller.inspectCard}
-          onFloop={controller.floopFieldCard}
-          onDiscardField={controller.discardFieldCard}
-          onDiscardBlocked={controller.notifyDiscardBlocked}
-          onDrawFree={controller.drawFree}
-          onDrawExtra={controller.drawExtra}
-          onPickTarget={(c: TargetChoice) => controller.pickTarget(c)}
-          onToggleToken={controller.toggleTokenDraft}
-          onResolveOptional={controller.resolveOptional}
-          onAdjustDamage={controller.adjustDamageDraft}
-          onToggleHand={toggleHand}
-          bottomInsetPx={handInsetPx}
-        />
+        <SceneErrorBoundary>
+          <BattleSceneV4
+            view={view}
+            activeAsk={controller.activeAsk}
+            sourceInstanceId={controller.effectiveSourceId}
+            validCandidates={controller.validCandidates}
+            tokenRemovalSpec={controller.tokenRemovalSpec}
+            damageDistSpec={controller.damageDistSpec}
+            canDiscardField={controller.canDiscardFieldCard}
+            isMainPhase={controller.isMainPhase}
+            onInspect={controller.inspectCard}
+            onFloop={controller.floopFieldCard}
+            onDiscardField={controller.discardFieldCard}
+            onDiscardBlocked={controller.notifyDiscardBlocked}
+            onDrawFree={controller.drawFree}
+            onDrawExtra={controller.drawExtra}
+            onPickTarget={(c: TargetChoice) => controller.pickTarget(c)}
+            onToggleToken={controller.toggleTokenDraft}
+            onResolveOptional={controller.resolveOptional}
+            onAdjustDamage={controller.adjustDamageDraft}
+            onToggleHand={toggleHand}
+            bottomInsetPx={handInsetPx}
+          />
+        </SceneErrorBoundary>
 
         {/* Top minimal floating status & diegetic confirm pills centered over the play area */}
         <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">

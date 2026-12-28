@@ -8,6 +8,8 @@ import AxeBuilder from '@axe-core/playwright';
 const SCREENS: { name: string; path: string; axe: boolean }[] = [
   { name: 'menu', path: '/', axe: true },
   { name: 'decks', path: '/decks', axe: true },
+  { name: 'styles', path: '/styles', axe: true },
+  { name: 'profile', path: '/profile', axe: true },
   // 3D mock scene (no server). Canvas content is not auditable by axe; HUD DOM still is.
   { name: 'game-mock', path: '/?scene=1', axe: false },
 ];

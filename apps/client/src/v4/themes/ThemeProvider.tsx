@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, type ReactNode } from 'react';
 import { soundEngine } from '../../sound/SoundEngine';
 import { useSettingsStore } from '../stores/settingsStore';
-import { buildCustomSlateCssVars } from './custom-slate';
+import { deriveCustomThemeVars } from './custom-slate/accentColor';
 import { getThemePack } from './registry';
 
 /**
@@ -18,7 +18,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.dataset.theme = pack.id;
     root.dataset.quality = quality;
-    const vars = pack.id === 'custom-slate' ? buildCustomSlateCssVars(customTheme) : pack.cssVars;
+    const vars = pack.id === 'custom-slate' ? deriveCustomThemeVars(customTheme) : pack.cssVars;
     for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value);
     }

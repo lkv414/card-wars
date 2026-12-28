@@ -1,4 +1,4 @@
-// Dynamic version bumper and synchronizer for Card Wars v3.
+// Dynamic version bumper and synchronizer for Card Wars v4.
 // Usage:
 //   node tools/bump-version.mjs [auto|patch|minor|major|sync|set <version>]
 //
@@ -54,7 +54,7 @@ const swPath = join(root, 'apps/client/public/sw.js');
 const distSwPath = join(root, 'apps/client/dist/sw.js');
 
 const rootPkg = readJson(rootPkgPath);
-let currentVersion = rootPkg.version || '3.1.0';
+let currentVersion = rootPkg.version || '4.0.0';
 
 const args = process.argv.slice(2);
 const command = args[0] || 'auto';

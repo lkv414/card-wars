@@ -46,6 +46,13 @@ export async function deriveSlotId(syncKey: string): Promise<string> {
   return toHex(new Uint8Array(digest));
 }
 
+/** Write token derived from syncKey so third parties cannot overwrite a known slotId. */
+export async function deriveWriteToken(syncKey: string): Promise<string> {
+  const data = new TextEncoder().encode(`${syncKey}:write`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return toHex(new Uint8Array(digest));
+}
+
 async function importAesKey(syncKey: string): Promise<CryptoKey> {
   const raw = base64UrlToBytes(syncKey);
   return crypto.subtle.importKey('raw', new Uint8Array(raw), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
@@ -86,9 +93,9 @@ export async function createPairingCode(syncKey: string): Promise<{ code: string
 }
 
 export async function claimPairingCode(rawCode: string): Promise<string> {
-  const code = rawCode.replace(/\D/g, '').slice(0, 6);
-  if (code.length !== 6) {
-    throw new Error('Введите 6-значный код сопряжения');
+  const code = rawCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+  if (code.length < 6 || code.length > 8) {
+    throw new Error('Введите код сопряжения (8 символов)');
   }
   const res = await fetch(`/api/pair/${code}`, { method: 'GET' });
   const data = (await res.json()) as { ok?: boolean; secret?: string; error?: string };
@@ -111,6 +118,7 @@ export async function syncProfileWithServer(localDoc: ProfileDocument): Promise<
     throw new Error('Синхронизация не подключена');
   }
   const slotId = await deriveSlotId(syncKey);
+  const writeToken = await deriveWriteToken(syncKey);
 
   let merged = localDoc;
   const getRes = await fetch(`/api/sync/${slotId}`, { method: 'GET' });
@@ -129,6 +137,7 @@ export async function syncProfileWithServer(localDoc: ProfileDocument): Promise<
     headers: {
       'content-type': 'application/json',
       'x-sync-client': TAB_CLIENT_ID,
+      'x-sync-write-token': writeToken,
     },
     body: JSON.stringify({ ciphertext }),
   });

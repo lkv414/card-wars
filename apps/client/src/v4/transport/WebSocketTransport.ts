@@ -38,10 +38,17 @@ export const REJECT_RU: Record<string, string> = {
   spells_banned: 'Заклинания запрещены в этот ход',
 };
 
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
+const PING_INTERVAL_MS = 25_000;
+
 export class WebSocketTransport implements MatchTransport {
   readonly mode = 'online' as const;
   private ws: WebSocket | null = null;
   private closedByUser = false;
+  private fatalError = false;
+  private reconnectAttempt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
   private playerId = '';
   private listeners = new Set<MatchTransportListener>();
 
@@ -60,13 +67,39 @@ export class WebSocketTransport implements MatchTransport {
     for (const listener of this.listeners) listener(event);
   }
 
-  connect(): void {
+  private clearTimers(): void {
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closedByUser || this.fatalError) return;
+    if (this.reconnectAttempt >= RECONNECT_DELAYS_MS.length) {
+      this.emit({ t: 'closed', reason: 'Соединение потеряно' });
+      return;
+    }
+    const delay = RECONNECT_DELAYS_MS[this.reconnectAttempt]!;
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.closedByUser && !this.fatalError) this.openSocket();
+    }, delay);
+  }
+
+  private openSocket(): void {
     const token = sessionStorage.getItem(`cw-token-${this.code}`) ?? undefined;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${location.host}/ws?code=${this.code}`);
     this.ws = ws;
 
     ws.onopen = () => {
+      this.reconnectAttempt = 0;
       this.sendRaw({
         t: 'join',
         code: this.code,
@@ -75,18 +108,36 @@ export class WebSocketTransport implements MatchTransport {
         protocolVersion: PROTOCOL_VERSION,
         ...(this.create ? { create: true } : {}),
       });
+      if (this.pingTimer !== null) clearInterval(this.pingTimer);
+      this.pingTimer = setInterval(() => {
+        if (this.ws?.readyState === WebSocket.OPEN) {
+          this.ws.send('ping');
+        }
+      }, PING_INTERVAL_MS);
     };
 
     ws.onmessage = (event) => this.handleMessage(String(event.data));
     ws.onclose = () => {
+      if (this.pingTimer !== null) {
+        clearInterval(this.pingTimer);
+        this.pingTimer = null;
+      }
       if (!this.closedByUser) {
-        this.emit({ t: 'closed', reason: 'Соединение потеряно' });
+        this.scheduleReconnect();
       }
     };
   }
 
+  connect(): void {
+    this.closedByUser = false;
+    this.fatalError = false;
+    this.reconnectAttempt = 0;
+    this.openSocket();
+  }
+
   close(): void {
     this.closedByUser = true;
+    this.clearTimers();
     this.ws?.close();
     this.ws = null;
   }
@@ -173,6 +224,7 @@ export class WebSocketTransport implements MatchTransport {
         return;
       case 'error': {
         if (msg.code === 'room_exists' && this.create) {
+          this.fatalError = true;
           this.create = false;
           location.replace(`/play/${makeRoomCode()}?create=1`);
           return;

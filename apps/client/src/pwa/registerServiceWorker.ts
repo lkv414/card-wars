@@ -57,12 +57,3 @@ export function registerServiceWorker(): void {
       });
   });
 }
-
-export function unregisterServiceWorker(): void {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-    return;
-  }
-  navigator.serviceWorker.ready
-    .then((registration) => registration.unregister())
-    .catch((error) => console.warn('[PWA] Failed to unregister service worker:', error));
-}

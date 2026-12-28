@@ -32,6 +32,7 @@ export class LocalBotWorkerTransport implements MatchTransport {
   }
 
   connect(): void {
+    this.terminateWorker();
     const worker = new Worker(new URL('./localMatch.worker.ts', import.meta.url), { type: 'module' });
     this.worker = worker;
 
@@ -45,8 +46,14 @@ export class LocalBotWorkerTransport implements MatchTransport {
       this.emit(msg.event);
     };
 
+    worker.onmessageerror = () => {
+      this.emit({ t: 'error', message: 'Ошибка чтения сообщения от локального движка ботов' });
+    };
+
     worker.onerror = (err) => {
       this.emit({ t: 'error', message: err.message || 'Ошибка локального движка ботов' });
+      this.terminateWorker();
+      this.emit({ t: 'closed', reason: 'Локальный движок остановлен из-за ошибки' });
     };
 
     if (this.options.restore) {
@@ -61,11 +68,24 @@ export class LocalBotWorkerTransport implements MatchTransport {
     }
   }
 
-  close(): void {
+  private terminateWorker(): void {
     if (!this.worker) return;
-    this.post({ t: 'close' });
-    this.worker.terminate();
+    const w = this.worker;
     this.worker = null;
+    w.onmessage = null;
+    w.onmessageerror = null;
+    w.onerror = null;
+    try {
+      w.postMessage({ t: 'close' } satisfies WorkerInbound);
+    } catch {
+      // ignore closed worker
+    }
+    w.terminate();
+  }
+
+  close(): void {
+    this.terminateWorker();
+    this.listeners.clear();
   }
 
   sendCommand(command: Command): void {

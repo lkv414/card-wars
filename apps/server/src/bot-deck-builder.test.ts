@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { catalog, cards, deckPresets } from '@card-wars/content';
-import { config } from './config';
+import { CONFIG as config } from '@card-wars/protocol';
 import { buildCounterBotDeck } from './bot-deck-builder';
 import { presetDeck, validateDeck, type DeckSetup } from './deck';
 

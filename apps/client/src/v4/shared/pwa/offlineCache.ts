@@ -1,3 +1,5 @@
+import { clearImageCache } from '../media/imageCache';
+
 export const THUMBS_CACHE_NAME = 'card-wars-thumbs-v1';
 export const CONTENT_CACHE_NAME = 'card-wars-content-v1';
 
@@ -95,7 +97,8 @@ export async function downloadOfflinePack(
         }
         try {
           const resp = await fetch(url, { signal });
-          if (resp.ok) {
+          const ct = resp.headers.get('content-type') || '';
+          if (resp.ok && !ct.includes('text/html')) {
             await cache.put(url, resp);
           }
         } catch {
@@ -112,6 +115,7 @@ export async function downloadOfflinePack(
 }
 
 export async function clearOfflineArtCache(): Promise<void> {
+  clearImageCache();
   if (typeof caches === 'undefined') return;
   await Promise.all([
     caches.delete(THUMBS_CACHE_NAME),

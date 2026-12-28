@@ -16,10 +16,6 @@ if not exist "node_modules" (
   echo [setup] Installing dependencies...
   call pnpm install
   if errorlevel 1 goto :fail
-) else if not exist "apps\client\node_modules\wouter" (
-  echo [setup] Installing v4 client dependencies...
-  call pnpm install
-  if errorlevel 1 goto :fail
 )
 
 if not exist "apps\client\.cache\thumbs\offline-manifest.json" (

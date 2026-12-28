@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import type { LandType } from '@card-wars/content';
 import type { PlayerView } from '@card-wars/protocol';
-import type { Quality } from '../../../../quality';
+import type { Quality } from '../../../stores/settingsStore';
 import { LAND_H, LAND_W, NO_RAYCAST, playmatSizeFor } from '../../../../game/scene/layout';
 import type { SceneThemeId } from '../../../themes/types';
 

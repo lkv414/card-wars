@@ -18,18 +18,6 @@ export const ZONE_COUNT = 4;
 
 export const ROW_LEN = ZONE_COUNT * LAND_W + (ZONE_COUNT - 1) * LAND_GAP; // 562
 export const ROW_Z = LAND_H / 2; // 96
-/**
- * Radius from table center (0, 0) to board origin so that adjacent players'
- * upper combat edges (localZ = -LAND_H / 2) meet/touch corner-to-corner forming
- * a closed regular polygon of N sides of length ROW_LEN:
- *   apothem = (ROW_LEN / 2) / tan(pi / N)
- *   ringRadius = apothem + LAND_H / 2
- */
-export function ringRadius(count: number): number {
-  if (count <= 2) return ROW_Z;
-  return (ROW_LEN / 2) / Math.tan(Math.PI / count) + LAND_H / 2;
-}
-
 /** Column X for zone index 0..3 (local row coordinates). */
 export function zoneX(zone: number): number {
   return -(ROW_LEN - LAND_W) / 2 + zone * (LAND_W + LAND_GAP);
@@ -51,8 +39,6 @@ export const heroLocal: [number, number, number] = [0, 0, LAND_H / 2 + 78];
 export const livesLocal: [number, number, number] = [120, 2, LAND_H / 2 + 78];
 /** Жетон мороза лежит на переднем крае тайла. */
 export const frostLocalZ = -LAND_H / 2 + 22;
-/** Точный габарит стопки сброса при перетаскивании (по размеру самой карты 63×89 мм). */
-export const DISCARD_HIT_RADIUS = 45;
 
 /** Raycasting bypass helper for decorative Three.js / R3F meshes (r3f-best-practices §2). */
 export const NO_RAYCAST = (): void => {};
@@ -570,63 +556,6 @@ export function cameraOrbitFor(
   return { angle, height: 540, radius: 620, lookOffset: 24, fov: 43 };
 }
 
-export function cameraFor(
-  view: PlayerView,
-  mode: 'follow' | 'self' | 'top' | 'opponents' | 'manual' = 'self',
-): {
-  position: [number, number, number];
-  lookAt: [number, number, number];
-  fov: number;
-} {
-  const orbit = cameraOrbitFor(view, mode);
-  const sin = Math.sin(orbit.angle);
-  const cos = Math.cos(orbit.angle);
-  return {
-    position: [orbit.radius * sin, orbit.height, orbit.radius * cos],
-    lookAt: [orbit.lookOffset * sin, 0, orbit.lookOffset * cos],
-    fov: orbit.fov,
-  };
-}
-
-/**
- * Camera rotation easing on turn change (docs/UI-3D.md):
- * smooth acceleration -> sharp braking into overshoot (~9%) -> rollback settle to 1.0.
- */
-export function cameraTurnEase(t: number): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  const peakT = 0.64;
-  const overshoot = 1.09;
-  if (t < peakT) {
-    const u = t / peakT;
-    const uAccel = Math.pow(u, 1.7);
-    const braked = 1 - Math.pow(1 - uAccel, 3.2);
-    return overshoot * braked;
-  }
-  const v = (t - peakT) / (1 - peakT);
-  const settle = 1 - Math.pow(1 - v, 2.6);
-  return overshoot + (1 - overshoot) * settle;
-}
-
-/**
- * 3D hand parameters attached to the camera frame (docs/UI-3D.md):
- * local camera coordinates (-Z forward, -Y bottom) keep cards above the table,
- * close enough for readable text, and following the camera around the table.
- */
-export const HAND = {
-  /** World Z reference for card flight animations. */
-  z: 260,
-  y: 95,
-  step: 66,
-  liftY: 42,
-  rotX: -0.5,
-  /** Camera-local coordinates for the hand fan. */
-  camZ: -340,
-  camLiftZ: -250,
-  camY: -94,
-  camLiftY: -46,
-};
-
 /** World position of the player's hand (used by AnimLayer card flights). */
 export function handWorldPos(view: PlayerView, mode: string = 'self'): [number, number, number] {
   const effectiveMode: 'follow' | 'self' = mode === 'follow' ? 'follow' : 'self';
@@ -634,9 +563,6 @@ export function handWorldPos(view: PlayerView, mode: string = 'self'): [number, 
   const r = orbit.radius - 240;
   return [r * Math.sin(orbit.angle), 120, r * Math.cos(orbit.angle)];
 }
-
-/** Sprite labels floating over the board (damage numbers etc.). */
-export const SPRITE_SCALE = 0.28;
 
 // Live interpolated board transforms populated by PlayerBoard during FFA 4->3->2
 // rearrangement so AnimLayer tracks moving seat anchors with zero per-frame allocations.

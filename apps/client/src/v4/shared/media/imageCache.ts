@@ -38,6 +38,7 @@ function retainDecoded(url: string, img: HTMLImageElement): void {
     const oldestKey = retained.keys().next().value;
     if (oldestKey === undefined) break;
     retained.delete(oldestKey);
+    decodedUrls.delete(oldestKey);
   }
 }
 
@@ -72,7 +73,7 @@ export function decodeImage(url: string): Promise<boolean> {
 
     img.onload = () => {
       if (typeof img.decode === 'function') {
-        img.decode().then(() => finish(true)).catch(() => finish(true));
+        img.decode().then(() => finish(true)).catch(() => finish(false));
       } else {
         finish(true);
       }

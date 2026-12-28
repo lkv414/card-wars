@@ -18,7 +18,6 @@ const CANDY_PREVIEW_PACK: ThemePack = {
     style: 'candy',
   },
   cssVars: {},
-  hudVariant: 'slate',
   sceneTheme: 'graphite-slate',
   soundProfile: 'tabletop',
 };
@@ -38,7 +37,6 @@ const LICH_PREVIEW_PACK: ThemePack = {
     style: 'lich',
   },
   cssVars: {},
-  hudVariant: 'hologram',
   sceneTheme: 'hologram-ooo',
   soundProfile: 'hologram',
 };

@@ -1,10 +1,10 @@
-// Mirrors apps/server/wrangler.jsonc for Cloudflare Workers Builds (`npx wrangler deploy` from repo root).
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
+  "$schema": "apps/server/node_modules/wrangler/config-schema.json",
   "name": "card-wars",
   "main": "apps/server/src/index.ts",
-  "compatibility_date": "2026-11-04",
+  "compatibility_date": "2026-11-11",
   "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
   "assets": {
     "directory": "apps/client/dist",
     "binding": "ASSETS",

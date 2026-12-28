@@ -1,4 +1,4 @@
-import { Smartphone, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '../v4/shared/ui';
 import { IosInstallModal } from './IosInstallModal';
 import { usePwaInstall } from './usePwaInstall';
@@ -59,16 +59,5 @@ export function PwaInstallPrompt() {
 
       <IosInstallModal isOpen={isIosModalOpen} onClose={closeIosModal} />
     </>
-  );
-}
-
-export function PwaInstallButton({ className }: { className?: string }) {
-  const { canInstall, isInstalled, promptInstall } = usePwaInstall();
-  if (!canInstall || isInstalled) return null;
-  return (
-    <Button variant="secondary" size="sm" className={className} onClick={promptInstall}>
-      <Smartphone className="h-4 w-4" aria-hidden="true" />
-      Установить игру
-    </Button>
   );
 }

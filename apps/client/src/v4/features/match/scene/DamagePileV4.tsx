@@ -188,6 +188,15 @@ export function DamagePileV4({
   const prevStateRef = useRef({ instanceId, damage, draftRemoved: 0 });
   const pendingClickRef = useRef<{ key: string; face: 1 | 3 } | null>(null);
   const splitSeqRef = useRef(1);
+  const leaveTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => {
+    const timers = leaveTimersRef.current;
+    return () => {
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (!removable) setHoveredKey(null);
@@ -264,9 +273,10 @@ export function DamagePileV4({
     if (gone.length > 0) {
       setLeaving((l) => [...l, ...gone].slice(-10));
       const timeoutId = setTimeout(() => {
+        leaveTimersRef.current.delete(timeoutId);
         setLeaving((l) => l.filter((t) => t.t <= LEAVING_S));
       }, (LEAVING_S + 0.1) * 1000);
-      return () => clearTimeout(timeoutId);
+      leaveTimersRef.current.add(timeoutId);
     }
   }, [damage, draftRemoved, instanceId, invalidate]);
 

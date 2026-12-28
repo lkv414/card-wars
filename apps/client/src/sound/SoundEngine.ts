@@ -54,8 +54,6 @@ class SoundEngine {
   private musicStep = 0;
   private musicChord = 0;
   private settings: SoundSettings = loadSettings();
-  private initialized = false;
-  private lastTickSecond = -1;
   private lastFinishSoundAt = 0;
   private profile: 'tabletop' | 'hologram' = 'tabletop';
 
@@ -119,22 +117,6 @@ class SoundEngine {
     return ua ? Boolean(ua.isActive) : true;
   }
 
-  private cachedNoiseBuffer: AudioBuffer | null = null;
-
-  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    if (this.cachedNoiseBuffer && this.cachedNoiseBuffer.sampleRate === ctx.sampleRate) {
-      return this.cachedNoiseBuffer;
-    }
-    const len = ctx.sampleRate;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    this.cachedNoiseBuffer = buf;
-    return buf;
-  }
-
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
@@ -156,7 +138,6 @@ class SoundEngine {
 
       this.masterGain.connect(this.compressor);
       this.compressor.connect(this.ctx.destination);
-      this.initialized = true;
     }
 
     if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {

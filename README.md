@@ -1,130 +1,68 @@
-# Card Wars v3
+# Card Wars v4
 
-Онлайн-версия настольной карточной игры **Card Wars** (Adventure Time) для 2–4 игроков: 3D-стол прямо в браузере, комнаты по коду, боты, редактор колод и мультяшный интерфейс из войлока и бумаги.
+Цифровая реализация настольной карточной игры **Card Wars (Adventure Time)** для 2–4 игроков: онлайн в браузере (1v1, FFA 2–4, 2v2 `neighbors` / `wall`) и офлайн-режим против ИИ-ботов в Web Worker.
 
-> Проект неофициальный, фанатский, переписан с нуля по документации (clean-room).
+- **Версия:** `v4.0.x` (активная ветка `v4`, протокол `PROTOCOL_VERSION = 3`)
+- **Каталог контента:** **798 карт**, **74 героя**, **28 земель** (всего **901 объект** с рубашкой)
+- **Правила колоды:** `>= 40` карт, максимум **3 копии** одной карты (`CONFIG.copyLimit = 3`), **7 физических типов земель** (`corn`, `blue`, `good`, `ice`, `sand`, `swamp`, `lava`)
 
-## Об игре
-
-Каждый игрок — герой с колодой из 40 карт и четырьмя землями. Побеждает тот, кто остался последним на ногах.
-
-- **Земли.** У каждого игрока 4 земли; тип земли определяет, какие карты можно сыграть (всего 7 типов).
-- **Карты.** Существа, строения, заклинания и парные карты (только 2v2).
-- **Ход.** Добор → основная фаза (2 действия на розыгрыш карт, Флюп, дополнительный добор) → бой: готовые существа атакуют существо напротив или игрока.
-- **Флюп.** Применение способности карты: удерживайте карту на поле.
-- **Жизни.** 25 у игрока, 40 у команды в 2v2.
-
-### Режимы
-
-| Режим | Игроки | Описание |
-|-------|:------:|----------|
-| 1 на 1 | 2 | Классическая дуэль |
-| Каждый за себя | 3–4 | Бьют ближайшего противника, соседи меняются по ходу игры |
-| 2 на 2 «соседи» | 4 | Две команды с общими жизнями, парные карты |
-| 2 на 2 «стенка» | 4 | Команда делит один ряд из 8 зон |
-
-Можно добавлять серверных ботов, создавать закрытые комнаты и играть с любым составом.
-
-### Контент
-
-853 карты · 74 героя · 44 арта земель. Способности структурированы данными (837 карт, 25 героев) и исполняются доменным движком; колоды импортируются и экспортируются кодом.
+---
 
 ## Возможности
 
-- 3D-стол на react-three-fiber: квадратный коврик, анимации по событиям, прогноз боя, жетоны урона и льда.
-- Интерфейс в стиле «войлок и бумага» (зелёные и бежевые тона), мобильная адаптация, PWA.
-- Предпросмотр карты правой кнопкой мыши, правая боковая панель с журналом и действиями.
-- Редактор колод: выбор героя из галереи, выбор арта каждой земли, код колоды копируется в буфер обмена.
-- Лобби с рассадкой игроков, готовностью и ботами.
-- Таймеры хода, «Поторопить», переподключение после обрыва.
+- **Игровой стол 3D + 2D:** сцена на React Three Fiber / Three.js (`BattleSceneV4`, `TableTheme3D`, `DiegeticChoiceLayer3D`) и 2D-рука в стиле UNO (`UnoHand2D`) с перестановкой карт перетаскиванием и жестами на поле (свайп по карте — флюп, тап/ПКМ — осмотр, перенос в сброс — сброс).
+- **Мгновенный старт и ручной добор:** матч начинается сразу без блокирующего экрана (`instantStart: true`), опциональный муллиган доступен в 1-м раунде до первого действия; бесплатную карту в начале хода игрок берёт сам кликом по колоде (`manualFreeDraw: true`, `draw_free`).
+- **Офлайн-PWA и игра с ботами:** `/bots` запускает движок игры и ИИ-ботов (1.5-ply beam search + квантизованная `int8` нейросеть PPO+Value) локально в Web Worker с автосохранением в IndexedDB.
+- **Профиль и синхронизация без регистрации:** локальный CRDT-профиль и статистика в IndexedDB (`idb-keyval`), сквозная (E2E) синхронизация между устройствами по QR / 8-символьному коду через `ProfileSync` Durable Object.
+- **Темы оформления (`/styles`):** `Graphite Slate` (по умолчанию), `Custom Slate` (настраиваемые светлая/тёмная база + 3 цвета), `Hologram Ooo` (голографическая 3D-арена).
+- **Редактор колод (`/decks`):** виртуализированный каталог (`@tanstack/react-virtual`), фильтр по 5 физическим наборам, умная сборка (`smartDeck`), 4-колоночный просмотр карт в порядке добавления, WebP-миниатюры + LQIP размытие.
 
-## Архитектура
+---
 
-```mermaid
-flowchart LR
-  subgraph Client["apps/client (React + R3F)"]
-    UI["DOM-меню, лобби, HUD"]
-    Scene["3D-сцена"]
-  end
-  subgraph Edge["Cloudflare"]
-    W["Worker"]
-    R["Durable Object Room"]
-  end
-  subgraph Core["packages"]
-    D["domain (чистые правила)"]
-    A["application (viewFor)"]
-    P["protocol (zod)"]
-    C["content (каталог)"]
-  end
-  UI -- WebSocket --> W --> R
-  Scene --- UI
-  R --> A --> D
-  R --> P
-  D --> C
+## Архитектура и стек
+
+Монорепозиторий на **pnpm workspaces**:
+
+- `packages/domain` — чистая игровая логика (без I/O, сети, UI и `Math.random`; сидированный RNG; `immer` в тестах/типах).
+- `packages/application` — персональный вид состояния (`viewFor`) и журнал матча.
+- `packages/protocol` — схемы сообщений и команд на **Zod v4** + общие константы `CONFIG`.
+- `packages/content` — сгенерированный каталог карт/героев/земель, 16 официальных колод (`officialDecks`), валидация.
+- `apps/server` — **Cloudflare Worker** + два SQLite **Durable Objects**:
+  - `Room` (`/ws`, локальный `/ws-sandbox`) — авторитетное состояние матча, таймеры, гибернация WebSocket, серверные боты.
+  - `ProfileSync` (`/api/sync/:slotId`, `/api/pair`) — E2E-зашифрованная синхронизация профилей в реальном времени (шардирование по слотам, `writeToken`, WebSocket push).
+- `apps/client` — **React 19**, **Vite**, **Tailwind CSS v4**, **Radix UI**, **Wouter**, **Zustand** (разделённые сторы), **Motion**, **Lucide React**, **TanStack Virtual**, **idb-keyval**, **qrcode**, **@react-three/fiber** + **Three.js**, **sharp** (WebP-миниатюры).
+
+---
+
+## Быстрый старт и команды
+
+На Windows:
+
+```bat
+start.bat    :: установка (при первом запуске), генерация миниатюр, wrangler dev (8787) + Vite HMR (5173)
+deploy.bat   :: проверка входа Cloudflare, bump версии, сборка, деплой
 ```
 
-- **Авторитетный сервер.** Состояние матча живёт только в Durable Object `Room`; клиент шлёт команды и получает личные снапшоты.
-- **Скрытие информации.** Чужая рука и колода не покидают сервер; персональный вид строит только `viewFor`.
-- **Чистый домен.** `packages/domain` зависит только от Immer; случайность — через сидированный RNG, поэтому матчи воспроизводимы.
-- **Данные вместо хардкода.** Карты и способности читаются из `packages/content`; в правилах нет ссылок на конкретные карты.
-- **Протокол.** Схемы zod лежат в `packages/protocol`, версия — `PROTOCOL_VERSION = 3`.
+Основные команды:
 
-## Стек
-
-TypeScript (strict) · pnpm workspaces · React 19 · Vite · Three.js + react-three-fiber · Zustand · zod · Immer · Cloudflare Workers + Durable Objects · Vitest + fast-check.
-
-## Структура репозитория
-
-```
-apps/client      Клиент: DOM-интерфейс и 3D-сцена
-apps/server      Worker и Durable Object Room, боты
-packages/domain  Правила игры
-packages/application  Персональные виды и журнал
-packages/protocol     Схемы сообщений и CONFIG
-packages/content      Каталог карт, героев, земель
-content/         Исходные данные и сканы
-docs/            Документация и аудиты
-tools/           Генерация каталога, версии
+```powershell
+pnpm install                                    # установка зависимостей
+pnpm lint                                       # ESLint (flat config defineConfig)
+pnpm run catalog:check                          # проверка актуальности каталога content/
+pnpm typecheck                                  # проверка типов во всех 6 пакетах
+pnpm test                                       # unit и property-тесты (Vitest)
+pnpm build                                      # сборка всех пакетов и клиента (+ build:thumbs)
+pnpm --filter @card-wars/client build:thumbs    # генерация WebP-миниатюр и LQIP
+pnpm --filter @card-wars/client test:e2e        # визуальный и a11y аудит (Playwright + axe-core)
+pnpm --filter @card-wars/server dev             # локальный Worker + DO (wrangler.jsonc в корне)
+pnpm --filter @card-wars/server smoke:ci        # e2e-смоук (smoke.mjs + bots-smoke.mjs)
+pnpm --filter @card-wars/server deploy          # деплой Worker + DO + статики
 ```
 
-Подробнее — [docs/STRUCTURE.md](docs/STRUCTURE.md).
+---
 
-## Быстрый старт
+## Деплой и CI
 
-Нужны Node.js 22+ и pnpm 12.
-
-```bash
-pnpm install
-pnpm -r build                                  # пакеты + клиент
-pnpm --filter @card-wars/server dev            # Worker + Durable Object на http://127.0.0.1:8787
-```
-
-На Windows достаточно запустить `start.bat`: он ставит зависимости, собирает клиент, поднимает сервер и открывает браузер.
-
-### Команды
-
-| Команда | Что делает |
-|---------|-----------|
-| `pnpm lint` | ESLint по всему репозиторию |
-| `pnpm typecheck` | `tsc --noEmit` во всех пакетах |
-| `pnpm -r test` | Тесты (Vitest, сидированный RNG) |
-| `pnpm -r build` | Сборка пакетов и клиента |
-| `pnpm --filter @card-wars/content generate` | Пересборка каталога из `content/` |
-| `pnpm --filter @card-wars/server smoke` | e2e «две вкладки» (нужен запущенный сервер) |
-| `pnpm --filter @card-wars/server smoke:bots` | e2e 2 на 2 с ботами (нужен запущенный сервер) |
-
-### Деплой
-
-```bash
-pnpm deploy          # версия → сборка → wrangler deploy
-```
-
-или `deploy.bat` на Windows (проверит вход в Cloudflare). Конфигурация — [apps/server/wrangler.jsonc](apps/server/wrangler.jsonc): статические ассеты клиента, привязка Durable Object `ROOM`, миграция SQLite-класса `Room`.
-
-## CI
-
-GitHub Actions ([ci.yml](.github/workflows/ci.yml)): `lint`, `typecheck`, `test`, `build` на Node 22.
-
-## Документация
-
-Начните с [docs/README.md](docs/README.md). Правила — [docs/RULES.md](docs/RULES.md), стек — [docs/TECH.md](docs/TECH.md), аудиты проекта — [docs/audits](docs/audits/README.md). Правила работы с кодом — [AGENTS.md](AGENTS.md).
+- Единый конфиг Cloudflare Workers: [`wrangler.jsonc`](wrangler.jsonc) в корне репозитория (`ROOM`, `PROFILE_SYNC`, статические `ASSETS` из `apps/client/dist`, `upload_source_maps: true`).
+- Автодеплой настроен через **Cloudflare Workers Builds** из ветки `v4`.
+- GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): `version:sync`, `lint`, `catalog:check`, `typecheck`, `test`, `build`, `smoke:ci` и Playwright/axe `visual-a11y`.

@@ -15,7 +15,7 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-import { config } from './config';
+import { CONFIG as config } from '@card-wars/protocol';
 import { SANDBOX_MECHANICS, buildSandboxMatch, triggerSandboxMechanic } from './sandbox';
 import worker from './index';
 

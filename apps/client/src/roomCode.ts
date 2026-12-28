@@ -8,7 +8,3 @@ export function makeRoomCode(): string {
   crypto.getRandomValues(buffer);
   return String(buffer[0]! % max).padStart(digits, '0');
 }
-
-export function isRoomCode(value: string): boolean {
-  return new RegExp(`^\\d{${CONFIG.lobbyCodeDigits}}$`).test(value);
-}

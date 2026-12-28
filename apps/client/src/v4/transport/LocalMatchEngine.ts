@@ -379,7 +379,18 @@ export class LocalMatchEngine {
     } else if (this.matchState.pending && botSet.has(this.matchState.pending.player)) {
       actor = this.matchState.pending.player;
     } else {
-      actor = this.matchState.activePlayers.find((id) => botSet.has(id)) ?? null;
+      const wordBot = botIds.find((id) => {
+        const p = this.matchState!.players[id];
+        return Boolean(p && !p.eliminated && catalog.getHero(p.heroId)?.wordSetup && !this.matchState!.chosenWord[id]);
+      });
+      if (wordBot) {
+        actor = wordBot;
+      } else {
+        actor =
+          this.matchState.activePlayers.find(
+            (id) => botSet.has(id) && !this.matchState!.players[id]?.battleReady,
+          ) ?? null;
+      }
     }
 
     if (!actor) return false;
@@ -405,13 +416,22 @@ export class LocalMatchEngine {
       }
     }
 
-    // Safe fallback if a bot ran out of playable candidates during its main phase
-    if (this.matchState.status === 'running' && this.matchState.phase === 'main') {
-      const res = applyCommand(this.matchState, { type: 'go_battle', player: actor }, deps);
-      if (res.ok) {
-        this.matchState = res.state;
-        this.emitSnapshot(res.events);
-        return true;
+    // Safe fallback if a bot ran out of playable candidates during its main phase or pending choice
+    if (this.matchState.status === 'running') {
+      if (this.matchState.pending && this.matchState.pending.player === actor) {
+        const res = applyCommand(this.matchState, { type: 'time_expired', player: actor }, deps);
+        if (res.ok) {
+          this.matchState = res.state;
+          this.emitSnapshot(res.events);
+          return true;
+        }
+      } else if (this.matchState.phase === 'main' && !this.matchState.players[actor]?.battleReady) {
+        const res = applyCommand(this.matchState, { type: 'go_battle', player: actor }, deps);
+        if (res.ok) {
+          this.matchState = res.state;
+          this.emitSnapshot(res.events);
+          return true;
+        }
       }
     }
 
@@ -429,6 +449,13 @@ export class LocalMatchEngine {
       return botIds.some((id) => this.matchState!.mulliganDecisions[id] === undefined);
     }
     if (this.matchState.pending && botSet.has(this.matchState.pending.player)) return true;
-    return this.matchState.activePlayers.some((id) => botSet.has(id));
+    const hasWordBot = botIds.some((id) => {
+      const p = this.matchState!.players[id];
+      return Boolean(p && !p.eliminated && catalog.getHero(p.heroId)?.wordSetup && !this.matchState!.chosenWord[id]);
+    });
+    if (hasWordBot) return true;
+    return this.matchState.activePlayers.some(
+      (id) => botSet.has(id) && !this.matchState!.players[id]?.battleReady,
+    );
   }
 }

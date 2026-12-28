@@ -51,3 +51,13 @@ test-results/
 # Local build/thumbnail cache
 .cache/
 apps/client/.cache/
+
+# KOTH / bot training checkpoints & generated reports (keep locally on disk)
+tools/*-checkpoint.json
+tools/*-report.json
+tools/overnight-*.json
+tools/koth-champions.json
+tools/evolved-decks.json
+tools/top-decks-by-land.json
+tools/master-koth-*.json
+apps/client/e2e-results/

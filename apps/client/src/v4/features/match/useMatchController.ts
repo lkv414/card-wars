@@ -64,7 +64,6 @@ export interface MatchController {
   drawFree: () => void;
   drawExtra: () => void;
   mulligan: () => void;
-  keepHand: () => void;
   chooseWord: (word: string) => void;
   surrender: () => void;
   rematch: () => void;
@@ -190,14 +189,6 @@ export function useMatchController(): MatchController {
     },
     [sendCommand, setTargeting, showHint],
   );
-
-  // Expose quick target pick callback on matchUiStore while mounted.
-  useEffect(() => {
-    useMatchUiStore.setState({ applyQuickTargetPick: pickTarget });
-    return () => {
-      useMatchUiStore.setState({ applyQuickTargetPick: () => {} });
-    };
-  }, [pickTarget]);
 
   const playHandCard = useCallback(
     (instanceId: string, zone?: number) => {
@@ -454,11 +445,6 @@ export function useMatchController(): MatchController {
     sendCommand({ type: 'mulligan', player: view.me });
   }, [sendCommand, view]);
 
-  const keepHand = useCallback(() => {
-    if (!view) return;
-    sendCommand({ type: 'keep_hand', player: view.me });
-  }, [sendCommand, view]);
-
   const chooseWord = useCallback(
     (word: string) => {
       if (!view) return;
@@ -514,7 +500,6 @@ export function useMatchController(): MatchController {
     drawFree,
     drawExtra,
     mulligan,
-    keepHand,
     chooseWord,
     surrender,
     rematch,

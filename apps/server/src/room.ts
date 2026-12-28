@@ -24,7 +24,7 @@ import {
   triggerSandboxMechanic,
 } from './sandbox';
 import { catalog, deckPresets } from '@card-wars/content';
-import { config } from './config';
+import { CONFIG as config } from '@card-wars/protocol';
 import {
   advance,
   deadlineMs,
@@ -164,7 +164,23 @@ function freshState(): RoomState {
 export class Room extends DurableObject {
   private state: RoomState | null = null;
   private rateBuckets = new WeakMap<WebSocket, { tokens: number; lastMs: number; lastTomatoMs: number; lastEmoteMs: number }>();
-  private unauthSince = new WeakMap<WebSocket, number>();
+  private opQueue: Promise<unknown> = Promise.resolve();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    if (typeof this.ctx.setWebSocketAutoResponse === 'function' && typeof WebSocketRequestResponsePair !== 'undefined') {
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    }
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.opQueue.then(fn, fn);
+    this.opQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   private allowWsMessage(ws: WebSocket, now: number): { allowed: boolean; bucket: { tokens: number; lastMs: number; lastTomatoMs: number; lastEmoteMs: number } } {
     let bucket = this.rateBuckets.get(ws);
@@ -356,12 +372,19 @@ export class Room extends DurableObject {
     }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    this.unauthSince.set(pair[1], now);
-    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    try {
+      (pair[1] as WebSocket & { serializeAttachment?: (v: unknown) => void }).serializeAttachment?.({ pendingSince: now });
+    } catch {
+      // ignore mock socket attachment errors
+    }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.enqueue(() => this.handleWebSocketMessage(ws, message));
+  }
+
+  private async handleWebSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string') return;
     if (message === 'ping') {
       // Auto-response handles this in Workers runtime; direct reply covers non-hibernation mocks.
@@ -390,6 +413,21 @@ export class Room extends DurableObject {
       raw = JSON.parse(message);
     } catch {
       this.sendTo(ws, { t: 'error', message: 'Некорректное сообщение' });
+      return;
+    }
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      (raw as { t?: unknown }).t === 'command' &&
+      typeof (raw as { command?: { type?: unknown } }).command?.type === 'string' &&
+      ((raw as { command: { type: string } }).command.type === 'time_expired' ||
+        (raw as { command: { type: string } }).command.type === 'disconnect_loss')
+    ) {
+      this.sendTo(ws, {
+        t: 'error',
+        code: 'forbidden_command',
+        message: 'Команда запрещена клиенту',
+      });
       return;
     }
     const parsed = inputSchema.safeParse(raw);
@@ -443,6 +481,10 @@ export class Room extends DurableObject {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
+    await this.enqueue(() => this.handleWebSocketClose(ws));
+  }
+
+  private async handleWebSocketClose(ws: WebSocket): Promise<void> {
     if (this.attachmentOf(ws)?.sandbox) return;
     const state = await this.load();
     const attachment = this.attachmentOf(ws);
@@ -498,8 +540,13 @@ export class Room extends DurableObject {
   }
 
   async alarm(): Promise<void> {
+    await this.enqueue(() => this.handleAlarm());
+  }
+
+  private async handleAlarm(): Promise<void> {
     const state = await this.load();
     const now = Date.now();
+    this.pruneExpiredUnauthSockets(now);
     const prevJournalSeq = state.journalSeq;
     let changed = false;
     let metaDirty = false;
@@ -1528,11 +1575,29 @@ export class Room extends DurableObject {
 
     const toTry = fallback ? [...candidates, fallback] : candidates;
     let applied: ReturnType<typeof applyCommand> | null = null;
-    for (const candidate of toTry) {
-      const res = applyCommand(before, candidate, domainDeps);
-      if (res.ok) {
-        applied = res;
-        break;
+    try {
+      for (const candidate of toTry) {
+        const res = applyCommand(before, candidate, domainDeps);
+        if (res.ok) {
+          applied = res;
+          break;
+        }
+      }
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: 'bot_action_exception',
+          botId,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      if (fallback) {
+        try {
+          const res = applyCommand(before, fallback, domainDeps);
+          if (res.ok) applied = res;
+        } catch {
+          // leave failed so retry/backoff runs
+        }
       }
     }
     if (!applied || !applied.ok) return false;
@@ -1613,8 +1678,16 @@ export class Room extends DurableObject {
   private pruneExpiredUnauthSockets(now: number): void {
     for (const ws of this.allSockets()) {
       if (this.attachmentOf(ws)) continue;
-      const since = this.unauthSince.get(ws);
-      if (since !== undefined && now - since >= UNAUTH_JOIN_TTL_MS) {
+      let pendingSince: number | undefined;
+      try {
+        const raw = (ws as WebSocket & { deserializeAttachment?: () => unknown }).deserializeAttachment?.();
+        if (raw && typeof raw === 'object' && typeof (raw as { pendingSince?: unknown }).pendingSince === 'number') {
+          pendingSince = (raw as { pendingSince: number }).pendingSince;
+        }
+      } catch {
+        // ignore mock socket errors
+      }
+      if (pendingSince !== undefined && now - pendingSince >= UNAUTH_JOIN_TTL_MS) {
         try { ws.close(4008, 'join_timeout'); } catch { /* ignore */ }
       }
     }

@@ -98,14 +98,18 @@ assert(lobby.room.slots.filter(Boolean).filter((s) => s.isBot).length === 3, 'т
 
 send({ t: 'lobby_command', command: { type: 'start' } });
 let latest = null;
-let decideSent = false;
 let endedTurns = 0;
 let lastTurn = -1;
 const deadline = Date.now() + 25_000;
 
 while (Date.now() < deadline) {
   await new Promise((resolve) => setTimeout(resolve, 250));
-  const snapshot = [...queue].reverse().find((m) => m.t === 'snapshot');
+  if (queue.length === 0) continue;
+  let snapshot = null;
+  while (queue.length > 0) {
+    const item = queue.shift();
+    if (item && item.t === 'snapshot') snapshot = item;
+  }
   if (!snapshot) continue;
   latest = snapshot.view;
   if (latest.turn !== lastTurn) {
@@ -117,13 +121,11 @@ while (Date.now() < deadline) {
     console.log(`  [turn ${latest.turn}] active=${latest.activePlayers.join(',')} | ${info.join(' | ')}`);
   }
 
-  if (latest.status === 'mulligan' && !decideSent) {
-    decideSent = true;
-    send({ t: 'command', command: { type: 'keep_hand', player: me } });
-  }
   if (latest.status === 'running' && latest.activePlayers.includes(me) && latest.phase === 'main') {
     const mine = latest.players[me];
-    if (!mine.battleReady) {
+    if (mine.freeDrawsRemaining > 0) {
+      send({ t: 'command', command: { type: 'draw_free', player: me } });
+    } else if (!mine.battleReady) {
       endedTurns++;
       send({ t: 'command', command: { type: 'go_battle', player: me } });
     }

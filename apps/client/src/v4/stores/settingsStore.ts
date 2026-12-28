@@ -1,12 +1,12 @@
 import { create } from 'zustand';
 import { soundEngine } from '../../sound/SoundEngine';
-import { setQuality as applyGlobalQuality, type Quality } from '../../quality';
 import {
   DEFAULT_CUSTOM_THEME,
   normalizeHexColor,
   type CustomThemeConfig,
 } from '../themes/custom-slate/accentColor';
 
+export type Quality = 'low' | 'high';
 export type ThemeId = 'graphite-slate' | 'hologram-ooo' | 'custom-slate';
 
 const THEME_STORAGE_KEY = 'cw-v4-theme';
@@ -127,7 +127,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   },
 
   setQuality: (quality) => {
-    applyGlobalQuality(quality);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem('cw-quality', quality);
+    } catch {
+      // ignore storage errors
+    }
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.quality = quality;
     }

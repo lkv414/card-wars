@@ -52,6 +52,8 @@ registerTextureDisposer(() => {
   statsBadgeCache.clear();
 });
 
+const MAX_STATS_BADGE_CACHE = 128;
+
 function getStatsBadgeTexture(
   atk: number,
   def: number,
@@ -60,7 +62,11 @@ function getStatsBadgeTexture(
 ): THREE.CanvasTexture {
   const key = `${atk}:${def}:${shield}:${draftDmg ?? ''}`;
   const cached = statsBadgeCache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    statsBadgeCache.delete(key);
+    statsBadgeCache.set(key, cached);
+    return cached;
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -121,6 +127,12 @@ function getStatsBadgeTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   statsBadgeCache.set(key, tex);
+  while (statsBadgeCache.size > MAX_STATS_BADGE_CACHE) {
+    const oldestKey = statsBadgeCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    statsBadgeCache.get(oldestKey)?.dispose();
+    statsBadgeCache.delete(oldestKey);
+  }
   return tex;
 }
 

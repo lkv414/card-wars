@@ -3,7 +3,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { LandType } from '@card-wars/content';
 import type { LandView, TargetChoice, TokenKindView } from '@card-wars/protocol';
-import type { Quality } from '../../../../quality';
+import type { Quality } from '../../../stores/settingsStore';
 import {
   FROST_D,
   LAND_H,

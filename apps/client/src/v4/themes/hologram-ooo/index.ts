@@ -36,7 +36,6 @@ export const HOLOGRAM_OOO_THEME: ThemePack = {
     '--scrollbar-thumb': '#27535D',
     '--scrollbar-track': '#091014',
   },
-  hudVariant: 'hologram',
   sceneTheme: 'hologram-ooo',
   soundProfile: 'hologram',
   loadAppBackdrop: () => import('./HologramMenuBackdrop'),

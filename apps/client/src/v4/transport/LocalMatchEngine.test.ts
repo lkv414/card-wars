@@ -50,4 +50,25 @@ describe('LocalMatchEngine (offline bot engine)', () => {
     expect(engine2.getMatchStatus()).toBe('running');
     expect(restoredEvents.some((e) => e.t === 'snapshot')).toBe(true);
   });
+
+  it('stops requesting bot actions once teammate bot is battleReady in 2v2 wall mode', () => {
+    const engine = new LocalMatchEngine('Финн', () => {}, undefined, '2222');
+    engine.startSession(false);
+    engine.handleLobbyCommand({ type: 'add_bot' });
+    engine.handleLobbyCommand({ type: 'add_bot' });
+    engine.handleLobbyCommand({ type: 'add_bot' });
+    engine.handleLobbyCommand({ type: 'set_mode', mode: { kind: 'teams', variant: 'wall' } });
+    engine.handleLobbyCommand({ type: 'ready', ready: true });
+    engine.handleLobbyCommand({ type: 'start' });
+    expect(engine.getMatchStatus()).toBe('running');
+
+    let guard = 0;
+    while (engine.hasPendingBotAction() && guard < 40) {
+      expect(engine.stepBot()).toBe(true);
+      guard += 1;
+    }
+    // Must exit cleanly instead of looping infinitely once bots are battleReady
+    expect(guard).toBeLessThan(40);
+    expect(engine.hasPendingBotAction()).toBe(false);
+  });
 });

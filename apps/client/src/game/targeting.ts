@@ -69,22 +69,6 @@ export interface TargetingState {
   label: string;
 }
 
-/** Активная способность карты (один «ПРИЕМ» на карту). */
-export function activeAbilityOf(cardId: string): { targets?: TargetAsk[]; text: string } | null {
-  const card = catalog.getCard(cardId);
-  const ability = card?.abilities?.find((a) => a.kind === 'active');
-  if (!ability) return null;
-  return { targets: ability.targets, text: ability.text };
-}
-
-/** Активная способность героя. */
-export function activeAbilityOfHero(heroId: string): { targets?: TargetAsk[]; text: string } | null {
-  const hero = catalog.getHero(heroId);
-  const ability = hero?.ability;
-  if (!ability || ability.kind !== 'active') return null;
-  return { targets: ability.targets, text: ability.text };
-}
-
 function isOpponent(view: PlayerView, pid: string): boolean {
   if (pid === view.me) return false;
   const me = view.players[view.me]!;

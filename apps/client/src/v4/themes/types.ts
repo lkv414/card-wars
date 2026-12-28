@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { Quality } from '../../quality';
+import type { Quality } from '../stores/settingsStore';
 
 export type SceneThemeId = 'graphite-slate' | 'hologram-ooo';
 export type ActiveThemeId = 'graphite-slate' | 'hologram-ooo' | 'custom-slate';
@@ -22,7 +22,6 @@ export interface ThemePack {
   capabilities: string[];
   preview: ThemePreviewPalette;
   cssVars: Record<string, string>;
-  hudVariant: 'slate' | 'hologram';
   sceneTheme: SceneThemeId;
   soundProfile: 'tabletop' | 'hologram';
   loadAppBackdrop?: () => Promise<{ default: ComponentType<{ quality: Quality }> }>;

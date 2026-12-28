@@ -16,8 +16,9 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <script>
-      // Self-heal from stale Service Worker caches on script/preload load error
+      // Self-heal from stale Service Worker caches on script/preload load error (online only)
       function cwRecoverStaleBundle() {
+        if (!navigator.onLine) return;
         if (sessionStorage.getItem('cw_cache_bust')) return;
         sessionStorage.setItem('cw_cache_bust', '1');
         if ('serviceWorker' in navigator) {
@@ -26,7 +27,11 @@
           }).then(function() {
             if ('caches' in window) {
               return caches.keys().then(function(keys) {
-                return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+                return Promise.all(
+                  keys
+                    .filter(function(k) { return k.startsWith('card-wars-v'); })
+                    .map(function(k) { return caches.delete(k); })
+                );
               });
             }
           }).finally(function() {

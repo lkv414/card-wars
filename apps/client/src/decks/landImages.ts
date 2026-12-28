@@ -64,11 +64,3 @@ export function resolveLandImageUrl(
   const idx = Math.max(0, variantIndex - 1) % images.length;
   return images[idx] ?? null;
 }
-
-export function landImageUrl(type: LandType, variant = 1): string | null {
-  return resolveLandImageUrl(type, null, variant);
-}
-
-export const PRIMARY_LAND_IMAGES: string[] = PLAYABLE_LAND_TYPES
-  .map((type) => LANDS_BY_TYPE[type][0]?.image)
-  .filter((url): url is string => Boolean(url));

@@ -3,7 +3,6 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { PlayerView } from '@card-wars/protocol';
 import {
-  calculateLaneCloseUpPose,
   classifySwipe,
   easeInOutCubic,
   getNextPlayerId,
@@ -42,7 +41,6 @@ export function CameraRigV4({
   const { camera, gl, size, invalidate } = useThree();
   const cameraMode = useMatchUiStore((s) => s.cameraMode);
   const cameraSnap = useMatchUiStore((s) => s.cameraSnap);
-  const laneCloseUp = useMatchUiStore((s) => s.laneCloseUp);
   const setCameraSnap = useMatchUiStore((s) => s.setCameraSnap);
 
   const curAngleRef = useRef<number>(0);
@@ -53,7 +51,6 @@ export function CameraRigV4({
   const targetCombatRef = useRef<number>(0);
   const zoomRef = useRef<number>(1);
   const curZoomRef = useRef<number>(1);
-  const laneBlendRef = useRef<number>(0);
   const curInsetRef = useRef<number>(bottomInsetPx);
   const lastViewOffsetRef = useRef<number>(-1);
   const initializedRef = useRef<boolean>(false);
@@ -191,15 +188,12 @@ export function CameraRigV4({
     const uDiff = targetURef.current - curURef.current;
     const cDiff = targetCombatRef.current - curCombatRef.current;
     const zDiff = zoomRef.current - curZoomRef.current;
-    const targetLaneBlend = laneCloseUp ? 1 : 0;
-    const lDiff = targetLaneBlend - laneBlendRef.current;
     const insetDiff = bottomInsetPx - curInsetRef.current;
 
     curAngleRef.current += angDiff * k;
     curURef.current += uDiff * k;
     curCombatRef.current += cDiff * k;
     curZoomRef.current += zDiff * k;
-    laneBlendRef.current += lDiff * k;
     curInsetRef.current += insetDiff * k;
 
     const inset = curInsetRef.current;
@@ -218,14 +212,6 @@ export function CameraRigV4({
     _tmpPos.current.copy(pose.position);
     _tmpLook.current.copy(pose.lookAt);
     _tmpUp.current.copy(pose.up);
-
-    if (laneCloseUp && laneBlendRef.current > 0.005) {
-      const lp = calculateLaneCloseUpPose(viewRef.current, laneCloseUp.playerId, laneCloseUp.zone, aspect);
-      const b = easeInOutCubic(laneBlendRef.current);
-      _tmpPos.current.lerp(lp.position, b);
-      _tmpLook.current.lerp(lp.lookAt, b);
-      _tmpUp.current.lerp(lp.up, b).normalize();
-    }
 
     const shake = stepCameraTrauma(dt, state.clock.elapsedTime);
     const hasShake = Math.abs(shake.x) + Math.abs(shake.y) + Math.abs(shake.z) > 0.01;
@@ -256,7 +242,6 @@ export function CameraRigV4({
       Math.abs(uDiff) > 0.001 ||
       Math.abs(cDiff) > 0.001 ||
       Math.abs(zDiff) > 0.001 ||
-      Math.abs(lDiff) > 0.002 ||
       Math.abs(insetDiff) > 0.25 ||
       hasShake;
     if (moving) invalidate();

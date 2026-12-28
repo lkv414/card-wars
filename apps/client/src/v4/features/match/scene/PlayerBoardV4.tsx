@@ -11,7 +11,7 @@ import type {
   TokenRemovalView,
   ZoneView,
 } from '@card-wars/protocol';
-import type { Quality } from '../../../../quality';
+import type { Quality } from '../../../stores/settingsStore';
 import {
   CARD_H,
   CARD_W,
@@ -48,6 +48,7 @@ const HERO_STAND_GEO = new THREE.BoxGeometry(58, 72, 6);
 const TARGET_RING_GEO = new THREE.RingGeometry(36, 44, 28);
 const DISCARD_RING_GEO = new THREE.PlaneGeometry(CARD_W + 16, CARD_H + 16);
 
+const MAX_BADGE_CACHE = 64;
 const badgeCache = new Map<string, THREE.CanvasTexture>();
 registerTextureDisposer(() => {
   for (const tex of badgeCache.values()) tex.dispose();
@@ -57,7 +58,11 @@ registerTextureDisposer(() => {
 function getPileBadgeTexture(text: string, bg: string): THREE.CanvasTexture {
   const key = `${bg}:${text}`;
   const cached = badgeCache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    badgeCache.delete(key);
+    badgeCache.set(key, cached);
+    return cached;
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 160;
   canvas.height = 64;
@@ -78,6 +83,12 @@ function getPileBadgeTexture(text: string, bg: string): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   badgeCache.set(key, tex);
+  while (badgeCache.size > MAX_BADGE_CACHE) {
+    const oldestKey = badgeCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    badgeCache.get(oldestKey)?.dispose();
+    badgeCache.delete(oldestKey);
+  }
   return tex;
 }
 

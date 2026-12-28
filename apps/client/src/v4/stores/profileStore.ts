@@ -2,9 +2,6 @@ import { create } from 'zustand';
 import type { DeckChest, SavedDeck } from '../../decks';
 import {
   TAB_CLIENT_ID,
-  activeChestsOf,
-  activeDecksOf,
-  activeFavoriteIdsOf,
   aggregateStats,
   claimPairingCode,
   createDefaultProfile,
@@ -45,16 +42,11 @@ export interface ProfileStore {
   toggleFavorite: (cardId: string) => void;
   recordMatch: (input: RecordMatchStatsInput) => void;
 
-  enableSync: () => Promise<void>;
   createPairCode: () => Promise<{ code: string; expiresAt: number }>;
   pairWithCode: (code: string) => Promise<void>;
   syncNow: () => Promise<void>;
   exportJson: () => string;
   importJson: (raw: string) => void;
-
-  getActiveDecks: () => SavedDeck[];
-  getActiveChests: () => DeckChest[];
-  getFavoriteIds: () => string[];
 }
 
 function makeDefaultState() {
@@ -319,21 +311,6 @@ export const useProfileStore = create<ProfileStore>((set, get) => {
       scheduleAutoSync();
     },
 
-    enableSync: async () => {
-      const prev = get().profile;
-      if (prev.syncKey) {
-        ensureRealtimeStream();
-        await get().syncNow();
-        return;
-      }
-      const next: ProfileDocument = { ...prev, syncKey: generateSyncKey() };
-      commit(set, next);
-      ensureRealtimeStream();
-      if (get().isOnline) {
-        await get().syncNow();
-      }
-    },
-
     createPairCode: async () => {
       let key = get().profile.syncKey;
       if (!key) {
@@ -402,9 +379,5 @@ export const useProfileStore = create<ProfileStore>((set, get) => {
       commit(set, merged);
       scheduleAutoSync();
     },
-
-    getActiveDecks: () => activeDecksOf(get().profile),
-    getActiveChests: () => activeChestsOf(get().profile),
-    getFavoriteIds: () => activeFavoriteIdsOf(get().profile),
   };
 });

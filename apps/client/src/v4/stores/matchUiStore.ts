@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AbsorbedCardView, TargetChoice, TokenKindView } from '@card-wars/protocol';
+import type { AbsorbedCardView, TokenKindView } from '@card-wars/protocol';
 import type { TargetingState } from '../../game/targeting';
 
 export type CameraMode = 'follow' | 'self' | 'top' | 'opponents' | 'manual';
@@ -64,10 +64,8 @@ export interface MatchUiStore {
 
   /** Active 3D targeting & diegetic choice state */
   targeting: TargetingState | null;
-  dragTargetFrom: { instanceId: string; x: number; y: number } | null;
   diegeticTokenDraft: DiegeticTokenDraftEntry[];
   diegeticDamageDraft: Record<string, number> | null;
-  laneCloseUp: { playerId: string; zone: number } | null;
   unfreezeMode: { zone: number; playInstanceId?: string } | null;
   hoveredCreatureId: string | null;
   combatForecastHover: boolean;
@@ -81,7 +79,6 @@ export interface MatchUiStore {
   setTargeting: (targeting: TargetingState | null) => void;
   resetInteraction: () => void;
   addEmote: (sender: string, text: string) => void;
-  applyQuickTargetPick: (candidate: TargetChoice) => void;
 }
 
 let emoteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -103,10 +100,8 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
   fieldDragGhost: null,
 
   targeting: null,
-  dragTargetFrom: null,
   diegeticTokenDraft: [],
   diegeticDamageDraft: null,
-  laneCloseUp: null,
   unfreezeMode: null,
   hoveredCreatureId: null,
   combatForecastHover: false,
@@ -136,7 +131,7 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
     set({
       targeting,
       ...(targeting === null
-        ? { dragTargetFrom: null, diegeticTokenDraft: [], diegeticDamageDraft: null, laneCloseUp: null }
+        ? { diegeticTokenDraft: [], diegeticDamageDraft: null }
         : {}),
     }),
 
@@ -148,10 +143,8 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
       unoOverDiscard: false,
       fieldDragGhost: null,
       targeting: null,
-      dragTargetFrom: null,
       diegeticTokenDraft: [],
       diegeticDamageDraft: null,
-      laneCloseUp: null,
       unfreezeMode: null,
     }),
 
@@ -164,9 +157,5 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
         set({ activeEmote: null });
       }
     }, 4000);
-  },
-
-  applyQuickTargetPick: () => {
-    // Wired by MatchController in Stage 6
   },
 }));

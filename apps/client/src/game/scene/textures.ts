@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import { catalog as contentCatalog, cards as catalog } from '@card-wars/content';
 import type { CardData, LandType } from '@card-wars/content';
-import type { HandCardEffectKind } from '@card-wars/protocol';
-import { HAND_EFFECT_PALETTE } from '../handEffects';
 import { resolveLandImageUrl } from '../../decks/landImages';
 
 // Лицо карты — полный скан из content/cards/images (docs/UI-3D.md «Состав сцена»):
@@ -14,6 +12,29 @@ const cardCache = new Map<string, THREE.CanvasTexture>();
 const tokenCache = new Map<string, THREE.CanvasTexture>();
 const spriteCache = new Map<string, THREE.CanvasTexture>();
 const heroCache = new Map<string, THREE.CanvasTexture>();
+const MAX_CARD_CACHE = 96;
+const MAX_SPRITE_CACHE = 128;
+
+function setBoundedTexture(
+  cache: Map<string, THREE.CanvasTexture>,
+  key: string,
+  tex: THREE.CanvasTexture,
+  max: number,
+  onEvict?: (evictedKey: string) => void,
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  cache.set(key, tex);
+  while (cache.size > max) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestTex = cache.get(oldestKey);
+    cache.delete(oldestKey);
+    oldestTex?.dispose();
+    onEvict?.(oldestKey);
+  }
+}
 
 // Статус загрузки скана на cardId; завершение — сигнал подписчикам (invalidate).
 const scanStatus = new Map<string, 'loading' | 'done'>();
@@ -212,7 +233,9 @@ export function cardTexture(cardId: string): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
-  cardCache.set(cardId, texture);
+  setBoundedTexture(cardCache, cardId, texture, MAX_CARD_CACHE, (evictedId) => {
+    scanStatus.delete(evictedId);
+  });
   requestScan(cardId, card, canvas, texture);
   return texture;
 }
@@ -429,37 +452,6 @@ export function modifierTokenTexture(kind: 'attack_token' | 'defense_token', amo
   return texture;
 }
 
-/** Floating caption sprite for interactive discard prompts (e.g. Possum). */
-export function discardTooltipTexture(text: string): THREE.CanvasTexture {
-  const key = `discard-tip-${text}`;
-  const cached = spriteCache.get(key);
-  if (cached) return cached;
-  const W = 512;
-  const H = 136;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, W, H);
-  roundRect(ctx, 6, 6, W - 12, H - 12, 20);
-  ctx.fillStyle = 'rgba(20, 27, 42, 0.94)';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#facc15';
-  ctx.stroke();
-
-  ctx.fillStyle = '#fef08a';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  wrapText(ctx, text, W / 2, 46, W - 44, 2, 36);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  spriteCache.set(key, texture);
-  return texture;
-}
-
 export function frostTexture(): THREE.CanvasTexture {
   const key = 'frost';
   const cached = tokenCache.get(key);
@@ -515,64 +507,7 @@ export function textSprite(text: string, color: string): THREE.CanvasTexture {
   ctx.fillText(text, W / 2, H / 2);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  spriteCache.set(key, texture);
-  return texture;
-}
-
-/** Comic pop starburst sprite ("POW!", "BAM!", "WHAM!") in Adventure Time style. */
-export function comicBurstSprite(word: string, bgColor = '#ffe033', textColor = '#e62429'): THREE.CanvasTexture {
-  const key = `burst-${word}-${bgColor}-${textColor}`;
-  const cached = spriteCache.get(key);
-  if (cached) return cached;
-  const W = 256;
-  const H = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, W, H);
-
-  // 14-point comic starburst
-  const points = 14;
-  const cx = W / 2;
-  const cy = H / 2;
-  const rOuter = 112;
-  const rInner = 64;
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const angle = (i * Math.PI) / points;
-    const r = i % 2 === 0 ? rOuter : rInner;
-    const jitter = ((i * 37) % 15) - 7;
-    const x = cx + (r + jitter) * Math.cos(angle);
-    const y = cy + (r + jitter) * Math.sin(angle);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = '#1a1005';
-  ctx.stroke();
-
-  // Bold comic exclamation text
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-0.08);
-  ctx.font = '900 60px "Impact", "Arial Black", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 14;
-  ctx.strokeStyle = '#1a1005';
-  ctx.strokeText(word, 0, 0);
-  ctx.fillStyle = textColor;
-  ctx.fillText(word, 0, 0);
-  ctx.restore();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  spriteCache.set(key, texture);
+  setBoundedTexture(spriteCache, key, texture, MAX_SPRITE_CACHE);
   return texture;
 }
 
@@ -734,110 +669,5 @@ export function landTexture(
     requestLandScan(type, frozen, canvas, texture, artId);
   }
 
-  return texture;
-}
-
-/** Rounded border glow texture for hand cards with active play modifiers (disposed in disposeAllTextures). */
-export function handEffectFrameTexture(kind: HandCardEffectKind, elevated: boolean): THREE.CanvasTexture {
-  const key = `hand-frame-${kind}-${elevated ? 'hi' : 'rest'}`;
-  const cached = tokenCache.get(key);
-  if (cached) return cached;
-  const W = 256;
-  const H = 360;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  const palette = HAND_EFFECT_PALETTE[kind];
-
-  ctx.clearRect(0, 0, W, H);
-  ctx.save();
-  roundRect(ctx, 10, 10, W - 20, H - 20, 26);
-  ctx.lineWidth = elevated ? 16 : 12;
-  ctx.strokeStyle = palette.glow;
-  ctx.shadowColor = palette.border;
-  ctx.shadowBlur = elevated ? 18 : 12;
-  ctx.stroke();
-
-  roundRect(ctx, 14, 14, W - 28, H - 28, 22);
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = palette.border;
-  ctx.stroke();
-  ctx.restore();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  tokenCache.set(key, texture);
-  return texture;
-}
-
-/** Compact corner pill texture for modified cost or frozen-bypass badge on 3D hand cards. */
-export function handEffectBadgeTexture(text: string, kind: HandCardEffectKind): THREE.CanvasTexture {
-  const key = `hand-badge-${kind}-${text}`;
-  const cached = tokenCache.get(key);
-  if (cached) return cached;
-  const wide = text.length > 3;
-  const W = wide ? 176 : 120;
-  const H = 72;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  const palette = HAND_EFFECT_PALETTE[kind];
-
-  ctx.clearRect(0, 0, W, H);
-  roundRect(ctx, 4, 4, W - 8, H - 8, 20);
-  ctx.fillStyle = palette.badgeBg;
-  ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = palette.badgeStroke;
-  ctx.stroke();
-
-  ctx.fillStyle = palette.badgeText;
-  ctx.font = `900 ${wide ? 32 : 36}px system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, W / 2, H / 2 + 2);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  tokenCache.set(key, texture);
-  return texture;
-}
-
-/** Floating status pill above a hovered zone while dragging Rumble / Frozen-bypass hand cards. */
-export function zoneActionBadgeTexture(text: string, kind: HandCardEffectKind): THREE.CanvasTexture {
-  const key = `zone-action-badge-${kind}-${text}`;
-  const cached = tokenCache.get(key);
-  if (cached) return cached;
-  const W = 280;
-  const H = 76;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  const palette = HAND_EFFECT_PALETTE[kind];
-
-  ctx.clearRect(0, 0, W, H);
-  roundRect(ctx, 4, 4, W - 8, H - 8, 18);
-  ctx.fillStyle = palette.badgeBg;
-  ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = palette.badgeStroke;
-  ctx.stroke();
-
-  ctx.fillStyle = palette.badgeText;
-  ctx.font = '900 32px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, W / 2, H / 2 + 2);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  tokenCache.set(key, texture);
   return texture;
 }

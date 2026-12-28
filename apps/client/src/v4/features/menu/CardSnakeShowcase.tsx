@@ -96,6 +96,11 @@ export function CardSnakeShowcase({
               whileHover={{ y: -12, scale: 1.07, rotate: 0, zIndex: 20 }}
               transition={{ duration: 0.22, ease: 'easeOut', delay: idx * 0.03 }}
               onClick={() => onInspect({ cardId: item.card.id })}
+              aria-label={
+                item.plays > 0
+                  ? `${item.card.name} (сыграно: ${item.plays})`
+                  : item.card.name
+              }
               title={
                 item.plays > 0
                   ? `${item.card.name} (сыграно: ${item.plays})`
@@ -136,6 +141,7 @@ export function CardSnakeShowcase({
               key={item.card.id}
               type="button"
               onClick={() => onInspect({ cardId: item.card.id })}
+              aria-label={item.card.name}
               style={{
                 transform: `translateY(${drop}px) rotate(${tilt}deg)`,
                 zIndex: 10 - Math.abs(offset),

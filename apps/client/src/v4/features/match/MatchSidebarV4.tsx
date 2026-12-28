@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import { catalog } from '@card-wars/content';
 import type { PlayerView, TimerInfo } from '@card-wars/protocol';
-import { heroImageOf, heroNameOf } from '../../../game/hud/names';
 import { CardImage } from '../../shared/media';
 import { Button, Dialog, Popover, cn } from '../../shared/ui';
 import { useConnectionStore, useMatchUiStore } from '../../stores';
@@ -287,15 +286,15 @@ export function MatchSidebarV4({
               >
                 <div className="h-9 w-7 lg:h-11 lg:w-9 shrink-0 overflow-hidden rounded border border-cw-border">
                   <CardImage
-                    src={heroImageOf(me.heroId)}
-                    alt={heroNameOf(me.heroId)}
+                    src={catalog.getHero(me.heroId)?.image}
+                    alt={catalog.getHero(me.heroId)?.name ?? me.heroId}
                     quality="thumb"
                     className="h-full w-full"
                   />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs font-bold text-cw-text">
-                    {heroNameOf(me.heroId)}
+                    {catalog.getHero(me.heroId)?.name ?? me.heroId}
                   </div>
                   <div className="mt-0.5 flex items-center gap-1.5">
                     <div className="h-1.5 lg:h-2 flex-1 overflow-hidden rounded-full bg-cw-surface-container">

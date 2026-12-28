@@ -718,6 +718,7 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
                 <button
                   key={cardId}
                   type="button"
+                  aria-label={`${card?.name ?? cardId} (×${qty})`}
                   onClick={() => setInspectedCard({ cardId })}
                   className="relative rounded-md overflow-hidden border border-cw-border bg-cw-surface-input cursor-pointer hover:border-cw-focus transition-colors"
                 >

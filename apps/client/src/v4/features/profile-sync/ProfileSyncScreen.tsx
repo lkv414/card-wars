@@ -28,9 +28,9 @@ export interface ProfileSyncScreenProps {
 }
 
 function formatPairingCode(code: string): string {
-  const digits = code.replace(/\D/g, '').slice(0, 6);
-  if (digits.length <= 3) return digits;
-  return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+  const clean = code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+  if (clean.length <= 4) return clean;
+  return `${clean.slice(0, 4)} ${clean.slice(4)}`;
 }
 
 function formatCountdown(msLeft: number): string {
@@ -71,11 +71,11 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
     setNickDraft(profile.nickname.value);
   }, [profile.nickname.value]);
 
-  // Handle QR deep-link ?pair=XXXXXX automatically
+  // Handle QR deep-link ?pair=XXXXXXXX automatically
   useEffect(() => {
     const param = new URLSearchParams(location.search).get('pair');
-    if (param && /^\d{6}$/.test(param)) {
-      setPairInput(param);
+    if (param && /^[A-Z0-9]{6,8}$/i.test(param)) {
+      setPairInput(param.toUpperCase());
     }
   }, []);
 
@@ -101,7 +101,7 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
         color: { dark: '#1A1816', light: '#F5F0E6' },
       });
       setQrDataUrl(dataUrl);
-      setPairMessage('Код готов: отсканируйте QR или введите 6 цифр на втором устройстве');
+      setPairMessage('Код готов: отсканируйте QR или введите код на втором устройстве');
     } catch (err) {
       setPairMessage(err instanceof Error ? err.message : 'Не удалось создать код');
     } finally {
@@ -111,8 +111,8 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
 
   const handlePairSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = pairInput.replace(/\D/g, '');
-    if (clean.length !== 6) return;
+    const clean = pairInput.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (clean.length < 6 || clean.length > 8) return;
     setPairBusy(true);
     setPairMessage(null);
     try {
@@ -430,7 +430,7 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
           />
         ) : (
           <div className="flex h-36 w-full items-center justify-center rounded-md border border-dashed border-cw-border text-xs font-semibold text-cw-text-muted text-center px-4">
-            Создайте временный QR и 6-значный код для привязки второго устройства
+            Создайте временный QR и 8-символьный код для привязки второго устройства
           </div>
         )}
 
@@ -464,19 +464,18 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
           <Input
             id="v4-pair-input"
             compact
-            inputMode="numeric"
-            maxLength={6}
-            placeholder="000000"
+            maxLength={8}
+            placeholder="ABCD2345"
             value={pairInput}
             disabled={!isOnline || pairBusy}
-            onChange={(e) => setPairInput(e.target.value.replace(/\D/g, ''))}
-            className="text-center cw-tabular"
+            onChange={(e) => setPairInput(e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase())}
+            className="text-center tracking-wider uppercase"
           />
           <Button
             type="submit"
             variant="secondary"
             size="sm"
-            disabled={!isOnline || pairBusy || pairInput.replace(/\D/g, '').length !== 6}
+            disabled={!isOnline || pairBusy || pairInput.replace(/[^a-zA-Z0-9]/g, '').length < 6}
           >
             Связать
           </Button>

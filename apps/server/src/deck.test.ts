@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { catalog, deckPresets } from '@card-wars/content';
-import { config } from './config';
+import { CONFIG as config } from '@card-wars/protocol';
 import { presetDeck, validateDeck } from './deck';
 
 const deps = { config, catalog };

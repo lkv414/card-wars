@@ -16,6 +16,7 @@ import { LobbyScreenV4 } from './features/lobby';
 import { ProfileSyncScreen } from './features/profile-sync/ProfileSyncScreen';
 import { StylesGalleryScreen } from './features/styles-gallery/StylesGalleryScreen';
 import { Button, Panel } from './shared/ui';
+import { ToastViewport } from './shared/ui/ToastViewport';
 import { useConnectionStore, useProfileStore } from './stores';
 import { ThemeProvider } from './themes';
 
@@ -229,6 +230,7 @@ export function AppV4() {
       </Switch>
 
       {connStatus !== 'match' && <PwaInstallPrompt />}
+      <ToastViewport />
     </ThemeProvider>
   );
 }

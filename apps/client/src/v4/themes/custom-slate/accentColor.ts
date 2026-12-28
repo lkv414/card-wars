@@ -131,7 +131,7 @@ function shiftLightness(hex: string, deltaL: number): string {
   return rgbToHex(...hslToRgb(h, s, nextL));
 }
 
-function pickInk(bgHex: string, darkInk = '#141210', lightInk = '#FFFDF9'): string {
+function pickInk(bgHex: string, darkInk = '#181614', lightInk = '#F5F0E6'): string {
   const lum = relativeLuminance(...hexToRgb(bgHex));
   const darkLum = relativeLuminance(...hexToRgb(darkInk));
   const lightLum = relativeLuminance(...hexToRgb(lightInk));
@@ -142,7 +142,7 @@ function pickInk(bgHex: string, darkInk = '#141210', lightInk = '#FFFDF9'): stri
 export function deriveAccentTokens(inputHex: string): DerivedAccentTokens {
   const primary = normalizeHexColor(inputHex);
   const [r, g, b] = hexToRgb(primary);
-  const onPrimary = pickInk(primary);
+  const onPrimary = pickInk(primary, '#141210', '#FFFDF9');
   const [h, s, l] = rgbToHsl(r, g, b);
   const hoverL = l > 0.78 ? Math.max(0.15, l - 0.08) : Math.min(0.95, l + 0.08);
   const primaryHover = rgbToHex(...hslToRgb(h, s, hoverL));
@@ -152,28 +152,36 @@ export function deriveAccentTokens(inputHex: string): DerivedAccentTokens {
   return { primary, primaryHover, onPrimary, focus };
 }
 
-/** Builds a full accessible light or dark CSS variable map from CustomThemeConfig. */
+/**
+ * Builds a full accessible CSS variable map from CustomThemeConfig.
+ * Automatically switches text, borders, panel elevation, and focus contrast based on the
+ * actual luminance of `background` so text NEVER blends into white or black backgrounds.
+ */
 export function deriveCustomThemeVars(config: CustomThemeConfig): Record<string, string> {
-  const isLight = config.mode === 'light';
   const primary = normalizeHexColor(config.primary, DEFAULT_CUSTOM_THEME.primary);
   const accent = normalizeHexColor(config.accent, DEFAULT_CUSTOM_THEME.accent);
-  const fallbackBg = isLight ? '#F4F1EA' : '#22201E';
+  const fallbackBg = config.mode === 'light' ? '#F4F1EA' : '#22201E';
   const bg = normalizeHexColor(config.background, fallbackBg);
+
+  const bgLum = relativeLuminance(...hexToRgb(bg));
+  const effectiveIsLight = bgLum > 0.36;
 
   const primaryTokens = deriveAccentTokens(primary);
   const [ar, ag, ab] = hexToRgb(accent);
   const [ah, as, al] = rgbToHsl(ar, ag, ab);
-  const focus = isLight
-    ? rgbToHex(...hslToRgb(ah, Math.max(0.45, Math.min(0.92, as)), Math.max(0.32, Math.min(0.56, al))))
-    : rgbToHex(...hslToRgb(ah, Math.max(0.45, Math.min(0.92, as)), Math.max(0.58, Math.min(0.78, al))));
+  const focus = effectiveIsLight
+    ? rgbToHex(...hslToRgb(ah, Math.max(0.45, Math.min(0.92, as)), Math.max(0.28, Math.min(0.5, al))))
+    : rgbToHex(...hslToRgb(ah, Math.max(0.45, Math.min(0.92, as)), Math.max(0.6, Math.min(0.8, al))));
 
-  if (isLight) {
-    const surfaceContainer = shiftLightness(bg, 0.045);
-    const surfaceElevated = shiftLightness(bg, 0.08);
-    const surfaceInput = shiftLightness(bg, -0.04);
-    const secondary = shiftLightness(bg, -0.08);
-    const secondaryHover = shiftLightness(bg, -0.13);
-    const text = '#1F1C19';
+  if (effectiveIsLight) {
+    const [, , bl] = rgbToHsl(...hexToRgb(bg));
+    // Pure white backgrounds step subtly downward so panels remain clearly separated
+    const surfaceContainer = bl > 0.94 ? shiftLightness(bg, -0.045) : shiftLightness(bg, 0.045);
+    const surfaceElevated = bl > 0.94 ? '#FFFFFF' : shiftLightness(bg, 0.08);
+    const surfaceInput = bl > 0.94 ? shiftLightness(bg, -0.075) : shiftLightness(bg, -0.045);
+    const secondary = bl > 0.94 ? shiftLightness(bg, -0.1) : shiftLightness(bg, -0.085);
+    const secondaryHover = bl > 0.94 ? shiftLightness(bg, -0.16) : shiftLightness(bg, -0.135);
+    const text = '#181614';
     return {
       '--cw-surface': bg,
       '--cw-surface-container': surfaceContainer,
@@ -186,14 +194,14 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): Record<string,
       '--cw-secondary-hover': secondaryHover,
       '--cw-on-secondary': text,
       '--cw-text': text,
-      '--cw-text-secondary': '#4A433C',
-      '--cw-text-muted': '#6B6258',
-      '--cw-border': 'rgba(31, 28, 25, 0.16)',
-      '--cw-border-strong': 'rgba(31, 28, 25, 0.30)',
+      '--cw-text-secondary': '#3E3832',
+      '--cw-text-muted': '#5E554B',
+      '--cw-border': 'rgba(24, 22, 20, 0.16)',
+      '--cw-border-strong': 'rgba(24, 22, 20, 0.30)',
       '--cw-card-rim': accent,
       '--cw-focus': focus,
       '--cw-backdrop-scrim': 'rgba(20, 18, 16, 0.56)',
-      '--scrollbar-thumb': '#B9B0A4',
+      '--scrollbar-thumb': '#AEA598',
       '--scrollbar-track': surfaceInput,
     };
   }

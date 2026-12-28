@@ -32,7 +32,7 @@ import {
 } from '../../../decks';
 import { PLAYABLE_LAND_TYPES, resolveLandImageUrl } from '../../../decks/landImages';
 import { soundEngine } from '../../../sound/SoundEngine';
-import { useProfileStore } from '../../stores';
+import { pushToast, useProfileStore } from '../../stores';
 import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
 import { CardImage } from '../../shared/media';
 import {
@@ -80,7 +80,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
   const [editing, setEditing] = useState<SavedDeck | null>(null);
   const [inspectDeck, setInspectDeck] = useState<SavedDeck | null>(null);
   const [inspectedCard, setInspectedCard] = useState<CardDetailTarget | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Import dialog
   const [importOpen, setImportOpen] = useState(false);
@@ -97,11 +96,8 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [moveTargetChest, setMoveTargetChest] = useState<string>('none');
 
-  const flash = (msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => {
-      setNotice((cur) => (cur === msg ? null : cur));
-    }, 2800);
+  const flash = (msg: string, tone: 'info' | 'success' | 'error' = 'success') => {
+    pushToast(msg, tone);
   };
 
   // Handle ?deck=<code> share link automatically on mount
@@ -538,16 +534,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
             </Button>
           </div>
         </header>
-
-        {notice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="shrink-0 rounded-md border border-cw-border-strong bg-cw-surface-elevated px-3 py-1.5 text-xs font-bold text-cw-text"
-          >
-            {notice}
-          </div>
-        )}
 
         <Tabs
           value={tab}

@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG, type LobbyMode, type LobbySlot } from '@card-wars/protocol';
-import { catalog, heroes } from '@card-wars/content';
-import { ArrowLeft, Bot, Check, Copy, Edit3, Plus, Swords, Trash2 } from 'lucide-react';
+import { catalog, heroes, type LandType } from '@card-wars/content';
+import { ArrowLeft, Bot, Check, Copy, Edit3, Eye, Plus, Swords, Trash2 } from 'lucide-react';
 import {
   OFFICIAL_SAVED_DECKS,
   toLobbyDeck,
   validateSavedDeck,
   type SavedDeck,
 } from '../../../decks';
+import { resolveLandImageUrl } from '../../../decks/landImages';
 import { soundEngine } from '../../../sound/SoundEngine';
-import { useConnectionStore, useProfileStore } from '../../stores';
+import { pushToast, useConnectionStore, useProfileStore } from '../../stores';
+import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
 import { CardImage } from '../../shared/media';
 import { Button, Dialog, Panel, Switch } from '../../shared/ui';
 import { computeDeckSummary } from '../decks/deckSummary';
@@ -33,6 +35,8 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
   const upsertDeck = useProfileStore((s) => s.upsertDeck);
 
   const [deckPickerOpen, setDeckPickerOpen] = useState(false);
+  const [previewSlot, setPreviewSlot] = useState<LobbySlot | null>(null);
+  const [inspectedCard, setInspectedCard] = useState<CardDetailTarget | null>(null);
   const [editing, setEditing] = useState<SavedDeck | null>(null);
   const [copied, setCopied] = useState(false);
   const lastDeckSigRef = useRef<string | null>(null);
@@ -137,9 +141,10 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
     try {
       await navigator.clipboard.writeText(lobby.code);
       setCopied(true);
+      pushToast(`Код комнаты ${lobby.code} скопирован`, 'success');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // ignore clipboard errors
+      pushToast('Не удалось скопировать код', 'error');
     }
   };
 
@@ -197,15 +202,15 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
 
         {/* Main zero-scroll split */}
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_360px] gap-4">
-          {/* 2x2 Arena seats */}
-          <div className="grid grid-cols-2 grid-rows-2 gap-3 min-h-0 flex-1">
+          {/* Compact 2x2 Arena seats with deck preview */}
+          <div className="cw-scroll grid grid-cols-1 sm:grid-cols-2 auto-rows-min content-start gap-3 min-h-0 flex-1 pr-1">
             {lobby.slots.map((slot, seatIdx) => {
               if (!slot) {
                 return (
                   <Panel
                     key={`empty-${seatIdx}`}
-                    padding="md"
-                    className="flex flex-col items-center justify-center gap-2 border-dashed bg-cw-surface-input/60 min-h-0"
+                    padding="sm"
+                    className="flex min-h-[112px] flex-col items-center justify-center gap-2 border-dashed bg-cw-surface-input/60"
                   >
                     <span className="text-xs font-bold text-cw-text-muted">
                       Место {seatIdx + 1}
@@ -230,21 +235,23 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
               const isMe = slot.id === you.playerId;
               const hideEnemy = lobby.hidden && !isMe;
               const hero = slot.deck && !hideEnemy ? catalog.getHero(slot.deck.heroId) : undefined;
+              const deckSummary =
+                slot.deck && !hideEnemy ? computeDeckSummary(slot.deck.cards) : null;
 
               return (
                 <Panel
                   key={slot.id}
-                  padding="md"
-                  className={`flex flex-col justify-between gap-2 min-h-0 ${
+                  padding="sm"
+                  className={`flex flex-col gap-2 min-w-0 ${
                     isMe ? 'border-cw-primary' : ''
                   }`}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-start gap-2.5 min-w-0">
                     <CardImage
                       src={hero?.image}
                       alt={hero?.name ?? slot.nickname}
                       quality="thumb"
-                      className="h-16 w-12 sm:h-24 sm:w-18 shrink-0 rounded-md border border-cw-border"
+                      className="h-16 w-12 shrink-0 rounded-md border border-cw-border"
                       fallback={
                         <div className="text-xs font-bold text-cw-text-muted">
                           {hideEnemy ? '?' : slot.nickname.slice(0, 2)}
@@ -252,49 +259,87 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
                       }
                     />
                     <div className="min-w-0 flex-1 flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-display text-sm sm:text-base font-bold text-cw-text truncate">
-                          {slot.nickname}
-                        </span>
-                        {isMe && (
-                          <span className="text-[11px] font-bold text-cw-text-muted shrink-0">(вы)</span>
-                        )}
-                      </div>
-                      <span className="text-xs font-semibold text-cw-text-secondary truncate">
-                        {hideEnemy ? 'Состав скрыт' : hero?.name ?? 'Герой не выбран'}
-                      </span>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {slot.isBot && (
-                          <span className="inline-flex items-center gap-1 rounded-sm bg-cw-surface-input px-2 py-0.5 text-[11px] font-bold text-cw-text-secondary">
-                            <Bot className="h-3 w-3" aria-hidden="true" />
-                            Бот
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-display text-sm font-bold text-cw-text truncate">
+                            {slot.nickname}
                           </span>
-                        )}
+                          {isMe && (
+                            <span className="text-[11px] font-bold text-cw-text-muted shrink-0">(вы)</span>
+                          )}
+                        </div>
                         <span
-                          className={`rounded-sm px-2 py-0.5 text-[11px] font-bold ${
+                          className={`shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-bold ${
                             slot.ready || slot.isBot
                               ? 'bg-cw-success/20 text-cw-success'
                               : 'bg-cw-surface-input text-cw-text-muted'
                           }`}
                         >
-                          {slot.ready || slot.isBot ? 'Готов' : 'Не готов'}
+                          {slot.ready || slot.isBot ? 'Готов' : 'Ждём'}
                         </span>
                       </div>
+
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {slot.isBot && (
+                          <Bot className="h-3 w-3 shrink-0 text-cw-text-muted" aria-hidden="true" />
+                        )}
+                        <span className="text-xs font-semibold text-cw-text-secondary truncate">
+                          {hideEnemy ? 'Состав скрыт' : hero?.name ?? 'Герой не выбран'}
+                        </span>
+                      </div>
+
+                      {!hideEnemy && slot.deck && (
+                        <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                          {slot.deck.lands.map((lt, idx) => {
+                            const art = resolveLandImageUrl(lt as LandType, slot.deck?.landIds?.[idx]);
+                            return (
+                              <CardImage
+                                key={`${slot.id}-l-${idx}`}
+                                src={art ?? undefined}
+                                alt={lt}
+                                quality="thumb"
+                                className="h-4 w-6 rounded-[3px] border border-cw-border"
+                              />
+                            );
+                          })}
+                          <span className="text-[10px] font-bold text-cw-text-muted cw-tabular ml-0.5">
+                            {slot.deck.cards.length} карт
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {isHost && slot.isBot && (
-                    <div className="flex justify-end">
+                  {!hideEnemy && deckSummary && (
+                    <p className="m-0 rounded-md bg-cw-surface-input px-2 py-1 text-[11px] font-semibold text-cw-text-secondary cw-tabular leading-snug">
+                      {deckSummary.line}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    {!hideEnemy && slot.deck && (
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setPreviewSlot(slot)}
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        Предпросмотр
+                      </Button>
+                    )}
+                    {isHost && slot.isBot && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
                         onClick={() => sendLobbyCommand({ type: 'remove_bot', player: slot.id })}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-cw-danger" aria-hidden="true" />
                         Убрать
                       </Button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </Panel>
               );
             })}
@@ -493,6 +538,93 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
           })}
         </div>
       </Dialog>
+
+      {/* Player deck preview dialog */}
+      <Dialog
+        open={Boolean(previewSlot?.deck)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewSlot(null);
+        }}
+        title={previewSlot ? `Колода — ${previewSlot.nickname}` : 'Предпросмотр колоды'}
+        className="w-[min(94vw,860px)]"
+      >
+        {previewSlot?.deck && (() => {
+          const hero = catalog.getHero(previewSlot.deck.heroId);
+          const sum = computeDeckSummary(previewSlot.deck.cards);
+          const grouped = [...previewSlot.deck.cards.reduce((m, cid) => {
+            m.set(cid, (m.get(cid) ?? 0) + 1);
+            return m;
+          }, new Map<string, number>()).entries()]
+            .map(([cardId, qty]) => ({ cardId, qty, card: catalog.getCard(cardId) }))
+            .sort((a, b) => (a.card?.cost ?? 0) - (b.card?.cost ?? 0) || (a.card?.name ?? a.cardId).localeCompare(b.card?.name ?? b.cardId, 'ru'));
+
+          return (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-3 rounded-lg bg-cw-surface-input p-2.5">
+                <button
+                  type="button"
+                  onClick={() => setInspectedCard({ cardId: previewSlot.deck!.heroId, isHero: true })}
+                  className="shrink-0 overflow-hidden rounded-md border border-cw-border cursor-pointer hover:border-cw-focus"
+                  title="Увеличить героя"
+                >
+                  <CardImage
+                    src={hero?.image}
+                    alt={hero?.name ?? previewSlot.deck.heroId}
+                    quality="thumb"
+                    className="h-16 w-12"
+                  />
+                </button>
+                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                  <div className="text-sm font-bold text-cw-text truncate">
+                    {hero?.name ?? previewSlot.deck.heroId}
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {previewSlot.deck.lands.map((lt, idx) => (
+                      <CardImage
+                        key={`pv-l-${idx}`}
+                        src={resolveLandImageUrl(lt as LandType, previewSlot.deck?.landIds?.[idx]) ?? undefined}
+                        alt={lt}
+                        quality="thumb"
+                        className="h-5 w-8 rounded-sm border border-cw-border"
+                      />
+                    ))}
+                  </div>
+                  <div className="text-[11px] font-bold text-cw-text-secondary cw-tabular">
+                    {sum.line}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                {grouped.map(({ cardId, qty, card }) => (
+                  <button
+                    key={cardId}
+                    type="button"
+                    onClick={() => setInspectedCard({ cardId })}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setInspectedCard({ cardId });
+                    }}
+                    className="relative overflow-hidden rounded-md border border-cw-border bg-cw-surface-input hover:border-cw-focus cursor-pointer"
+                  >
+                    <CardImage
+                      src={card?.image}
+                      alt={card?.name ?? cardId}
+                      quality="thumb"
+                      className="w-full aspect-[63/89]"
+                    />
+                    <span className="absolute bottom-1 right-1 rounded-sm bg-cw-surface/92 px-1.5 py-0.5 text-[10px] font-bold text-cw-text cw-tabular">
+                      ×{qty}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+      </Dialog>
+
+      <CardDetailDialog target={inspectedCard} onClose={() => setInspectedCard(null)} />
     </main>
   );
 }

@@ -49,7 +49,26 @@ describe('accentColor', () => {
       background: '#F4F1EA',
     });
     expect(lightVars['--cw-surface']).toBe('#F4F1EA');
-    expect(lightVars['--cw-text']).toBe('#1F1C19');
+    expect(lightVars['--cw-text']).toBe('#181614');
     expect(lightVars['--cw-card-rim']).toBe('#1D4ED8');
+
+    // White background forces dark ink even if user left mode toggle on 'dark'
+    const whiteBgDarkMode = deriveCustomThemeVars({
+      mode: 'dark',
+      primary: '#3A86C8',
+      accent: '#76B7EE',
+      background: '#FFFFFF',
+    });
+    expect(whiteBgDarkMode['--cw-text']).toBe('#181614');
+    expect(whiteBgDarkMode['--cw-surface-container']).not.toBe('#FFFFFF');
+
+    // Black background forces light ivory ink even if user left mode toggle on 'light'
+    const blackBgLightMode = deriveCustomThemeVars({
+      mode: 'light',
+      primary: '#3A86C8',
+      accent: '#1D4ED8',
+      background: '#0F0F0F',
+    });
+    expect(blackBgLightMode['--cw-text']).toBe('#F5F0E6');
   });
 });

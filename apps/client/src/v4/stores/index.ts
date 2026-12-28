@@ -1,4 +1,5 @@
 export { useSettingsStore, type SettingsStore, type ThemeId } from './settingsStore';
+export { useToastStore, pushToast, type ToastItem, type ToastTone } from './toastStore';
 export { useProfileStore, type ProfileStore, type SyncStatus } from './profileStore';
 export {
   useConnectionStore,

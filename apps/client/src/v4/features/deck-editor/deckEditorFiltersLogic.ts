@@ -21,8 +21,7 @@ export type MechanicFilterKey =
 export interface DeckEditorFilterCriteria {
   search: string;
   onlyMyLands: boolean;
-  onlyFiveSets: boolean;
-  fiveSetsBoxId: string;
+  selectedSets: readonly string[];
   selectedLands: readonly LandType[];
   selectedTypes: readonly BaseCardType[];
   costFilter: CostFilterKey;
@@ -228,7 +227,7 @@ export function filterAndSortCatalogCards(
 export function countActiveFilters(criteria: DeckEditorFilterCriteria): number {
   let count = 0;
   if (criteria.search.trim().length > 0) count += 1;
-  if (criteria.onlyFiveSets) count += 1;
+  if (criteria.selectedSets.length > 0) count += 1;
   if (criteria.selectedLands.length > 0) count += 1;
   if (criteria.selectedTypes.length > 0) count += 1;
   if (criteria.costFilter !== 'all') count += 1;

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { heroes, type LandType } from '@card-wars/content';
+import { heroes, OFFICIAL_SETS, type LandType } from '@card-wars/content';
 import { LAND_META, PLAYABLE_LAND_TYPES, getLandArts } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import {
@@ -28,7 +28,7 @@ export interface DeckEditorModalsProps {
   smartFillOpen: boolean;
   smartFillLockLands: boolean;
   smartFillBusy: boolean;
-  onlyFiveSets?: boolean;
+  selectedSetsCount?: number;
   onToggleSmartFillLock: (v: boolean) => void;
   onCloseSmartFill: () => void;
   onConfirmSmartFill: () => void;
@@ -57,7 +57,7 @@ export function DeckEditorModals({
   smartFillOpen,
   smartFillLockLands,
   smartFillBusy,
-  onlyFiveSets = false,
+  selectedSetsCount = 0,
   onToggleSmartFillLock,
   onCloseSmartFill,
   onConfirmSmartFill,
@@ -241,9 +241,9 @@ export function DeckEditorModals({
           <p className="m-0">
             Автоматически подберёт синергичную колоду на 40 карт под выбранного героя.
           </p>
-          {onlyFiveSets && (
+          {selectedSetsCount > 0 && (
             <p className="m-0 rounded-md border border-cw-border bg-cw-surface-input px-2.5 py-1.5 text-xs font-semibold text-cw-text-secondary">
-              Активен режим «5 наборов» — будут использоваться только карты и суммарные лимиты копий из 5 наборов.
+              Активен фильтр «По наборам» ({selectedSetsCount} из {OFFICIAL_SETS.length}) — будут использоваться только карты и суммарные лимиты копий выбранных наборов.
             </p>
           )}
           <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text cursor-pointer">

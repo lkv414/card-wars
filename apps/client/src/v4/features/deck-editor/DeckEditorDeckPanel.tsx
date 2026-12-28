@@ -137,7 +137,7 @@ export function DeckEditorDeckPanel({
         {poolAudit && poolExcessCount > 0 && (
           <div className="flex items-center justify-between gap-2 rounded-md border border-cw-danger/40 bg-cw-danger/10 px-2 py-1 text-[10px] lg:text-xs font-semibold text-cw-danger">
             <span className="min-w-0 truncate cw-tabular">
-              Вне лимита 5 наборов: {poolExcessCount}
+              Вне лимита наборов: {poolExcessCount}
             </span>
             {onTrimToPool && (
               <button
@@ -201,7 +201,7 @@ export function DeckEditorDeckPanel({
                       } ${isOverLimit ? 'text-cw-danger' : 'text-cw-text'}`}
                       title={
                         poolTotal !== null
-                          ? `В колоде: ${qty} из ${maxCopies} (суммарно в 5 наборах: ${poolTotal})`
+                          ? `В колоде: ${qty} из ${maxCopies} (суммарно в выбранных наборах: ${poolTotal})`
                           : undefined
                       }
                     >
@@ -240,7 +240,7 @@ export function DeckEditorDeckPanel({
                   className="block w-full cursor-pointer"
                   title={
                     overPoolLimit
-                      ? 'Сверх лимита 5 наборов — нажмите, чтобы убрать'
+                      ? 'Сверх лимита выбранных наборов — нажмите, чтобы убрать'
                       : 'Нажмите, чтобы убрать копию'
                   }
                 >

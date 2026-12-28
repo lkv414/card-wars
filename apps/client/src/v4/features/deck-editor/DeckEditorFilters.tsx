@@ -1,5 +1,5 @@
-import { ArrowLeft, Layers, RotateCcw, Search, Star, Zap } from 'lucide-react';
-import { LAND_TYPES, OFFICIAL_SETS, type HeroData, type LandType } from '@card-wars/content';
+import { ArrowLeft, Check, Layers, RotateCcw, Search, Star, Zap } from 'lucide-react';
+import { FIVE_SETS_IDS, LAND_TYPES, OFFICIAL_SETS, type HeroData, type LandType } from '@card-wars/content';
 import { LAND_META } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import { Button, Input, Panel, Switch } from '../../shared/ui';
@@ -11,8 +11,6 @@ import type {
   MechanicFilterKey,
   SortKey,
 } from './deckEditorFiltersLogic';
-
-const FIVE_SETS_BOXES = OFFICIAL_SETS.filter((s) => s.inFiveSets);
 
 const CARD_TYPES: Array<{ id: BaseCardType; label: string }> = [
   { id: 'creature', label: 'Существа' },
@@ -69,8 +67,8 @@ export interface DeckEditorFiltersProps {
   hero: HeroData;
   search: string;
   onlyMyLands: boolean;
-  onlyFiveSets: boolean;
-  fiveSetsBoxId: string;
+  setsFilterOpen: boolean;
+  selectedSets: readonly string[];
   selectedLands: readonly LandType[];
   selectedTypes: readonly BaseCardType[];
   costFilter: CostFilterKey;
@@ -87,8 +85,9 @@ export interface DeckEditorFiltersProps {
   onInspectHero?: (heroId: string) => void;
   onSearchChange: (v: string) => void;
   onOnlyMyLandsChange: (v: boolean) => void;
-  onOnlyFiveSetsChange: (v: boolean) => void;
-  onFiveSetsBoxIdChange: (v: string) => void;
+  onSetsFilterOpenChange: (open: boolean) => void;
+  onToggleSet: (setId: string) => void;
+  onSelectSets: (setIds: readonly string[]) => void;
   onToggleLand: (lt: LandType) => void;
   onClearLands: () => void;
   onToggleType: (t: BaseCardType) => void;
@@ -108,8 +107,8 @@ export function DeckEditorFilters({
   hero,
   search,
   onlyMyLands,
-  onlyFiveSets,
-  fiveSetsBoxId,
+  setsFilterOpen,
+  selectedSets,
   selectedLands,
   selectedTypes,
   costFilter,
@@ -126,8 +125,9 @@ export function DeckEditorFilters({
   onInspectHero,
   onSearchChange,
   onOnlyMyLandsChange,
-  onOnlyFiveSetsChange,
-  onFiveSetsBoxIdChange,
+  onSetsFilterOpenChange,
+  onToggleSet,
+  onSelectSets,
   onToggleLand,
   onClearLands,
   onToggleType,
@@ -221,26 +221,80 @@ export function DeckEditorFilters({
 
           <label
             className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0"
-            title="Только карты и суммарные лимиты копий по деклистам 5 физических наборов"
+            title="Фильтр по физическим наборам: выберите нужные коробки, количество копий карт просуммируется по их деклистам"
           >
-            <span className="truncate">5 наборов</span>
-            <Switch checked={onlyFiveSets} onCheckedChange={onOnlyFiveSetsChange} />
+            <span className="truncate cw-tabular">
+              {selectedSets.length > 0
+                ? `По наборам (${selectedSets.length}/${OFFICIAL_SETS.length})`
+                : 'По наборам'}
+            </span>
+            <Switch checked={setsFilterOpen} onCheckedChange={onSetsFilterOpenChange} />
           </label>
 
-          {onlyFiveSets && (
-            <select
-              value={fiveSetsBoxId}
-              onChange={(e) => onFiveSetsBoxIdChange(e.target.value)}
-              aria-label="Набор из 5 коробок"
-              className="h-8 rounded-sm border border-cw-border bg-cw-surface-input px-2 text-[11px] font-bold text-cw-text"
-            >
-              <option value="all">Все 5 наборов</option>
-              {FIVE_SETS_BOXES.map((box) => (
-                <option key={box.id} value={box.id}>
-                  {box.name}
-                </option>
-              ))}
-            </select>
+          {setsFilterOpen && (
+            <div className="rounded-md border border-cw-border bg-cw-surface-input/60 p-1.5 flex flex-col gap-1.5">
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => onSelectSets(OFFICIAL_SETS.map((s) => s.id))}
+                  className="rounded-sm bg-cw-surface-elevated border border-cw-border px-1.5 py-0.5 text-[10px] font-bold text-cw-text-secondary hover:text-cw-text cursor-pointer"
+                >
+                  Все 8
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectSets(FIVE_SETS_IDS)}
+                  className="rounded-sm bg-cw-surface-elevated border border-cw-border px-1.5 py-0.5 text-[10px] font-bold text-cw-text-secondary hover:text-cw-text cursor-pointer"
+                >
+                  5 базовых
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedSets.length === 0}
+                  onClick={() => onSelectSets([])}
+                  className="rounded-sm bg-cw-surface-elevated border border-cw-border px-1.5 py-0.5 text-[10px] font-bold text-cw-text-secondary hover:text-cw-text disabled:opacity-40 cursor-pointer"
+                >
+                  Снять
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                {OFFICIAL_SETS.map((set) => {
+                  const active = selectedSets.includes(set.id);
+                  return (
+                    <button
+                      key={set.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onToggleSet(set.id)}
+                      className={`flex items-start gap-1.5 rounded-sm border px-1.5 py-1 text-left text-[11px] leading-tight font-semibold cursor-pointer transition-colors ${
+                        active
+                          ? 'border-cw-primary bg-cw-primary/15 text-cw-text'
+                          : 'border-cw-border/60 bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                          active
+                            ? 'border-cw-primary bg-cw-primary text-cw-on-primary'
+                            : 'border-cw-border bg-cw-surface'
+                        }`}
+                      >
+                        {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                      </span>
+                      <span className="min-w-0 flex-1 break-words">{set.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedSets.length === 0 && (
+                <p className="m-0 text-[10px] leading-snug text-cw-text-muted">
+                  Выберите нужные наборы — копии карт из них просуммируются.
+                </p>
+              )}
+            </div>
           )}
 
           <label className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0">

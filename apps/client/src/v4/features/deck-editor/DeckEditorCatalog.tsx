@@ -190,7 +190,7 @@ export function DeckEditorCatalog({
                       const isFav = favoriteSet.has(card.id);
                       const limitTitle =
                         poolTotal !== null
-                          ? `В колоде: ${inDeck} из ${maxCopies} (суммарно в 5 наборах: ${poolTotal})`
+                          ? `В колоде: ${inDeck} из ${maxCopies} (суммарно в выбранных наборах: ${poolTotal})`
                           : `В колоде: ${inDeck} из ${maxCopies}`;
 
                       return (

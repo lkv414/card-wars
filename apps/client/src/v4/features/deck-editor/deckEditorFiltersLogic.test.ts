@@ -1,7 +1,6 @@
 import {
   buildSetCardPool,
   cards as catalogCards,
-  FIVE_SETS_CARD_POOL,
   LAND_TYPES,
   OFFICIAL_SETS,
   type CardData,
@@ -22,8 +21,7 @@ import {
 const BASE_CRITERIA: DeckEditorFilterCriteria = {
   search: '',
   onlyMyLands: false,
-  onlyFiveSets: false,
-  fiveSetsBoxId: 'all',
+  selectedSets: [],
   selectedLands: [],
   selectedTypes: [],
   costFilter: 'all',
@@ -249,27 +247,53 @@ describe('filterAndSortCatalogCards', () => {
     ).toEqual(['c1', 's1']);
   });
 
-  it('respects 5-sets pool and individual box pool limits', () => {
-    const fiveBoxes = OFFICIAL_SETS.filter((s) => s.inFiveSets);
-    expect(fiveBoxes.length).toBe(5);
+  it('supports all 8 official sets individually and sums overlapping card counts', () => {
+    expect(OFFICIAL_SETS.length).toBe(8);
 
-    const allFive = filterAndSortCatalogCards(
+    const perSetPools = OFFICIAL_SETS.map((s) => buildSetCardPool([s.id]));
+    for (let i = 0; i < OFFICIAL_SETS.length; i++) {
+      expect(perSetPools[i]!.size, `set ${OFFICIAL_SETS[i]!.id} pool should be non-empty`).toBeGreaterThan(0);
+    }
+
+    const firstId = OFFICIAL_SETS[0]!.id;
+    const singlePool = perSetPools[0]!;
+    const singleCards = filterAndSortCatalogCards(
       catalogCards,
-      { ...BASE_CRITERIA, onlyFiveSets: true, fiveSetsBoxId: 'all' },
-      { ...BASE_CTX, activePoolLimits: FIVE_SETS_CARD_POOL },
+      { ...BASE_CRITERIA, selectedSets: [firstId] },
+      { ...BASE_CTX, activePoolLimits: singlePool },
+    );
+    expect(singleCards.length).toBeGreaterThan(0);
+    for (const c of singleCards) {
+      expect(singlePool.has(c.id)).toBe(true);
+    }
+
+    // Find two sets that share at least one card and verify exact summation
+    let overlapPair: [number, number, string] | null = null;
+    for (let i = 0; i < perSetPools.length && !overlapPair; i++) {
+      for (let j = i + 1; j < perSetPools.length && !overlapPair; j++) {
+        for (const cardId of perSetPools[i]!.keys()) {
+          if (perSetPools[j]!.has(cardId)) {
+            overlapPair = [i, j, cardId];
+            break;
+          }
+        }
+      }
+    }
+    expect(overlapPair).not.toBeNull();
+    const [idxA, idxB, sharedCardId] = overlapPair!;
+    const combinedPool = buildSetCardPool([OFFICIAL_SETS[idxA]!.id, OFFICIAL_SETS[idxB]!.id]);
+    expect(combinedPool.get(sharedCardId)).toBe(
+      (perSetPools[idxA]!.get(sharedCardId) ?? 0) + (perSetPools[idxB]!.get(sharedCardId) ?? 0),
     );
 
-    const singleBoxPool = buildSetCardPool([fiveBoxes[0]!.id]);
-    expect(singleBoxPool.size).toBeGreaterThan(0);
-
-    const singleBoxCards = filterAndSortCatalogCards(
+    const allIds = OFFICIAL_SETS.map((s) => s.id);
+    const allPool = buildSetCardPool(allIds);
+    const allSetCards = filterAndSortCatalogCards(
       catalogCards,
-      { ...BASE_CRITERIA, onlyFiveSets: true, fiveSetsBoxId: fiveBoxes[0]!.id },
-      { ...BASE_CTX, activePoolLimits: singleBoxPool },
+      { ...BASE_CRITERIA, selectedSets: allIds },
+      { ...BASE_CTX, activePoolLimits: allPool },
     );
-
-    expect(singleBoxCards.length).toBeGreaterThan(0);
-    expect(singleBoxCards.length).toBeLessThan(allFive.length);
+    expect(allSetCards.length).toBeGreaterThan(singleCards.length);
   });
 
   it('matches real catalog cards for every mechanicFilter option', () => {
@@ -315,7 +339,7 @@ describe('countActiveFilters', () => {
       countActiveFilters({
         ...BASE_CRITERIA,
         search: 'жук',
-        onlyFiveSets: true,
+        selectedSets: ['finn-vs-jake'],
         selectedLands: ['corn'],
         selectedTypes: ['creature'],
         costFilter: '1',

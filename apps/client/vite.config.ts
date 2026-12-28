@@ -328,6 +328,14 @@ function contentThumbs(): Plugin {
 
 export default defineConfig({
   plugins: [tailwindcss(), react(), contentAssets(), contentThumbs(), designLabTokens()],
+  resolve: {
+    alias: {
+      '@card-wars/bot-core': resolve(here, '../server/src'),
+    },
+  },
+  worker: {
+    format: 'es',
+  },
   define: {
     __CW_APP_VERSION__: JSON.stringify(buildMeta.appVersion),
     __CW_BUILD_TIME__: JSON.stringify(buildMeta.buildTime),
@@ -341,6 +349,7 @@ export default defineConfig({
       '/ws-sandbox': { target: 'http://127.0.0.1:8787', ws: true },
       '/health': { target: 'http://127.0.0.1:8787' },
       '/version': { target: 'http://127.0.0.1:8787' },
+      '/api': { target: 'http://127.0.0.1:8787' },
     },
   },
   build: {

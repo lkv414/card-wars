@@ -1,8 +1,9 @@
 import rootPkg from '../../../package.json' with { type: 'json' };
 import { Room } from './room';
+import { ProfileSync } from './profile-sync';
 import { config } from './config';
 
-export { Room };
+export { Room, ProfileSync };
 
 // Stage-2 Worker: /health, /ws (WebSocket upgrade routed to the Room DO by code),
 // everything else is served by the client static assets binding.
@@ -16,6 +17,40 @@ export default {
 
       if (url.pathname === '/version') {
         return Response.json({ status: 'ok', service: 'card-wars', version: rootPkg.version });
+      }
+
+      if (url.pathname.startsWith('/api/sync/') || url.pathname === '/api/pair' || url.pathname.startsWith('/api/pair/')) {
+        if (!isAllowedWsOrigin(request, url)) {
+          return new Response(JSON.stringify({ ok: false, error: 'Forbidden origin' }), {
+            status: 403,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          });
+        }
+        const syncStub = env.PROFILE_SYNC.getByName('global');
+        if (url.pathname.startsWith('/api/sync/')) {
+          const slotId = url.pathname.slice('/api/sync/'.length);
+          if (!/^[a-f0-9]{32,64}$/i.test(slotId)) {
+            return new Response(JSON.stringify({ ok: false, error: 'Bad slotId' }), {
+              status: 400,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            });
+          }
+          const forwardUrl = new URL(`https://profile-sync/sync?slotId=${encodeURIComponent(slotId)}`);
+          return await syncStub.fetch(new Request(forwardUrl, request));
+        }
+        if (url.pathname === '/api/pair' && request.method === 'POST') {
+          const forwardUrl = new URL('https://profile-sync/pair');
+          return await syncStub.fetch(new Request(forwardUrl, request));
+        }
+        if (url.pathname.startsWith('/api/pair/') && request.method === 'GET') {
+          const code = url.pathname.slice('/api/pair/'.length);
+          const forwardUrl = new URL(`https://profile-sync/pair?code=${encodeURIComponent(code)}`);
+          return await syncStub.fetch(new Request(forwardUrl, { method: 'GET' }));
+        }
+        return new Response(JSON.stringify({ ok: false, error: 'Method not allowed' }), {
+          status: 405,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        });
       }
 
       if (url.pathname === '/ws-sandbox') {

@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@card-wars/application": "workspace:*",
     "@card-wars/content": "workspace:*",
+    "@card-wars/domain": "workspace:*",
     "@card-wars/protocol": "workspace:*",
     "@fontsource/nunito": "^6.0.0",
     "@fontsource/rubik": "^6.0.0",

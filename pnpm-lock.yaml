@@ -181,9 +181,15 @@ importers:
 
   apps/client:
     dependencies:
+      '@card-wars/application':
+        specifier: workspace:*
+        version: link:../../packages/application
       '@card-wars/content':
         specifier: workspace:*
         version: link:../../packages/content
+      '@card-wars/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@card-wars/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

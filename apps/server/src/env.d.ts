@@ -3,11 +3,12 @@
 interface __BaseEnv_Env {
 	ASSETS: Fetcher;
 	ROOM: DurableObjectNamespace<import("./index").Room>;
+	PROFILE_SYNC: DurableObjectNamespace<import("./index").ProfileSync>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./index");
-		durableNamespaces: "Room";
+		durableNamespaces: "Room" | "ProfileSync";
 	}
 	interface Env extends __BaseEnv_Env {}
 }

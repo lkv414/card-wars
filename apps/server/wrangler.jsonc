@@ -14,6 +14,10 @@
       {
         "name": "ROOM",
         "class_name": "Room"
+      },
+      {
+        "name": "PROFILE_SYNC",
+        "class_name": "ProfileSync"
       }
     ]
   },
@@ -21,6 +25,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["Room"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["ProfileSync"]
     }
   ],
   "observability": {

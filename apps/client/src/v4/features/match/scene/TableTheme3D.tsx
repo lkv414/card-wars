@@ -71,30 +71,38 @@ function createHoloGridTexture(highQuality: boolean): THREE.CanvasTexture {
   return tex;
 }
 
-function createSlateMatTexture(): THREE.CanvasTexture {
-  const size = 512;
+function createSlateMatTexture(baseColor: string): THREE.CanvasTexture {
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#1E1C1A';
+  ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle architectural stone grain
-  for (let i = 0; i < 4000; i++) {
-    const x = (i * 197) % size;
-    const y = (i * 353) % size;
-    const a = (i % 7) * 0.008;
-    ctx.fillStyle = i % 2 === 0 ? `rgba(245, 240, 230, ${a})` : `rgba(0, 0, 0, ${a * 1.6})`;
-    ctx.fillRect(x, y, 2, 2);
+  // Subtle deterministic hashed micro-grain (no periodic stripe aliasing)
+  const img = ctx.getImageData(0, 0, size, size);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const px = (i >> 2);
+    let h = Math.imul(px ^ 0x9e3779b9, 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    const delta = (((h ^ (h >>> 16)) >>> 0) % 9) - 4; // subtle +-4 luma variation
+    data[i] = Math.max(0, Math.min(255, data[i]! + delta));
+    data[i + 1] = Math.max(0, Math.min(255, data[i + 1]! + delta));
+    data[i + 2] = Math.max(0, Math.min(255, data[i + 2]! + delta));
   }
+  ctx.putImageData(img, 0, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
+  tex.repeat.set(2, 2);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -192,22 +200,27 @@ export function TableTheme3D({
   themeId,
   quality,
   accentColor = '#c64d22',
+  surfaceColor,
+  isLightTheme = false,
 }: {
   view: PlayerView;
   themeId: SceneThemeId;
   quality: Quality;
   accentColor?: string;
+  surfaceColor?: string;
+  isLightTheme?: boolean;
 }) {
   const matSize = playmatSizeFor(view);
   const isHolo = themeId === 'hologram-ooo';
+  const matBaseColor = isLightTheme ? '#2D2A27' : '#201E1C';
 
   const holoGridTex = useMemo(
     () => (isHolo ? createHoloGridTexture(quality === 'high') : null),
     [isHolo, quality],
   );
   const slateMatTex = useMemo(
-    () => (!isHolo ? createSlateMatTexture() : null),
-    [isHolo],
+    () => (!isHolo ? createSlateMatTexture(matBaseColor) : null),
+    [isHolo, matBaseColor],
   );
 
   useEffect(() => {
@@ -224,70 +237,78 @@ export function TableTheme3D({
 
   if (isHolo) {
     return (
-      <group raycast={NO_RAYCAST}>
+      <>
         <color attach="background" args={['#040A10']} />
         <fogExp2 attach="fog" args={['#040A10', 0.00058]} />
 
-        <hemisphereLight args={['#a8f5ff', '#082433', 0.98]} />
-        <directionalLight position={[180, 640, 260]} intensity={1.15} color="#e8fbff" />
-        <directionalLight position={[-220, 320, -280]} intensity={0.4} color="#2cd0bf" />
+        <group raycast={NO_RAYCAST}>
+          <hemisphereLight args={['#a8f5ff', '#082433', 0.98]} />
+          <directionalLight position={[180, 640, 260]} intensity={1.15} color="#e8fbff" />
+          <directionalLight position={[-220, 320, -280]} intensity={0.4} color="#2cd0bf" />
 
-        {/* Infinite receding holographic floor grid */}
-        <mesh position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <planeGeometry args={[9000, 9000]} />
-          <meshBasicMaterial map={holoGridTex} />
-        </mesh>
+          {/* Infinite receding holographic floor grid */}
+          <mesh position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[9000, 9000]} />
+            <meshBasicMaterial map={holoGridTex} />
+          </mesh>
 
-        {/* Subtle glowing arena perimeter ring */}
-        <mesh position={[0, -4.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <ringGeometry args={[matSize * 0.56, matSize * 0.575, quality === 'high' ? 64 : 24]} />
-          <meshBasicMaterial color="#2cd0bf" transparent opacity={0.55} side={THREE.DoubleSide} />
-        </mesh>
-        <mesh position={[0, -4.6, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <ringGeometry args={[matSize * 0.62, matSize * 0.626, quality === 'high' ? 64 : 24]} />
-          <meshBasicMaterial color="#5cead9" transparent opacity={0.22} side={THREE.DoubleSide} />
-        </mesh>
-        {/* Center line */}
-        <mesh position={[0, -4.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-          <planeGeometry args={[matSize * 0.92, 3]} />
-          <meshBasicMaterial color="#5cead9" transparent opacity={0.35} />
-        </mesh>
-      </group>
+          {/* Subtle glowing arena perimeter ring */}
+          <mesh position={[0, -4.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <ringGeometry args={[matSize * 0.56, matSize * 0.575, quality === 'high' ? 64 : 24]} />
+            <meshBasicMaterial color="#2cd0bf" transparent opacity={0.55} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh position={[0, -4.6, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <ringGeometry args={[matSize * 0.62, matSize * 0.626, quality === 'high' ? 64 : 24]} />
+            <meshBasicMaterial color="#5cead9" transparent opacity={0.22} side={THREE.DoubleSide} />
+          </mesh>
+          {/* Center line */}
+          <mesh position={[0, -3.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[matSize * 0.92, 3]} />
+            <meshBasicMaterial color="#5cead9" transparent opacity={0.35} />
+          </mesh>
+        </group>
+      </>
     );
   }
 
+  const bgColor = surfaceColor ?? (isLightTheme ? '#EFECE6' : '#22201E');
+  const tabletopColor = isLightTheme ? '#D9D1C5' : '#2D2926';
+  const trimColor = isLightTheme ? '#9C8D7B' : '#50463C';
+
   return (
-    <group raycast={NO_RAYCAST}>
-      <color attach="background" args={['#22201E']} />
-      <fog attach="fog" args={['#22201E', 1300, 2800]} />
+    <>
+      <color attach="background" args={[bgColor]} />
+      <fog attach="fog" args={[bgColor, 1400, 3100]} />
 
-      <hemisphereLight args={['#fff4e6', '#3b342e', 0.92]} />
-      <directionalLight position={[220, 640, 320]} intensity={1.12} color="#fff6eb" />
-      <directionalLight position={[-280, 360, -240]} intensity={0.38} color="#d9e4f5" />
+      <group raycast={NO_RAYCAST}>
+        <hemisphereLight args={['#fff4e6', '#3b342e', 0.96]} />
+        <directionalLight position={[220, 640, 320]} intensity={1.14} color="#fff6eb" />
+        <directionalLight position={[-280, 360, -240]} intensity={0.4} color="#d9e4f5" />
 
-      {/* Warm matte charcoal-stone tabletop */}
-      <mesh position={[0, -18, 0]} raycast={NO_RAYCAST}>
-        <boxGeometry args={[matSize + 720, 24, matSize + 720]} />
-        <meshStandardMaterial color="#2A2724" roughness={0.92} metalness={0.04} />
-      </mesh>
+        {/* Outer tabletop slab (top face at y = -12) */}
+        <mesh position={[0, -24, 0]} raycast={NO_RAYCAST}>
+          <boxGeometry args={[matSize + 920, 24, matSize + 920]} />
+          <meshStandardMaterial color={tabletopColor} roughness={0.94} metalness={0.03} />
+        </mesh>
 
-      {/* Recessed slate felt playmat */}
-      <mesh position={[0, -4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-        <planeGeometry args={[matSize, matSize]} />
-        <meshStandardMaterial map={slateMatTex} roughness={0.96} metalness={0.02} />
-      </mesh>
+        {/* Trim frame slab (top face at y = -8.5) */}
+        <mesh position={[0, -10.5, 0]} raycast={NO_RAYCAST}>
+          <boxGeometry args={[matSize + 24, 4, matSize + 24]} />
+          <meshStandardMaterial color={trimColor} roughness={0.78} metalness={0.14} />
+        </mesh>
 
-      {/* Subtle architectural trim frame */}
-      <mesh position={[0, -5.2, 0]} raycast={NO_RAYCAST}>
-        <boxGeometry args={[matSize + 18, 2.2, matSize + 18]} />
-        <meshStandardMaterial color="#4B4036" roughness={0.78} metalness={0.18} />
-      </mesh>
+        {/* Recessed playmat (well separated at y = -4, zero Z-fighting) */}
+        <mesh position={[0, -4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[matSize, matSize]} />
+          <meshStandardMaterial map={slateMatTex} roughness={0.97} metalness={0.01} />
+        </mesh>
 
-      {/* Center combat divider line */}
-      <mesh position={[0, -3.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
-        <planeGeometry args={[matSize * 0.88, 3]} />
-        <meshBasicMaterial color={accentColor} transparent opacity={0.34} />
-      </mesh>
-    </group>
+        {/* Center combat divider line (y = -3.2) */}
+        <mesh position={[0, -3.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[matSize * 0.88, 3]} />
+          <meshBasicMaterial color={accentColor} transparent opacity={0.42} />
+        </mesh>
+      </group>
+    </>
   );
 }

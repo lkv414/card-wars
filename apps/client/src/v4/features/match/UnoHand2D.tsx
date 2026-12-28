@@ -223,9 +223,13 @@ export function UnoHand2D({
 
   if (total === 0) return null;
 
-  // Responsive card overlap so hand always fits inside viewport without horizontal scroll
-  const cardW = typeof window !== 'undefined' && window.innerHeight < 500 ? 78 : 100;
-  const maxStep = cardW + 8;
+  // Responsive card sizing & hover magnification inside dedicated Zone 3 tray
+  const isShort = typeof window !== 'undefined' && window.innerHeight < 560;
+  const cardW = isShort ? 74 : 100;
+  const trayHeight = collapsed ? 36 : isShort ? 122 : 162;
+  const hoverScale = isShort ? 1.65 : 2.0;
+  const hoverLiftY = isShort ? -54 : -92;
+  const maxStep = cardW + 10;
   const step = total > 1 ? Math.min(maxStep, (maxWidth - cardW) / (total - 1)) : 0;
   const focusedIdx = cards.findIndex((c) => c.instanceId === focusedId);
 
@@ -243,27 +247,26 @@ export function UnoHand2D({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center pb-1"
-      style={{ paddingRight: '52px' }}
+      className="relative flex w-full flex-col items-center justify-end overflow-visible border-t border-cw-border bg-cw-surface-container/88 backdrop-blur-xs"
+      style={{ height: trayHeight }}
     >
-      {/* Collapse / expand pill */}
+      {/* Collapse / expand pill floating cleanly at tray top seam */}
       <button
         type="button"
         onClick={onToggleCollapsed}
-        className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-full border border-cw-border-strong bg-cw-surface-container/90 px-3 py-1 text-xs font-bold text-cw-text-secondary hover:bg-cw-surface-elevated hover:text-cw-text cursor-pointer backdrop-blur-xs"
+        className="absolute -top-3.5 left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-cw-border-strong bg-cw-surface-container px-3 py-0.5 text-[11px] font-bold text-cw-text-secondary hover:bg-cw-surface-elevated hover:text-cw-text cursor-pointer shadow-sm"
       >
         {collapsed ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
         Рука ({total})
       </button>
 
-      {/* Hand fan */}
+      {/* Hand fan centered cleanly inside Zone 3 */}
       {!collapsed && (
         <div
           ref={containerRef}
-          className="pointer-events-auto relative flex items-end justify-center select-none touch-none"
+          className="relative flex h-full w-full items-end justify-center overflow-visible select-none touch-none"
           style={{
-            height: cardW * 1.44 + 28,
-            width: Math.min(maxWidth, total > 1 ? (total - 1) * step + cardW + 32 : cardW + 32),
+            maxWidth: Math.min(maxWidth, total > 1 ? (total - 1) * step + cardW + 48 : cardW + 48),
           }}
         >
           {cards.map((card, i) => {
@@ -279,12 +282,12 @@ export function UnoHand2D({
             const offset = i - center;
             let x = offset * step;
             if (focusedIdx >= 0 && i !== focusedIdx) {
-              x += i < focusedIdx ? -18 : 18;
+              x += i < focusedIdx ? -28 : 28;
             }
-            const rot = isFocused ? 0 : offset * 2.4;
-            const archY = Math.abs(offset) * Math.abs(offset) * 1.8;
-            const y = isFocused ? -30 : isPickable ? -12 + archY : archY;
-            const scale = isFocused ? 1.18 : 1;
+            const rot = isFocused ? 0 : offset * 1.4;
+            const archY = Math.abs(offset) * Math.abs(offset) * 0.65;
+            const y = isFocused ? hoverLiftY : isPickable ? -12 + archY : archY;
+            const scale = isFocused ? hoverScale : 1;
 
             return (
               <motion.div
@@ -303,15 +306,16 @@ export function UnoHand2D({
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                 style={{
                   position: 'absolute',
-                  bottom: 6,
+                  bottom: 8,
                   width: cardW,
-                  zIndex: isFocused ? 40 : 10 + i,
+                  zIndex: isFocused ? 60 : 10 + i,
                   borderColor: isPickable
                     ? '#EE8B5E'
                     : palette?.border ?? 'rgba(245, 240, 230, 0.22)',
                 }}
                 className={cn(
-                  'aspect-[63/89] rounded-lg border-2 overflow-hidden bg-cw-surface-input shadow-cw-card cursor-grab active:cursor-grabbing',
+                  'aspect-[63/89] rounded-lg border-2 overflow-hidden bg-cw-surface-input cursor-grab active:cursor-grabbing',
+                  isFocused ? 'shadow-2xl' : 'shadow-cw-card',
                   isPickable && 'ring-2 ring-cw-focus',
                 )}
                 onPointerDown={(e) => handlePointerDown(e, card)}
@@ -331,7 +335,7 @@ export function UnoHand2D({
                 <CardImage
                   src={meta?.image}
                   alt={meta?.name ?? card.cardId}
-                  quality="thumb"
+                  quality={isFocused ? 'full' : 'thumb'}
                   className="h-full w-full pointer-events-none"
                 />
 

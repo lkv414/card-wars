@@ -31,7 +31,6 @@ import {
 import {
   DECK_CARD_GEO,
   OPPONENT_CARD_GEO,
-  OPPONENT_EDGE_MAT,
 } from '../../../../game/scene/sharedResources';
 import {
   cardBackTexture,
@@ -486,12 +485,12 @@ export function PlayerBoardV4({
                 }
               }}
             >
-              <meshLambertMaterial attach="material-0" color="#2b2825" />
-              <meshLambertMaterial attach="material-1" color="#2b2825" />
-              <meshLambertMaterial attach="material-2" color="#2b2825" />
-              <meshLambertMaterial attach="material-3" color="#2b2825" />
+              <meshLambertMaterial attach="material-0" color="#3b3530" />
+              <meshLambertMaterial attach="material-1" color="#3b3530" />
+              <meshLambertMaterial attach="material-2" color="#3b3530" />
+              <meshLambertMaterial attach="material-3" color="#3b3530" />
               <meshLambertMaterial attach="material-4" map={heroTex} />
-              <meshLambertMaterial attach="material-5" color="#1a1816" />
+              <meshLambertMaterial attach="material-5" map={heroTex} />
             </mesh>
             <sprite position={[0, 82, 0]} scale={[62, 24, 1]} raycast={NO_RAYCAST}>
               <spriteMaterial
@@ -536,11 +535,17 @@ export function PlayerBoardV4({
                   <mesh
                     key={i}
                     position={[offset * 24, Math.abs(offset) * -0.4, Math.abs(offset) * 2]}
-                    rotation={[0.55, 0, -offset * 0.08]}
+                    rotation={[0.48, 0, -offset * 0.08]}
                     geometry={OPPONENT_CARD_GEO}
-                    material={OPPONENT_EDGE_MAT}
                     raycast={NO_RAYCAST}
-                  />
+                  >
+                    <meshLambertMaterial attach="material-0" color="#2b2724" />
+                    <meshLambertMaterial attach="material-1" color="#2b2724" />
+                    <meshLambertMaterial attach="material-2" map={backTex} />
+                    <meshLambertMaterial attach="material-3" map={backTex} />
+                    <meshLambertMaterial attach="material-4" color="#2b2724" />
+                    <meshLambertMaterial attach="material-5" color="#2b2724" />
+                  </mesh>
                 );
               })}
             </group>

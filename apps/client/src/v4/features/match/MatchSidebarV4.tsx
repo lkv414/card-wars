@@ -127,7 +127,7 @@ export function MatchSidebarV4({
 
   if (sidebarCollapsed) {
     return (
-      <aside className="fixed right-0 top-0 bottom-0 z-30 flex w-[52px] flex-col items-center justify-between border-l border-cw-border bg-cw-surface-container/92 py-2.5 backdrop-blur-xs">
+      <aside className="relative z-30 flex h-full w-[52px] shrink-0 flex-col items-center justify-between border-l border-cw-border bg-cw-surface-container/96 py-2.5">
         <div className="flex flex-col items-center gap-2">
           <button
             type="button"
@@ -186,7 +186,7 @@ export function MatchSidebarV4({
 
   return (
     <>
-      <aside className="fixed right-0 top-0 bottom-0 z-30 flex w-[228px] flex-col gap-2.5 border-l border-cw-border bg-cw-surface-container/94 p-2.5 text-cw-text backdrop-blur-xs">
+      <aside className="relative z-30 flex h-full w-[228px] shrink-0 flex-col gap-2.5 border-l border-cw-border bg-cw-surface-container/96 p-2.5 text-cw-text">
         {/* Top bar: collapse + phase + timer */}
         <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">

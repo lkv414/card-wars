@@ -8,7 +8,7 @@ import { HAND_EFFECT_PALETTE, resolveDragHoverVisual } from '../../../../game/ha
 import { disposeAllTextures, subscribeImageLoads } from '../../../../game/scene/textures';
 import { disposeRibbonTextures } from '../../../../game/scene/StatusRibbon';
 import { useMatchUiStore, useSettingsStore, type DiegeticTokenDraftEntry, type ZoomedCardState } from '../../../stores';
-import { getThemePack } from '../../../themes';
+import { deriveCustomThemeVars, getThemePack } from '../../../themes';
 import { registerBoardRaycast } from '../boardRaycastRef';
 import { AnimLayerV4 } from './AnimLayerV4';
 import { CameraRigV4 } from './CameraRigV4';
@@ -93,6 +93,11 @@ export function BattleSceneV4({
   const quality = useSettingsStore((s) => s.quality);
   const sceneTheme = useMemo(() => getThemePack(themeId).sceneTheme, [themeId]);
   const accentColor = themeId === 'custom-slate' ? customTheme.primary : '#c64d22';
+  const surfaceColor = themeId === 'custom-slate' ? customTheme.background : '#22201E';
+  const isLightTheme = useMemo(
+    () => themeId === 'custom-slate' && deriveCustomThemeVars(customTheme)['--cw-text'] === '#181614',
+    [customTheme, themeId],
+  );
   const unoActiveHandId = useMatchUiStore((s) => s.unoActiveHandId);
   const unoHoverZone = useMatchUiStore((s) => s.unoHoverZone);
   const unoOverDiscard = useMatchUiStore((s) => s.unoOverDiscard);
@@ -156,7 +161,14 @@ export function BattleSceneV4({
         gl={{ antialias: quality === 'high', powerPreference: 'high-performance' }}
       >
         <RaycastBridgeBinder />
-        <TableTheme3D view={view} themeId={sceneTheme} quality={quality} accentColor={accentColor} />
+        <TableTheme3D
+          view={view}
+          themeId={sceneTheme}
+          quality={quality}
+          accentColor={accentColor}
+          surfaceColor={surfaceColor}
+          isLightTheme={isLightTheme}
+        />
         <CameraRigV4
           view={view}
           cardPointerGuardRef={cardPointerGuardRef}

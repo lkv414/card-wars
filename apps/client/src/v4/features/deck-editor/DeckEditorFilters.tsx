@@ -1,0 +1,221 @@
+import { ArrowLeft, RotateCcw, Search, Star } from 'lucide-react';
+import type { HeroData, LandType } from '@card-wars/content';
+import type { CardType } from '@card-wars/domain';
+import { LAND_META } from '../../../decks/landImages';
+import { CardImage } from '../../shared/media';
+import { Button, Input, Panel, Switch } from '../../shared/ui';
+
+export type SortKey = 'cost' | 'attack' | 'defense' | 'name';
+export type CostFilterKey = 'all' | '0' | '1' | '2' | '3+';
+
+const FILTER_LANDS: LandType[] = ['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava', 'rainbow'];
+const CARD_TYPES: Array<{ id: 'all' | CardType; label: string }> = [
+  { id: 'all', label: 'Все' },
+  { id: 'creature', label: 'Существа' },
+  { id: 'building', label: 'Строения' },
+  { id: 'spell', label: 'Заклинания' },
+];
+const COST_OPTIONS: Array<{ id: CostFilterKey; label: string }> = [
+  { id: 'all', label: 'Любая' },
+  { id: '0', label: '0' },
+  { id: '1', label: '1' },
+  { id: '2', label: '2' },
+  { id: '3+', label: '3+' },
+];
+
+export interface DeckEditorFiltersProps {
+  hero: HeroData;
+  search: string;
+  onlyMyLands: boolean;
+  landFilter: LandType | 'all';
+  typeFilter: 'all' | CardType;
+  costFilter: CostFilterKey;
+  onlyFavorites: boolean;
+  sortBy: SortKey;
+  onBack?: () => void;
+  onOpenHeroPicker: () => void;
+  onSearchChange: (v: string) => void;
+  onOnlyMyLandsChange: (v: boolean) => void;
+  onLandFilterChange: (v: LandType | 'all') => void;
+  onTypeFilterChange: (v: 'all' | CardType) => void;
+  onCostFilterChange: (v: CostFilterKey) => void;
+  onOnlyFavoritesChange: (v: boolean) => void;
+  onSortChange: (v: SortKey) => void;
+  onReset: () => void;
+}
+
+export function DeckEditorFilters({
+  hero,
+  search,
+  onlyMyLands,
+  landFilter,
+  typeFilter,
+  costFilter,
+  onlyFavorites,
+  sortBy,
+  onBack,
+  onOpenHeroPicker,
+  onSearchChange,
+  onOnlyMyLandsChange,
+  onLandFilterChange,
+  onTypeFilterChange,
+  onCostFilterChange,
+  onOnlyFavoritesChange,
+  onSortChange,
+  onReset,
+}: DeckEditorFiltersProps) {
+  return (
+    <Panel padding="sm" className="flex flex-col gap-3 h-full min-h-0 overflow-hidden">
+      {onBack && (
+        <div className="shrink-0">
+          <Button variant="secondary" size="sm" onClick={onBack}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Назад
+          </Button>
+        </div>
+      )}
+
+      {/* Hero selector button */}
+      <button
+        type="button"
+        onClick={onOpenHeroPicker}
+        className="flex items-center gap-3 rounded-lg border border-cw-border bg-cw-surface-input p-2 text-left shrink-0 cursor-pointer hover:border-cw-focus transition-colors"
+      >
+        <CardImage
+          src={hero.image}
+          alt={hero.name}
+          quality="thumb"
+          priority
+          className="h-16 w-12 shrink-0 rounded-sm border border-cw-border"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] font-bold text-cw-text-muted">Герой (сменить)</div>
+          <div className="font-display text-sm font-bold text-cw-text truncate">{hero.name}</div>
+          {hero.ability?.text && (
+            <p className="m-0 mt-0.5 text-[11px] leading-snug text-cw-text-secondary line-clamp-2">
+              {hero.ability.text}
+            </p>
+          )}
+        </div>
+      </button>
+
+      <div className="cw-scroll flex-1 min-h-0 flex flex-col gap-3 pr-1">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-cw-text-muted" aria-hidden="true" />
+          <Input
+            compact
+            type="search"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Поиск карты..."
+            aria-label="Поиск карты"
+            className="pl-9"
+          />
+        </div>
+
+        <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer">
+          <span>Только мои земли</span>
+          <Switch checked={onlyMyLands} onCheckedChange={onOnlyMyLandsChange} />
+        </label>
+
+        <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text-secondary cursor-pointer">
+          <span className="inline-flex items-center gap-1">
+            <Star className="h-3.5 w-3.5 text-cw-warning" aria-hidden="true" />
+            Только избранные
+          </span>
+          <Switch checked={onlyFavorites} onCheckedChange={onOnlyFavoritesChange} />
+        </label>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-bold text-cw-text-muted">Земля</span>
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() => onLandFilterChange('all')}
+              className={`rounded-sm px-2 py-1 text-xs font-bold cursor-pointer ${
+                landFilter === 'all'
+                  ? 'bg-cw-primary text-cw-on-primary'
+                  : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+              }`}
+            >
+              Все
+            </button>
+            {FILTER_LANDS.map((lt) => (
+              <button
+                key={lt}
+                type="button"
+                onClick={() => onLandFilterChange(landFilter === lt ? 'all' : lt)}
+                className={`rounded-sm px-2 py-1 text-xs font-bold cursor-pointer ${
+                  landFilter === lt
+                    ? 'bg-cw-primary text-cw-on-primary'
+                    : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                }`}
+              >
+                {LAND_META[lt].shortLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-bold text-cw-text-muted">Тип карты</span>
+          <div className="grid grid-cols-2 gap-1">
+            {CARD_TYPES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onTypeFilterChange(t.id)}
+                className={`rounded-sm px-2 py-1.5 text-xs font-bold cursor-pointer ${
+                  typeFilter === t.id
+                    ? 'bg-cw-primary text-cw-on-primary'
+                    : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-bold text-cw-text-muted">Стоимость</span>
+          <div className="flex flex-wrap gap-1">
+            {COST_OPTIONS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => onCostFilterChange(c.id)}
+                className={`rounded-sm px-2.5 py-1 text-xs font-bold cursor-pointer cw-tabular ${
+                  costFilter === c.id
+                    ? 'bg-cw-primary text-cw-on-primary'
+                    : 'bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-bold text-cw-text-muted">Сортировка</span>
+          <select
+            value={sortBy}
+            onChange={(e) => onSortChange(e.target.value as SortKey)}
+            className="h-9 rounded-sm border border-cw-border bg-cw-surface-input px-2.5 text-xs font-bold text-cw-text"
+          >
+            <option value="cost">По цене</option>
+            <option value="attack">По атаке</option>
+            <option value="defense">По защите</option>
+            <option value="name">По имени</option>
+          </select>
+        </label>
+      </div>
+
+      <Button variant="ghost" size="sm" onClick={onReset} className="shrink-0">
+        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+        Сбросить фильтры
+      </Button>
+    </Panel>
+  );
+}

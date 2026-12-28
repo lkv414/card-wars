@@ -125,6 +125,51 @@ export function getEffectiveCopyLimit(
   return Math.min(CONFIG.copyLimit, poolLimits.get(cardId) ?? 0);
 }
 
+/** Counts cards missing from the pool and extra copies exceeding the summed pool limit. */
+export function auditDeckAgainstPool(
+  cardsList: readonly string[],
+  poolLimits: ReadonlyMap<string, number>,
+): { disallowed: number; overLimit: number } {
+  let disallowed = 0;
+  let overLimit = 0;
+  const counts = new Map<string, number>();
+
+  for (const cardId of cardsList) {
+    const maxAllowed = getEffectiveCopyLimit(cardId, poolLimits);
+    if (maxAllowed <= 0) {
+      disallowed += 1;
+      continue;
+    }
+    const next = (counts.get(cardId) ?? 0) + 1;
+    counts.set(cardId, next);
+    if (next > maxAllowed) {
+      overLimit += 1;
+    }
+  }
+
+  return { disallowed, overLimit };
+}
+
+/** Drops cards outside the pool and copies beyond the summed pool limit while keeping order. */
+export function trimCardsToPool(
+  cardsList: readonly string[],
+  poolLimits: ReadonlyMap<string, number>,
+): string[] {
+  const counts = new Map<string, number>();
+  const kept: string[] = [];
+
+  for (const cardId of cardsList) {
+    const maxAllowed = getEffectiveCopyLimit(cardId, poolLimits);
+    if (maxAllowed <= 0) continue;
+    const seen = counts.get(cardId) ?? 0;
+    if (seen >= maxAllowed) continue;
+    counts.set(cardId, seen + 1);
+    kept.push(cardId);
+  }
+
+  return kept;
+}
+
 export function toLobbyDeck(deck: SavedDeck): LobbyDeck {
   return {
     heroId: deck.heroId,

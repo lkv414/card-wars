@@ -133,7 +133,7 @@ export function DeckEditorFilters({
 
         <label
           className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0"
-          title="Показать только карты из 5 базовых физических наборов"
+          title="Только карты и суммарные лимиты копий по деклистам 5 физических наборов"
         >
           <span className="truncate">5 наборов</span>
           <Switch checked={onlyFiveSets} onCheckedChange={onOnlyFiveSetsChange} />

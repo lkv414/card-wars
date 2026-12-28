@@ -4,7 +4,7 @@ import { FIVE_SETS_CARD_POOL, cards as allCards, catalog, heroes, type CardData,
 type CardType = CardData['type'];
 import { CONFIG } from '@card-wars/protocol';
 import { ArrowLeft, Check, Crown, Layers, Search } from 'lucide-react';
-import type { SavedDeck } from '../../../decks';
+import { getEffectiveCopyLimit, trimCardsToPool, type SavedDeck } from '../../../decks';
 import { buildSmartDeck, loadSmartDeckData } from '../../../decks/smartDeck';
 import { soundEngine } from '../../../sound/SoundEngine';
 import { useProfileStore } from '../../stores';
@@ -120,14 +120,19 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     [draft.cards, draft.lands],
   );
 
+  const activePoolLimits = onlyFiveSets ? FIVE_SETS_CARD_POOL : null;
+
   const addCard = (cardId: string) => {
     const qty = counts.get(cardId) ?? 0;
-    const maxCopies = onlyFiveSets
-      ? Math.min(CONFIG.copyLimit, FIVE_SETS_CARD_POOL.get(cardId) ?? 0)
-      : CONFIG.copyLimit;
+    const maxCopies = getEffectiveCopyLimit(cardId, activePoolLimits);
     if (qty >= maxCopies) return;
     soundEngine.playCardSelect();
     setDraft((d) => ({ ...d, cards: [...d.cards, cardId] }));
+  };
+
+  const handleTrimToPool = () => {
+    soundEngine.playButtonClick();
+    setDraft((d) => ({ ...d, cards: trimCardsToPool(d.cards, FIVE_SETS_CARD_POOL) }));
   };
 
   const removeOne = (cardId: string) => {
@@ -180,6 +185,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         heroId: draft.heroId,
         lands: draft.lands,
         lockHeroAndLands: smartFillLock,
+        poolLimits: activePoolLimits,
       });
       setDraft((d) => ({
         ...d,
@@ -283,6 +289,8 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           cardsList={draft.cards}
           unplayableCount={unplayableCount}
           isValid={isValid}
+          physicalPoolLimits={activePoolLimits}
+          onTrimToPool={handleTrimToPool}
           onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
           onAddCard={addCard}
           onRemoveOne={removeOne}
@@ -307,7 +315,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             cards={filteredCards}
             counts={counts}
             favoriteSet={favoriteSet}
-            physicalPoolLimits={onlyFiveSets ? FIVE_SETS_CARD_POOL : null}
+            physicalPoolLimits={activePoolLimits}
             onOpenLandSlot={setOpenLandSlot}
             onSwapLands={swapLands}
             onAddCard={addCard}
@@ -321,6 +329,8 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             cardsList={draft.cards}
             unplayableCount={unplayableCount}
             isValid={isValid}
+            physicalPoolLimits={activePoolLimits}
+            onTrimToPool={handleTrimToPool}
             onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
             onAddCard={addCard}
             onRemoveOne={removeOne}
@@ -386,6 +396,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         smartFillOpen={smartFillOpen}
         smartFillLockLands={smartFillLock}
         smartFillBusy={smartFillBusy}
+        onlyFiveSets={onlyFiveSets}
         onToggleSmartFillLock={setSmartFillLock}
         onCloseSmartFill={() => setSmartFillOpen(false)}
         onConfirmSmartFill={() => void handleSmartFill()}

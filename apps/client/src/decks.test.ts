@@ -3,11 +3,13 @@ import { CONFIG } from '@card-wars/protocol';
 import { FIVE_SETS_CARD_POOL, lands as catalogLands, type LandType } from '@card-wars/content';
 import {
   OFFICIAL_SAVED_DECKS,
+  auditDeckAgainstPool,
   decodeDeckCode,
   encodeDeckCode,
   getEffectiveCopyLimit,
   isOfficialDeckId,
   newDeck,
+  trimCardsToPool,
   validateSavedDeck,
   type SavedDeck,
 } from './decks';
@@ -255,5 +257,38 @@ describe('official decks and 5-sets pool limits', () => {
     expect(getEffectiveCopyLimit('bloody-keep-d1c29e1', FIVE_SETS_CARD_POOL)).toBe(CONFIG.copyLimit);
     expect(getEffectiveCopyLimit('molten-ritualist-332f3c6', FIVE_SETS_CARD_POOL)).toBe(0);
     expect(getEffectiveCopyLimit('molten-ritualist-332f3c6', null)).toBe(CONFIG.copyLimit);
+  });
+
+  it('sums copies across multiple sets and audits/trims decks while preserving insertion order', () => {
+    // Simulated card appearing 1x in 3 different sets -> sum 3 -> effective limit 3.
+    const customPool = new Map<string, number>([
+      ['shared-three', 1 + 1 + 1],
+      ['single-only', 1],
+      ['double-only', 2],
+      ['many-copies', 7],
+    ]);
+    expect(getEffectiveCopyLimit('shared-three', customPool)).toBe(3);
+    expect(getEffectiveCopyLimit('single-only', customPool)).toBe(1);
+    expect(getEffectiveCopyLimit('double-only', customPool)).toBe(2);
+    expect(getEffectiveCopyLimit('many-copies', customPool)).toBe(CONFIG.copyLimit);
+
+    const draft = [
+      'single-only',
+      'outside-set',
+      'shared-three',
+      'single-only',
+      'shared-three',
+      'double-only',
+      'shared-three',
+      'shared-three',
+    ];
+    expect(auditDeckAgainstPool(draft, customPool)).toEqual({ disallowed: 1, overLimit: 2 });
+    expect(trimCardsToPool(draft, customPool)).toEqual([
+      'single-only',
+      'shared-three',
+      'shared-three',
+      'double-only',
+      'shared-three',
+    ]);
   });
 });

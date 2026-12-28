@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { catalog } from '@card-wars/content';
 import { CONFIG } from '@card-wars/protocol';
 import { Check, Grid, List, Minus, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { auditDeckAgainstPool, getEffectiveCopyLimit } from '../../../decks';
 import { CardImage } from '../../shared/media';
 import { Button, Input, Panel } from '../../shared/ui';
 import { computeDeckSummary } from '../decks/deckSummary';
@@ -11,6 +12,8 @@ export interface DeckEditorDeckPanelProps {
   cardsList: string[];
   unplayableCount: number;
   isValid: boolean;
+  physicalPoolLimits?: ReadonlyMap<string, number> | null;
+  onTrimToPool?: () => void;
   onNameChange: (name: string) => void;
   onAddCard: (cardId: string) => void;
   onRemoveOne: (cardId: string) => void;
@@ -26,6 +29,8 @@ export function DeckEditorDeckPanel({
   cardsList,
   unplayableCount,
   isValid,
+  physicalPoolLimits,
+  onTrimToPool,
   onNameChange,
   onAddCard,
   onRemoveOne,
@@ -50,16 +55,27 @@ export function DeckEditorDeckPanel({
     }));
   }, [cardsList]);
 
-  const orderedCards = useMemo(
-    () =>
-      cardsList.map((cardId, index) => ({
+  const poolAudit = useMemo(
+    () => (physicalPoolLimits ? auditDeckAgainstPool(cardsList, physicalPoolLimits) : null),
+    [cardsList, physicalPoolLimits],
+  );
+  const poolExcessCount = poolAudit ? poolAudit.disallowed + poolAudit.overLimit : 0;
+
+  const orderedCards = useMemo(() => {
+    const seen = new Map<string, number>();
+    return cardsList.map((cardId, index) => {
+      const occurrence = (seen.get(cardId) ?? 0) + 1;
+      seen.set(cardId, occurrence);
+      const maxCopies = getEffectiveCopyLimit(cardId, physicalPoolLimits);
+      return {
         key: `${index}-${cardId}`,
         index,
         cardId,
         card: catalog.getCard(cardId),
-      })),
-    [cardsList],
-  );
+        overPoolLimit: Boolean(physicalPoolLimits && occurrence > maxCopies),
+      };
+    });
+  }, [cardsList, physicalPoolLimits]);
 
   return (
     <Panel padding="sm" className="cw-editor-panel flex flex-col gap-1.5 lg:gap-3 h-full min-h-0 overflow-hidden min-w-0">
@@ -117,6 +133,23 @@ export function DeckEditorDeckPanel({
             Нет земли для {unplayableCount} карт
           </p>
         )}
+
+        {poolAudit && poolExcessCount > 0 && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-cw-danger/40 bg-cw-danger/10 px-2 py-1 text-[10px] lg:text-xs font-semibold text-cw-danger">
+            <span className="min-w-0 truncate cw-tabular">
+              Вне лимита 5 наборов: {poolExcessCount}
+            </span>
+            {onTrimToPool && (
+              <button
+                type="button"
+                onClick={onTrimToPool}
+                className="shrink-0 rounded-sm bg-cw-danger px-2 py-0.5 text-[10px] font-bold text-cw-on-primary cursor-pointer hover:opacity-90"
+              >
+                Подогнать
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="cw-scroll flex-1 min-h-0 pr-1">
@@ -126,54 +159,77 @@ export function DeckEditorDeckPanel({
           </p>
         ) : viewMode === 'list' ? (
           <div className="flex flex-col gap-1">
-            {grouped.map(({ cardId, qty, card }) => (
-              <div
-                key={cardId}
-                className="flex items-center gap-2 rounded-md bg-cw-surface-input px-2 py-1.5"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-cw-surface-elevated text-xs font-bold text-cw-text cw-tabular">
-                  {card?.cost ?? 0}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onInspectCard(cardId)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    onInspectCard(cardId);
-                  }}
-                  className="flex-1 min-w-0 text-left text-xs font-bold text-cw-text hover:text-cw-focus truncate cursor-pointer"
+            {grouped.map(({ cardId, qty, card }) => {
+              const maxCopies = getEffectiveCopyLimit(cardId, physicalPoolLimits);
+              const isOverLimit = Boolean(physicalPoolLimits && qty > maxCopies);
+              const poolTotal = physicalPoolLimits ? (physicalPoolLimits.get(cardId) ?? 0) : null;
+              return (
+                <div
+                  key={cardId}
+                  className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${
+                    isOverLimit
+                      ? 'bg-cw-danger/10 border border-cw-danger/40'
+                      : 'bg-cw-surface-input'
+                  }`}
                 >
-                  {card?.name ?? cardId}
-                </button>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label={`Убрать ${card?.name ?? cardId}`}
-                    onClick={() => onRemoveOne(cardId)}
-                    className="flex h-6 w-6 items-center justify-center rounded-sm bg-cw-secondary text-cw-text hover:bg-cw-secondary-hover cursor-pointer"
-                  >
-                    <Minus className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <span className="w-4 text-center text-xs font-bold text-cw-text cw-tabular">
-                    {qty}
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-cw-surface-elevated text-xs font-bold text-cw-text cw-tabular">
+                    {card?.cost ?? 0}
                   </span>
                   <button
                     type="button"
-                    disabled={qty >= CONFIG.copyLimit}
-                    aria-label={`Добавить ещё ${card?.name ?? cardId}`}
-                    onClick={() => onAddCard(cardId)}
-                    className="flex h-6 w-6 items-center justify-center rounded-sm bg-cw-secondary text-cw-text hover:bg-cw-secondary-hover disabled:opacity-35 cursor-pointer"
+                    onClick={() => onInspectCard(cardId)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      onInspectCard(cardId);
+                    }}
+                    className="flex-1 min-w-0 text-left text-xs font-bold text-cw-text hover:text-cw-focus truncate cursor-pointer"
                   >
-                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    {card?.name ?? cardId}
                   </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Убрать ${card?.name ?? cardId}`}
+                      onClick={() => onRemoveOne(cardId)}
+                      className="flex h-6 w-6 items-center justify-center rounded-sm bg-cw-secondary text-cw-text hover:bg-cw-secondary-hover cursor-pointer"
+                    >
+                      <Minus className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                    <span
+                      className={`text-center text-xs font-bold cw-tabular ${
+                        physicalPoolLimits ? 'min-w-7' : 'w-4'
+                      } ${isOverLimit ? 'text-cw-danger' : 'text-cw-text'}`}
+                      title={
+                        poolTotal !== null
+                          ? `В колоде: ${qty} из ${maxCopies} (суммарно в 5 наборах: ${poolTotal})`
+                          : undefined
+                      }
+                    >
+                      {physicalPoolLimits ? `${qty}/${maxCopies}` : qty}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={qty >= maxCopies}
+                      aria-label={`Добавить ещё ${card?.name ?? cardId}`}
+                      onClick={() => onAddCard(cardId)}
+                      className="flex h-6 w-6 items-center justify-center rounded-sm bg-cw-secondary text-cw-text hover:bg-cw-secondary-hover disabled:opacity-35 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="grid grid-cols-4 gap-1">
-            {orderedCards.map(({ key, index, cardId, card }) => (
-              <div key={key} className="relative rounded-md overflow-hidden border border-cw-border bg-cw-surface-input">
+            {orderedCards.map(({ key, index, cardId, card, overPoolLimit }) => (
+              <div
+                key={key}
+                className={`relative rounded-md overflow-hidden border bg-cw-surface-input ${
+                  overPoolLimit ? 'border-cw-danger ring-1 ring-cw-danger' : 'border-cw-border'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => (onRemoveAt ? onRemoveAt(index) : onRemoveOne(cardId))}
@@ -182,7 +238,11 @@ export function DeckEditorDeckPanel({
                     onInspectCard(cardId);
                   }}
                   className="block w-full cursor-pointer"
-                  title="Нажмите, чтобы убрать копию"
+                  title={
+                    overPoolLimit
+                      ? 'Сверх лимита 5 наборов — нажмите, чтобы убрать'
+                      : 'Нажмите, чтобы убрать копию'
+                  }
                 >
                   <CardImage
                     src={card?.image}

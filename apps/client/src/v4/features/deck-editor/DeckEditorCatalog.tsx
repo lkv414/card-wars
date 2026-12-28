@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { CardData, LandType } from '@card-wars/content';
-import { CONFIG } from '@card-wars/protocol';
 import { ChevronLeft, ChevronRight, Search, Star } from 'lucide-react';
+import { getEffectiveCopyLimit } from '../../../decks';
 import { LAND_META, resolveLandImageUrl } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import { Panel } from '../../shared/ui';
@@ -184,11 +184,14 @@ export function DeckEditorCatalog({
                   >
                     {rowCards.map((card) => {
                       const inDeck = counts.get(card.id) ?? 0;
-                      const maxCopies = physicalPoolLimits
-                        ? Math.min(CONFIG.copyLimit, physicalPoolLimits.get(card.id) ?? 0)
-                        : CONFIG.copyLimit;
+                      const maxCopies = getEffectiveCopyLimit(card.id, physicalPoolLimits);
+                      const poolTotal = physicalPoolLimits ? (physicalPoolLimits.get(card.id) ?? 0) : null;
                       const isMax = inDeck >= maxCopies;
                       const isFav = favoriteSet.has(card.id);
+                      const limitTitle =
+                        poolTotal !== null
+                          ? `В колоде: ${inDeck} из ${maxCopies} (суммарно в 5 наборах: ${poolTotal})`
+                          : `В колоде: ${inDeck} из ${maxCopies}`;
 
                       return (
                         <div
@@ -221,10 +224,14 @@ export function DeckEditorCatalog({
                               {card.name}
                             </span>
                             <div className="flex items-center gap-0.5 shrink-0">
-                              {inDeck > 0 && (
+                              {(inDeck > 0 || physicalPoolLimits) && (
                                 <span
-                                  className="rounded-sm bg-cw-primary px-1 py-0.5 text-[10px] font-bold leading-none text-cw-on-primary cw-tabular"
-                                  title={`В колоде: ${inDeck} из ${maxCopies}`}
+                                  className={`rounded-sm px-1 py-0.5 text-[10px] font-bold leading-none cw-tabular ${
+                                    inDeck > 0
+                                      ? 'bg-cw-primary text-cw-on-primary'
+                                      : 'bg-cw-surface-elevated text-cw-text-secondary border border-cw-border'
+                                  }`}
+                                  title={limitTitle}
                                 >
                                   {inDeck}/{maxCopies}
                                 </span>

@@ -28,6 +28,7 @@ export interface DeckEditorModalsProps {
   smartFillOpen: boolean;
   smartFillLockLands: boolean;
   smartFillBusy: boolean;
+  onlyFiveSets?: boolean;
   onToggleSmartFillLock: (v: boolean) => void;
   onCloseSmartFill: () => void;
   onConfirmSmartFill: () => void;
@@ -56,6 +57,7 @@ export function DeckEditorModals({
   smartFillOpen,
   smartFillLockLands,
   smartFillBusy,
+  onlyFiveSets = false,
   onToggleSmartFillLock,
   onCloseSmartFill,
   onConfirmSmartFill,
@@ -239,6 +241,11 @@ export function DeckEditorModals({
           <p className="m-0">
             Автоматически подберёт синергичную колоду на 40 карт под выбранного героя.
           </p>
+          {onlyFiveSets && (
+            <p className="m-0 rounded-md border border-cw-border bg-cw-surface-input px-2.5 py-1.5 text-xs font-semibold text-cw-text-secondary">
+              Активен режим «5 наборов» — будут использоваться только карты и суммарные лимиты копий из 5 наборов.
+            </p>
+          )}
           <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text cursor-pointer">
             <span>Не менять текущие 4 земли</span>
             <Switch checked={smartFillLockLands} onCheckedChange={onToggleSmartFillLock} />

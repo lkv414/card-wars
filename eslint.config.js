@@ -54,6 +54,13 @@ export default tseslint.config(
     },
   },
   {
+    // Offline bot Web Worker engine legitimately executes @card-wars/domain locally.
+    files: ['apps/client/src/v4/transport/LocalMatchEngine.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
+    },
+  },
+  {
     files: ['packages/domain/src/**/*.ts'],
     rules: {
       'no-restricted-imports': [

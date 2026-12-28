@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { FIVE_SETS_CARD_POOL, cards as allCards, catalog, heroes, type LandType } from '@card-wars/content';
-import type { CardType } from '@card-wars/domain';
+import { FIVE_SETS_CARD_POOL, cards as allCards, catalog, heroes, type CardData, type LandType } from '@card-wars/content';
+
+type CardType = CardData['type'];
 import { CONFIG } from '@card-wars/protocol';
 import { ArrowLeft, Check, Crown, Layers, Search } from 'lucide-react';
 import type { SavedDeck } from '../../../decks';

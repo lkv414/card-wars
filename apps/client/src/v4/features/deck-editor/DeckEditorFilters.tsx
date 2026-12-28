@@ -1,6 +1,7 @@
 import { ArrowLeft, RotateCcw, Search, Star } from 'lucide-react';
-import type { HeroData, LandType } from '@card-wars/content';
-import type { CardType } from '@card-wars/domain';
+import type { CardData, HeroData, LandType } from '@card-wars/content';
+
+type CardType = CardData['type'];
 import { LAND_META } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import { Button, Input, Panel, Switch } from '../../shared/ui';

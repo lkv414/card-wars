@@ -45,7 +45,7 @@ const MAX_BRANCHES = 8;
 const MAX_EVALS = 56;
 const TIME_BUDGET_MS = 20;
 const MASKED_RNG_SEED = 0x51f15e;
-const POLICY_VALUE_WEIGHT = 45;
+const POLICY_VALUE_WEIGHT = 70;
 
 export interface PlanBotOptions {
   policyModel?: LoadedPolicyModel | null;
@@ -59,8 +59,14 @@ function blendPolicyValue(
   deps: BotDeps,
   policyModel: LoadedPolicyModel | null,
   valueWeight: number = POLICY_VALUE_WEIGHT,
+  deadlineMs?: number,
 ): number {
-  if (!policyModel || Math.abs(baseScore) >= 50_000 || state.status !== 'running') {
+  if (
+    !policyModel ||
+    Math.abs(baseScore) >= 50_000 ||
+    state.status !== 'running' ||
+    (deadlineMs !== undefined && performance.now() >= deadlineMs)
+  ) {
     return baseScore;
   }
   const view = viewFor(deps, state, botId);
@@ -1078,7 +1084,7 @@ export function planBotCandidates(
       if (!res.ok) continue;
       const settled = resolveImmediateOwnPendings(res.state, botId, deps, 2, initialDeckCount, deadlineMs);
       const rawScore = evaluateStateForBot(settled, botId, deps, initialDeckCount);
-      const score = blendPolicyValue(rawScore, settled, botId, deps, policyModel, valueWeight);
+      const score = blendPolicyValue(rawScore, settled, botId, deps, policyModel, valueWeight, deadlineMs);
       scored.push({ cmd, score, idx: i, settled });
     }
     if (scored.length === 0) return orderedHeuristic;
@@ -1094,7 +1100,7 @@ export function planBotCandidates(
         const entry = scored[i]!;
         if (entry.settled.status === 'running' && entry.settled.phase === 'main' && entry.settled.pending === null) {
           const simScore = simulateEndOfTurn(entry.settled, botId, deps, initialDeckCount, deadlineMs);
-          entry.score = blendPolicyValue(simScore, entry.settled, botId, deps, policyModel, valueWeight);
+          entry.score = blendPolicyValue(simScore, entry.settled, botId, deps, policyModel, valueWeight, deadlineMs);
         }
       }
       scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
@@ -1125,6 +1131,7 @@ export function planBotCandidates(
     deps,
     policyModel,
     valueWeight,
+    deadlineMs,
   );
   let evals = 0;
   let foundTerminalWin = baselineScore >= 90_000;
@@ -1164,7 +1171,7 @@ export function planBotCandidates(
     if (!res.ok) continue;
     const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount, deadlineMs);
     const rawScore = evaluateStateForBot(childState, botId, deps, initialDeckCount);
-    const score = blendPolicyValue(rawScore, childState, botId, deps, policyModel, valueWeight);
+    const score = blendPolicyValue(rawScore, childState, botId, deps, policyModel, valueWeight, deadlineMs);
     evals++;
     recordLeaf(cmd, childState, score);
     if (
@@ -1216,7 +1223,7 @@ export function planBotCandidates(
         if (!res.ok) continue;
         const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount, deadlineMs);
         const rawScore = evaluateStateForBot(childState, botId, deps, initialDeckCount);
-        const score = blendPolicyValue(rawScore, childState, botId, deps, policyModel, valueWeight);
+        const score = blendPolicyValue(rawScore, childState, botId, deps, policyModel, valueWeight, deadlineMs);
         evals++;
         recordLeaf(node.firstCmd, childState, score);
         if (

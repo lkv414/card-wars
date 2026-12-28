@@ -16,6 +16,7 @@ import {
 } from './bot-policy-spec';
 import {
   evaluatePolicy,
+  getActivePolicyModel,
   loadQuantizedPolicy,
   type QuantizedMatrixJSON,
   type QuantizedPolicyModelJSON,
@@ -236,5 +237,34 @@ describe('bot-policy-spec & bot-policy (int8)', () => {
     const planned = planBotCandidates(state, 'p1', view, deps, { policyModel: model });
     expect(planned.length).toBeGreaterThan(0);
     expect(planned[0]!.player).toBe('p1');
+  });
+
+  it('loads the real bundled master int8 policy model cleanly (< 2 ms, matching vocabHash)', () => {
+    const model = getActivePolicyModel();
+    expect(model).not.toBeNull();
+    expect(model!.vocabHash).toBe(DEFAULT_CARD_VOCAB.vocabHash);
+    expect(model!.vocabSize).toBe(DEFAULT_CARD_VOCAB.vocabSize);
+
+    let state = newMatch(123);
+    for (const pid of state.order) {
+      const r = applyCommand(state, { type: 'keep_hand', player: pid }, deps);
+      if (r.ok) state = r.state;
+    }
+    const view = viewFor(deps, state, 'p1');
+    const cands = decideBotCandidates(view, deps);
+    const obs = encodeObservation(view, deps);
+    const encCands = encodeCandidates(view, cands, deps);
+
+    evaluatePolicy(model!, obs, encCands);
+    const t0 = performance.now();
+    let last = evaluatePolicy(model!, obs, encCands);
+    for (let i = 0; i < 49; i++) {
+      last = evaluatePolicy(model!, obs, encCands);
+    }
+    const avgMs = (performance.now() - t0) / 50;
+    expect(avgMs).toBeLessThan(2.0);
+    expect([...last.logits].every(Number.isFinite)).toBe(true);
+    expect(last.value).toBeGreaterThanOrEqual(-1);
+    expect(last.value).toBeLessThanOrEqual(1);
   });
 });

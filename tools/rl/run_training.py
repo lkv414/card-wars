@@ -135,11 +135,14 @@ def main() -> None:
     ap.add_argument("--run-name", default="master_v1")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--slots", type=int, default=12)
+    ap.add_argument("--batch-games", type=int, default=0)
+    ap.add_argument("--minibatch", type=int, default=256)
     ap.add_argument("--base-dir", default="")
     ap.add_argument("--resume", action="store_true")
     args = ap.parse_args()
 
     cfg = PRESETS[args.preset]
+    batch_games = args.batch_games if args.batch_games > 0 else int(cfg["s2_batch_games"])
     repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     rl_dir = os.path.dirname(os.path.abspath(__file__))
     default_base = (
@@ -243,7 +246,8 @@ def main() -> None:
                 "--total-games", str(cfg["s2_ppo_games"]),
                 "--workers", str(args.workers),
                 "--slots", str(args.slots),
-                "--batch-games", str(cfg["s2_batch_games"]),
+                "--batch-games", str(batch_games),
+                "--minibatch", str(args.minibatch),
                 "--eval-every", str(cfg["s2_eval_every"]),
                 "--eval-games", str(cfg["s2_eval_games"]),
                 "--lr", "3e-4",
@@ -333,7 +337,8 @@ def main() -> None:
                 "--workers", str(args.workers),
                 "--slots", str(args.slots),
                 "--planner-slots", "1",
-                "--batch-games", str(cfg["s2_batch_games"]),
+                "--batch-games", str(batch_games),
+                "--minibatch", str(args.minibatch),
                 "--eval-every", str(cfg["s3a_eval_every"]),
                 "--eval-games", str(cfg["s3a_eval_games"]),
                 "--lr", "1.5e-4",
@@ -410,7 +415,8 @@ def main() -> None:
                     "--workers", str(args.workers),
                     "--slots", str(args.slots),
                     "--planner-slots", "2",
-                    "--batch-games", str(cfg["s2_batch_games"]),
+                    "--batch-games", str(batch_games),
+                    "--minibatch", str(args.minibatch),
                     "--eval-every", str(cfg["s3b_eval_every"]),
                     "--eval-games", str(cfg["s3b_eval_games"]),
                     "--lr", "1e-4",

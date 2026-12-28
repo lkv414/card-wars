@@ -1,4 +1,5 @@
 import type { Command, PlayerView } from '@card-wars/protocol';
+import rawPolicyWeights from './bot-policy-weights.json' with { type: 'json' };
 import type { BotDeps } from './bot';
 import {
   CAND_DIM,
@@ -397,12 +398,27 @@ export function evaluatePolicyForView(
 }
 
 let activePolicyModel: LoadedPolicyModel | null = null;
+let policyModelLoaded = false;
+let policyModelOverriddenForTests = false;
 
-/** Returns the active trained policy model, or null if Stage 2 weights are not yet enabled. */
+/** Returns the active trained int8 policy model (lazily loaded from bot-policy-weights.json). */
 export function getActivePolicyModel(): LoadedPolicyModel | null {
+  if (policyModelOverriddenForTests) return activePolicyModel;
+  if (!policyModelLoaded) {
+    policyModelLoaded = true;
+    activePolicyModel = loadQuantizedPolicy(
+      rawPolicyWeights as unknown as QuantizedPolicyModelJSON,
+      DEFAULT_CARD_VOCAB,
+    );
+  }
   return activePolicyModel;
 }
 
 export function setActivePolicyModelForTests(model: LoadedPolicyModel | null): void {
+  policyModelOverriddenForTests = true;
   activePolicyModel = model;
+}
+
+export function resetActivePolicyModelForTests(): void {
+  policyModelOverriddenForTests = false;
 }

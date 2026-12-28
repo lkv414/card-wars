@@ -1,7 +1,12 @@
-import { useMemo, useState } from 'react';
-import { FIVE_SETS_CARD_POOL, cards as allCards, catalog, heroes, type CardData, type LandType } from '@card-wars/content';
-
-type CardType = CardData['type'];
+import { useDeferredValue, useMemo, useState } from 'react';
+import {
+  buildSetCardPool,
+  cards as allCards,
+  catalog,
+  FIVE_SETS_CARD_POOL,
+  heroes,
+  type LandType,
+} from '@card-wars/content';
 import { CONFIG } from '@card-wars/protocol';
 import { ArrowLeft, Check, Crown, Layers, Search } from 'lucide-react';
 import { getEffectiveCopyLimit, trimCardsToPool, type SavedDeck } from '../../../decks';
@@ -13,7 +18,18 @@ import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '../../shared/u
 import { countUnplayableCards } from '../decks/deckSummary';
 import { DeckEditorCatalog } from './DeckEditorCatalog';
 import { DeckEditorDeckPanel } from './DeckEditorDeckPanel';
-import { DeckEditorFilters, type CostFilterKey, type SortKey } from './DeckEditorFilters';
+import { DeckEditorFilters } from './DeckEditorFilters';
+import {
+  countActiveFilters,
+  filterAndSortCatalogCards,
+  type AtkFilterKey,
+  type BaseCardType,
+  type CostFilterKey,
+  type DeckEditorFilterCriteria,
+  type DefFilterKey,
+  type MechanicFilterKey,
+  type SortKey,
+} from './deckEditorFiltersLogic';
 import { DeckEditorModals } from './DeckEditorModals';
 
 export interface DeckEditorV4Props {
@@ -46,13 +62,20 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
 
   const [mobileTab, setMobileTab] = useState<'catalog' | 'deck' | 'filters'>('catalog');
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [onlyMyLands, setOnlyMyLands] = useState(true);
   const [onlyFiveSets, setOnlyFiveSets] = useState(false);
-  const [landFilter, setLandFilter] = useState<LandType | 'all'>('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | CardType>('all');
+  const [fiveSetsBoxId, setFiveSetsBoxId] = useState('all');
+  const [selectedLands, setSelectedLands] = useState<LandType[]>([]);
+  const [selectedTypes, setSelectedTypes] = useState<BaseCardType[]>([]);
   const [costFilter, setCostFilter] = useState<CostFilterKey>('all');
+  const [atkFilter, setAtkFilter] = useState<AtkFilterKey>('all');
+  const [defFilter, setDefFilter] = useState<DefFilterKey>('all');
+  const [floopOnly, setFloopOnly] = useState(false);
+  const [onlyInDeck, setOnlyInDeck] = useState(false);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [sortBy, setSortBy] = useState<SortKey>('cost');
+  const [mechanicFilter, setMechanicFilter] = useState<MechanicFilterKey>('all');
+  const [sortBy, setSortBy] = useState<SortKey>('default');
 
   const [heroPickerOpen, setHeroPickerOpen] = useState(false);
   const [openLandSlot, setOpenLandSlot] = useState<number | null>(null);
@@ -83,44 +106,67 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     return map;
   }, [draft.cards]);
 
-  const filteredCards = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const myLands = new Set(draft.lands);
+  const activePoolLimits = useMemo(() => {
+    if (!onlyFiveSets) return null;
+    if (fiveSetsBoxId === 'all') return FIVE_SETS_CARD_POOL;
+    return buildSetCardPool([fiveSetsBoxId]);
+  }, [onlyFiveSets, fiveSetsBoxId]);
 
-    const list = allCards.filter((c) => {
-      if (c.type === 'companion') return false;
-      if (onlyMyLands && c.landType !== 'rainbow' && !myLands.has(c.landType)) return false;
-      if (onlyFiveSets && !FIVE_SETS_CARD_POOL.has(c.id)) return false;
-      if (landFilter !== 'all' && c.landType !== landFilter) return false;
-      if (typeFilter !== 'all' && c.type !== typeFilter) return false;
-      if (onlyFavorites && !favoriteSet.has(c.id)) return false;
-      if (costFilter === '0' && c.cost !== 0) return false;
-      if (costFilter === '1' && c.cost !== 1) return false;
-      if (costFilter === '2' && c.cost !== 2) return false;
-      if (costFilter === '3+' && c.cost < 3) return false;
-      if (q) {
-        const hay = `${c.name} ${c.description ?? ''} ${(c.abilities ?? []).map((a) => a.text).join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+  const filterCriteria: DeckEditorFilterCriteria = useMemo(
+    () => ({
+      search: deferredSearch,
+      onlyMyLands,
+      onlyFiveSets,
+      fiveSetsBoxId,
+      selectedLands,
+      selectedTypes,
+      costFilter,
+      atkFilter,
+      defFilter,
+      floopOnly,
+      onlyInDeck,
+      onlyFavorites,
+      mechanicFilter,
+      sortBy,
+    }),
+    [
+      deferredSearch,
+      onlyMyLands,
+      onlyFiveSets,
+      fiveSetsBoxId,
+      selectedLands,
+      selectedTypes,
+      costFilter,
+      atkFilter,
+      defFilter,
+      floopOnly,
+      onlyInDeck,
+      onlyFavorites,
+      mechanicFilter,
+      sortBy,
+    ],
+  );
 
-    list.sort((a, b) => {
-      if (sortBy === 'name') return a.name.localeCompare(b.name, 'ru');
-      if (sortBy === 'attack') return (b.attack ?? -1) - (a.attack ?? -1) || a.cost - b.cost;
-      if (sortBy === 'defense') return (b.defense ?? -1) - (a.defense ?? -1) || a.cost - b.cost;
-      return a.cost - b.cost || a.name.localeCompare(b.name, 'ru');
-    });
+  const filteredCards = useMemo(
+    () =>
+      filterAndSortCatalogCards(allCards, filterCriteria, {
+        deckLands: draft.lands,
+        activePoolLimits,
+        deckCounts: counts,
+        favoriteSet,
+      }),
+    [filterCriteria, draft.lands, activePoolLimits, counts, favoriteSet],
+  );
 
-    return list;
-  }, [search, onlyMyLands, onlyFiveSets, draft.lands, landFilter, typeFilter, costFilter, onlyFavorites, favoriteSet, sortBy]);
+  const activeFilterCount = useMemo(
+    () => countActiveFilters({ ...filterCriteria, search }),
+    [filterCriteria, search],
+  );
 
   const unplayableCount = useMemo(
     () => countUnplayableCards(draft.cards, draft.lands),
     [draft.cards, draft.lands],
   );
-
-  const activePoolLimits = onlyFiveSets ? FIVE_SETS_CARD_POOL : null;
 
   const addCard = (cardId: string) => {
     const qty = counts.get(cardId) ?? 0;
@@ -131,8 +177,9 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   };
 
   const handleTrimToPool = () => {
+    if (!activePoolLimits) return;
     soundEngine.playButtonClick();
-    setDraft((d) => ({ ...d, cards: trimCardsToPool(d.cards, FIVE_SETS_CARD_POOL) }));
+    setDraft((d) => ({ ...d, cards: trimCardsToPool(d.cards, activePoolLimits) }));
   };
 
   const removeOne = (cardId: string) => {
@@ -212,15 +259,33 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     });
   };
 
+  const toggleLand = (lt: LandType) => {
+    setSelectedLands((prev) =>
+      prev.includes(lt) ? prev.filter((item) => item !== lt) : [...prev, lt],
+    );
+  };
+
+  const toggleType = (t: BaseCardType) => {
+    setSelectedTypes((prev) =>
+      prev.includes(t) ? prev.filter((item) => item !== t) : [...prev, t],
+    );
+  };
+
   const resetFilters = () => {
     setSearch('');
     setOnlyMyLands(true);
     setOnlyFiveSets(false);
-    setLandFilter('all');
-    setTypeFilter('all');
+    setFiveSetsBoxId('all');
+    setSelectedLands([]);
+    setSelectedTypes([]);
     setCostFilter('all');
+    setAtkFilter('all');
+    setDefFilter('all');
+    setFloopOnly(false);
+    setOnlyInDeck(false);
     setOnlyFavorites(false);
-    setSortBy('cost');
+    setMechanicFilter('all');
+    setSortBy('default');
   };
 
   return (
@@ -251,21 +316,36 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           search={search}
           onlyMyLands={onlyMyLands}
           onlyFiveSets={onlyFiveSets}
-          landFilter={landFilter}
-          typeFilter={typeFilter}
+          fiveSetsBoxId={fiveSetsBoxId}
+          selectedLands={selectedLands}
+          selectedTypes={selectedTypes}
           costFilter={costFilter}
+          atkFilter={atkFilter}
+          defFilter={defFilter}
+          floopOnly={floopOnly}
+          onlyInDeck={onlyInDeck}
           onlyFavorites={onlyFavorites}
+          mechanicFilter={mechanicFilter}
           sortBy={sortBy}
+          activeFilterCount={activeFilterCount}
           onBack={requestClose}
           onOpenHeroPicker={() => setHeroPickerOpen(true)}
           onInspectHero={(heroId) => setInspected({ cardId: heroId, isHero: true })}
           onSearchChange={setSearch}
           onOnlyMyLandsChange={setOnlyMyLands}
           onOnlyFiveSetsChange={setOnlyFiveSets}
-          onLandFilterChange={setLandFilter}
-          onTypeFilterChange={setTypeFilter}
+          onFiveSetsBoxIdChange={setFiveSetsBoxId}
+          onToggleLand={toggleLand}
+          onClearLands={() => setSelectedLands([])}
+          onToggleType={toggleType}
+          onClearTypes={() => setSelectedTypes([])}
           onCostFilterChange={setCostFilter}
+          onAtkFilterChange={setAtkFilter}
+          onDefFilterChange={setDefFilter}
+          onFloopOnlyChange={setFloopOnly}
+          onOnlyInDeckChange={setOnlyInDeck}
           onOnlyFavoritesChange={setOnlyFavorites}
+          onMechanicFilterChange={setMechanicFilter}
           onSortChange={setSortBy}
           onReset={resetFilters}
         />
@@ -276,7 +356,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           cards={filteredCards}
           counts={counts}
           favoriteSet={favoriteSet}
-          physicalPoolLimits={onlyFiveSets ? FIVE_SETS_CARD_POOL : null}
+          physicalPoolLimits={activePoolLimits}
           onOpenLandSlot={setOpenLandSlot}
           onSwapLands={swapLands}
           onAddCard={addCard}
@@ -347,20 +427,35 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             search={search}
             onlyMyLands={onlyMyLands}
             onlyFiveSets={onlyFiveSets}
-            landFilter={landFilter}
-            typeFilter={typeFilter}
+            fiveSetsBoxId={fiveSetsBoxId}
+            selectedLands={selectedLands}
+            selectedTypes={selectedTypes}
             costFilter={costFilter}
+            atkFilter={atkFilter}
+            defFilter={defFilter}
+            floopOnly={floopOnly}
+            onlyInDeck={onlyInDeck}
             onlyFavorites={onlyFavorites}
+            mechanicFilter={mechanicFilter}
             sortBy={sortBy}
+            activeFilterCount={activeFilterCount}
             onOpenHeroPicker={() => setHeroPickerOpen(true)}
             onInspectHero={(heroId) => setInspected({ cardId: heroId, isHero: true })}
             onSearchChange={setSearch}
             onOnlyMyLandsChange={setOnlyMyLands}
             onOnlyFiveSetsChange={setOnlyFiveSets}
-            onLandFilterChange={setLandFilter}
-            onTypeFilterChange={setTypeFilter}
+            onFiveSetsBoxIdChange={setFiveSetsBoxId}
+            onToggleLand={toggleLand}
+            onClearLands={() => setSelectedLands([])}
+            onToggleType={toggleType}
+            onClearTypes={() => setSelectedTypes([])}
             onCostFilterChange={setCostFilter}
+            onAtkFilterChange={setAtkFilter}
+            onDefFilterChange={setDefFilter}
+            onFloopOnlyChange={setFloopOnly}
+            onOnlyInDeckChange={setOnlyInDeck}
             onOnlyFavoritesChange={setOnlyFavorites}
+            onMechanicFilterChange={setMechanicFilter}
             onSortChange={setSortBy}
             onReset={resetFilters}
           />
@@ -375,9 +470,9 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             <Layers className="h-3.5 w-3.5" aria-hidden="true" />
             Колода ({draft.cards.length})
           </TabsTrigger>
-          <TabsTrigger value="filters">
+          <TabsTrigger value="filters" className="cw-tabular">
             <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-            Фильтры
+            {activeFilterCount > 0 ? `Фильтры (${activeFilterCount})` : 'Фильтры'}
           </TabsTrigger>
         </TabsList>
       </Tabs>

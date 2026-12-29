@@ -123,8 +123,10 @@ function startPlayerTurn(
       }
     });
 
-    // Временные перевороты земель (Воронка) возвращаются к началу хода владельца земли.
-    const expired = draft.landFlipEffects.filter((e) => e.owner === pid && e.grantedOnTurn < draft.turn);
+    // Временные перевороты земель возвращаются к началу следующего хода применившего (или владельца, если untilPlayer не задан).
+    const expired = draft.landFlipEffects.filter(
+      (e) => (e.untilPlayer ?? e.owner) === pid && e.grantedOnTurn < draft.turn,
+    );
     for (const expiredFlip of expired) {
       const land = draft.players[expiredFlip.owner]?.lands[expiredFlip.zone];
       if (land && land.flipped === expiredFlip.down) {
@@ -132,7 +134,9 @@ function startPlayerTurn(
         emit(ctx, { type: 'land_changed', player: expiredFlip.owner, zone: expiredFlip.zone, change: expiredFlip.down ? 'unflipped' : 'flipped' });
       }
     }
-    draft.landFlipEffects = draft.landFlipEffects.filter((e) => !(e.owner === pid && e.grantedOnTurn < draft.turn));
+    draft.landFlipEffects = draft.landFlipEffects.filter(
+      (e) => !((e.untilPlayer ?? e.owner) === pid && e.grantedOnTurn < draft.turn),
+    );
 
     // Защиты (Пещера одиночества): действуют до начала следующего хода владельца.
     draft.protections = draft.protections.filter((pr) => {

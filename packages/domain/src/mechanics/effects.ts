@@ -597,7 +597,13 @@ export function runEffect(
         if (effect.down && landFlipProtected(draft, ctx, target.playerId, target.zone, source.player)) continue;
         land.flipped = effect.down;
         if (effect.until === 'next_own_turn') {
-          draft.landFlipEffects.push({ owner: target.playerId, zone: target.zone, down: effect.down, grantedOnTurn: draft.turn });
+          draft.landFlipEffects.push({
+            owner: target.playerId,
+            zone: target.zone,
+            down: effect.down,
+            grantedOnTurn: draft.turn,
+            untilPlayer: source.player,
+          });
         }
         if (effect.rememberLinked && source.instanceId) {
           instance(draft, source.instanceId).linkedLand = { player: target.playerId, zone: target.zone };

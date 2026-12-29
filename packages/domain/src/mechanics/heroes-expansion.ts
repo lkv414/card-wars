@@ -238,7 +238,13 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
     const land = draft.players[landPick.player]?.lands[landPick.zone];
     if (land && !land.flipped) {
       land.flipped = true;
-      draft.landFlipEffects.push({ owner: landPick.player, zone: landPick.zone, down: true, grantedOnTurn: draft.turn });
+      draft.landFlipEffects.push({
+        owner: landPick.player,
+        zone: landPick.zone,
+        down: true,
+        grantedOnTurn: draft.turn,
+        untilPlayer: source.player,
+      });
       emit(ctx, { type: 'land_changed', player: landPick.player, zone: landPick.zone, change: 'flipped' });
     }
     return;
@@ -248,7 +254,13 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
   const idx = draft.players[opp]!.lands.findIndex((l) => !l.flipped);
   if (idx >= 0) {
     draft.players[opp]!.lands[idx]!.flipped = true;
-    draft.landFlipEffects.push({ owner: opp, zone: idx, down: true, grantedOnTurn: draft.turn });
+    draft.landFlipEffects.push({
+      owner: opp,
+      zone: idx,
+      down: true,
+      grantedOnTurn: draft.turn,
+      untilPlayer: source.player,
+    });
     emit(ctx, { type: 'land_changed', player: opp, zone: idx, change: 'flipped' });
   }
 };

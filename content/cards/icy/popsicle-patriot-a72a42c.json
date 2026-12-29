@@ -23,10 +23,16 @@
       "effect": {
         "op": "freeze_land",
         "target": {
-          "kind": "this_lane_land"
+          "kind": "choice",
+          "index": 0
         },
         "frozen": true
       },
+      "targets": [
+        {
+          "kind": "lane_landscape"
+        }
+      ],
       "text": "Когда фруктовый патриот входит в игру, ты можешь заморозить землю в этой зоне."
     }
   ]

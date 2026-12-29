@@ -156,12 +156,14 @@ export interface TeamState {
   eliminated: boolean;
 }
 
-/** A temporary land flip scheduled to revert at the owner's next turn start. */
+/** A temporary land flip scheduled to revert at the caster's (or owner's) next turn start. */
 export interface LandFlipEffect {
   owner: string;
   zone: number;
   down: boolean;
   grantedOnTurn: number;
+  /** Player at whose next turn start this flip reverts (falls back to `owner`). */
+  untilPlayer?: PlayerId;
 }
 
 /**

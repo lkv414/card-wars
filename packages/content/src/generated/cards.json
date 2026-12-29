@@ -8823,10 +8823,16 @@
         "effect": {
           "op": "freeze_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           },
           "frozen": true
         },
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "text": "Потрать 1 действие >>> Заморозь землю в этой зоне."
       }
     ],
@@ -9060,10 +9066,16 @@
         "effect": {
           "op": "freeze_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           },
           "frozen": true
         },
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "text": "Когда отмороженная рыбка наносит урон существу, можешь заморозить 1 землю в этой зоне."
       }
     ],
@@ -12595,9 +12607,15 @@
           "down": true,
           "until": "next_own_turn",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           }
         },
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "text": "Сбрось карту, ФЛЮП >>> Переверни лицевой стороной вниз выбранную землю в этой зоне до начала твоего следующего хода.",
         "cost": 0
       }
@@ -15342,7 +15360,7 @@
         },
         "targets": [
           {
-            "kind": "own_landscape",
+            "kind": "lane_landscape",
             "filter": {
               "landType": "corn"
             }
@@ -15878,10 +15896,16 @@
         "effect": {
           "op": "freeze_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           },
           "frozen": true
         },
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "text": "Когда фруктовый патриот входит в игру, ты можешь заморозить землю в этой зоне."
       }
     ],
@@ -19199,10 +19223,16 @@
         "effect": {
           "op": "freeze_land",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           },
           "frozen": true
         },
+        "targets": [
+          {
+            "kind": "lane_landscape"
+          }
+        ],
         "text": "Потрать 1 действие >>> Заморозь выбранную землю в этой зоне."
       }
     ]

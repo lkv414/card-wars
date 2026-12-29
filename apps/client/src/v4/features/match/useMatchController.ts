@@ -130,8 +130,14 @@ export function useMatchController(): MatchController {
 
   const validCandidates = useMemo(() => {
     if (!view || !activeAsk) return [];
-    return validTargets(view, activeAsk, effectiveSourceId, effectiveCollected);
-  }, [activeAsk, effectiveCollected, effectiveSourceId, view]);
+    return validTargets(
+      view,
+      activeAsk,
+      effectiveSourceId,
+      effectiveCollected,
+      targeting?.mode === 'active' ? targeting.asks : undefined,
+    );
+  }, [activeAsk, effectiveCollected, effectiveSourceId, targeting, view]);
 
   const tokenRemovalSpec = useMemo(() => {
     if (!view) return null;

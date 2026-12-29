@@ -53,6 +53,8 @@ export interface TargetAsk {
   mode?: 'reassign' | 'add';
   /** Интерактивное снятие жетонов / урона (up_to_n / exact_k). */
   tokenRemoval?: TokenRemovalAskSpec;
+  /** True for asks generated from ability additionalCost (not effect targets). */
+  isAdditionalCost?: boolean;
 }
 
 export interface TargetingState {
@@ -205,6 +207,7 @@ export function validTargets(
   ask: TargetAsk,
   sourceInstanceId: string | null,
   collected: TargetChoice[],
+  collectedAsks?: TargetAsk[],
 ): TargetChoice[] {
   if (
     view.pending?.player === view.me &&
@@ -275,7 +278,7 @@ export function validTargets(
       if (opp) candidates.push({ kind: 'landscape', player: opp.player, zone: opp.zone });
       return candidates.filter((l) => {
         if (!landPassesFilter(view, l, ask.filter)) return false;
-        const freeSlot = freeSlotForLandAsk(view, collected);
+        const freeSlot = freeSlotForLandAsk(view, collected, collectedAsks);
         if (freeSlot && l.kind === 'landscape') {
           const z = view.players[l.player]?.zones[l.zone];
           if (freeSlot === 'creature' ? z?.creature !== null : zoneBuildings(z).length > 0) return false;
@@ -294,7 +297,7 @@ export function validTargets(
       return allLands(view).filter((l) => {
         if (l.kind !== 'landscape') return false;
         if (!landPassesFilter(view, l, ask.filter)) return false;
-        const freeSlot = freeSlotForLandAsk(view, collected);
+        const freeSlot = freeSlotForLandAsk(view, collected, collectedAsks);
         if (freeSlot) {
           const z = view.players[l.player]?.zones[l.zone];
           if (freeSlot === 'creature' ? z?.creature !== null : zoneBuildings(z).length > 0) return false;
@@ -305,7 +308,7 @@ export function validTargets(
       return myLands(view).filter((l) => {
         if (l.kind !== 'landscape') return false;
         if (!landPassesFilter(view, l, ask.filter)) return false;
-        const freeSlot = freeSlotForLandAsk(view, collected);
+        const freeSlot = freeSlotForLandAsk(view, collected, collectedAsks);
         if (freeSlot) {
           const z = view.players[l.player]?.zones[l.zone];
           if (freeSlot === 'creature' ? z?.creature !== null : zoneBuildings(z).length > 0) return false;
@@ -455,8 +458,15 @@ function allLands(view: PlayerView): TargetChoice[] {
     );
 }
 
-function freeSlotForLandAsk(view: PlayerView, collected: TargetChoice[]): 'creature' | 'building' | null {
-  const pickedCard = collected.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+function freeSlotForLandAsk(
+  view: PlayerView,
+  collected: TargetChoice[],
+  collectedAsks?: TargetAsk[],
+): 'creature' | 'building' | null {
+  const pickedCard = collected.find(
+    (c, i): c is Extract<TargetChoice, { kind: 'card' }> =>
+      c.kind === 'card' && !collectedAsks?.[i]?.isAdditionalCost,
+  );
   if (pickedCard) {
     const cid = findCardId(view, pickedCard.instanceId);
     const meta = cid ? catalog.getCard(cid) : undefined;
@@ -529,23 +539,24 @@ function buildAdditionalCostAsks(cost: AdditionalCostSpec | undefined): TargetAs
   if (!cost) return [];
   const asks: TargetAsk[] = [];
   for (let i = 0; i < (cost.discardFromHand ?? 0); i++) {
-    asks.push({ kind: 'own_hand_card', label: 'Сбросьте карту с руки' });
+    asks.push({ kind: 'own_hand_card', label: 'Сбросьте карту с руки', isAdditionalCost: true });
   }
   if (cost.discardFromHandName) {
     asks.push({
       kind: 'own_hand_card',
       filter: { nameContains: cost.discardFromHandName },
       label: `Сбросьте карту со словом «${cost.discardFromHandName}»`,
+      isAdditionalCost: true,
     });
   }
   for (let i = 0; i < (cost.destroyOwnCreature ?? 0); i++) {
-    asks.push({ kind: 'own_creature', label: 'Уничтожьте своё существо (цена)' });
+    asks.push({ kind: 'own_creature', label: 'Уничтожьте своё существо (цена)', isAdditionalCost: true });
   }
   for (let i = 0; i < (cost.destroyOwnBuilding ?? 0); i++) {
-    asks.push({ kind: 'own_building', label: 'Уничтожьте своё строение (цена)' });
+    asks.push({ kind: 'own_building', label: 'Уничтожьте своё строение (цена)', isAdditionalCost: true });
   }
   for (let i = 0; i < (cost.floopOwnCreature ?? 0); i++) {
-    asks.push({ kind: 'own_creature', filter: { ready: true }, label: 'Флюпните своё существо (цена)' });
+    asks.push({ kind: 'own_creature', filter: { ready: true }, label: 'Флюпните своё существо (цена)', isAdditionalCost: true });
   }
   return asks;
 }
@@ -924,7 +935,7 @@ export function pick(
       candidate.value >= (ask.min ?? 0) &&
       candidate.value <= (ask.max ?? 99);
   } else {
-    const valid = validTargets(view, ask, state.sourceInstanceId, state.collected);
+    const valid = validTargets(view, ask, state.sourceInstanceId, state.collected, state.asks);
     isValid = valid.some((v) => JSON.stringify(v) === JSON.stringify(candidate));
   }
   if (!isValid) return { accepted: false };

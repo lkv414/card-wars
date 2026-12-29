@@ -153,6 +153,7 @@ export interface CardMeshV4Props {
   onDiscard: (instanceId: string) => void;
   onDiscardBlocked?: () => void;
   onPickTarget: (choice: TargetChoice) => void;
+  onPickUnderlyingLand?: () => void;
   onToggleToken: (entry: { kind: 'creature'; instanceId: string; token: TokenKindView }) => void;
   onHoverCreature: (instanceId: string | null) => void;
   onPointerInteract: () => void;
@@ -179,6 +180,7 @@ export function CardMeshV4({
   onDiscard,
   onDiscardBlocked,
   onPickTarget,
+  onPickUnderlyingLand,
   onToggleToken,
   onHoverCreature,
   onPointerInteract,
@@ -238,6 +240,10 @@ export function CardMeshV4({
 
     if (isTargetable) {
       onPickTarget({ kind: 'creature', instanceId: card.instanceId });
+      return;
+    }
+    if (onPickUnderlyingLand) {
+      onPickUnderlyingLand();
       return;
     }
 
@@ -392,7 +398,7 @@ export function CardMeshV4({
           e.stopPropagation();
           setHovered(true);
           if (isOwn && isCreature) onHoverCreature(card.instanceId);
-          document.body.style.cursor = isTargetable || canFloop ? 'pointer' : 'grab';
+          document.body.style.cursor = isTargetable || onPickUnderlyingLand || canFloop ? 'pointer' : 'grab';
           invalidate();
         }}
         onPointerOut={(e) => {

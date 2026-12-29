@@ -213,7 +213,17 @@ export function eliminatePlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: Pl
   }
   delete draft.revealed[playerId];
   delete draft.peeks[playerId];
-  draft.landFlipEffects = draft.landFlipEffects.filter((e) => e.owner !== playerId);
+  for (const eff of draft.landFlipEffects) {
+    if (eff.untilPlayer === playerId && eff.owner !== playerId) {
+      const other = draft.players[eff.owner];
+      const land = other?.lands[eff.zone];
+      if (other && !other.eliminated && land && land.flipped === eff.down) {
+        land.flipped = !eff.down;
+        emit(ctx, { type: 'land_changed', player: eff.owner, zone: eff.zone, change: eff.down ? 'unflipped' : 'flipped' });
+      }
+    }
+  }
+  draft.landFlipEffects = draft.landFlipEffects.filter((e) => e.owner !== playerId && e.untilPlayer !== playerId);
   if (draft.pending && (draft.pending.player === playerId || draft.pending.current.player === playerId)) {
     draft.pending = null;
   }

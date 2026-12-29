@@ -419,4 +419,47 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
     });
     expect(overPick.accepted).toBe(false);
   });
+
+  it('keeps both occupied lane lands valid after discarding a building or creature as additionalCost (Log Sink)', () => {
+    const logSink = cards.find((c) => c.id === 'log-sink-f1c06e5')!;
+    const buildingInHand = cards.find((c) => c.type === 'building')!;
+    const creatureInHand = cards.find((c) => c.type === 'creature')!;
+
+    for (const discardCard of [buildingInHand, creatureInHand]) {
+      const view = makeMockView(['p1', 'p2'], 'p1');
+      view.players.p1!.zones[1]!.building = makeCardView({ instanceId: 'sink-1', cardId: logSink.id });
+      view.players.p1!.zones[1]!.creature = makeCardView({ instanceId: 'c-own', cardId: creatureInHand.id });
+      view.players.p2!.zones[2]!.creature = makeCardView({ instanceId: 'c-opp', cardId: creatureInHand.id });
+      view.myHand = [makeCardView({ instanceId: 'h-cost', cardId: discardCard.id })];
+
+      const state = startForActive(view, 'floop', 'sink-1', logSink.id)!;
+      expect(state.asks.map((a) => ({ kind: a.kind, isAdditionalCost: a.isAdditionalCost }))).toEqual([
+        { kind: 'own_hand_card', isAdditionalCost: true },
+        { kind: 'lane_landscape', isAdditionalCost: undefined },
+      ]);
+
+      const step1 = pick(view, state, { kind: 'card', instanceId: 'h-cost' });
+      expect(step1.accepted).toBe(true);
+      expect(step1.nextState).toBeDefined();
+
+      const next = step1.nextState!;
+      const landTargets = validTargets(view, next.asks[next.askIndex]!, next.sourceInstanceId, next.collected, next.asks);
+      expect(landTargets).toEqual([
+        { kind: 'landscape', player: 'p1', zone: 1 },
+        { kind: 'landscape', player: 'p2', zone: 2 },
+      ]);
+
+      const step2 = pick(view, next, { kind: 'landscape', player: 'p2', zone: 2 });
+      expect(step2.accepted).toBe(true);
+      expect(step2.command).toEqual({
+        type: 'floop',
+        player: 'p1',
+        instanceId: 'sink-1',
+        targets: [
+          { kind: 'card', instanceId: 'h-cost' },
+          { kind: 'landscape', player: 'p2', zone: 2 },
+        ],
+      });
+    }
+  });
 });

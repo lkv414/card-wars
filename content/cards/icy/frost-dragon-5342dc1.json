@@ -22,10 +22,16 @@
       "effect": {
         "op": "freeze_land",
         "target": {
-          "kind": "this_lane_land"
+          "kind": "choice",
+          "index": 0
         },
         "frozen": true
       },
+      "targets": [
+        {
+          "kind": "lane_landscape"
+        }
+      ],
       "text": "Потрать 1 действие >>> Заморозь землю в этой зоне."
     }
   ]

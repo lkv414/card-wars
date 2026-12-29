@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCommand, type Command, type MatchState } from '../index';
+import { applyCommand, type CardData, type Command, type MatchState } from '../index';
 import { catalog, defaultConfig, forceToHand, handCardId, mustOk, P1, P2 } from './helpers';
 import { startedMatch } from './engine.test';
 
@@ -94,5 +94,134 @@ describe('ходы-состояния: запрет заклинаний (Дух
     s = forceToHand(s, P2, 'spell-draw');
     const ok = turn(s, { type: 'play_card', player: P2, instanceId: handCardId(s, P2, 'spell-draw') });
     expect(ok.status).toBe('running');
+  });
+});
+
+describe('ходы-состояния: временный переворот земли в зоне (until: next_own_turn)', () => {
+  const laneFlipBuilding: CardData = {
+    id: 'test-lane-flip-building',
+    name: 'Тестовая лесомойка',
+    cost: 0,
+    type: 'building',
+    landType: 'rainbow',
+    description: 'Сбрось карту, ФЛЮП >>> Переверни выбранную землю в этой зоне до начала твоего следующего хода.',
+    abilities: [
+      {
+        kind: 'active',
+        cost: 0,
+        additionalCost: { discardFromHand: 1 },
+        targets: [{ kind: 'lane_landscape' }],
+        effect: {
+          op: 'flip_land',
+          down: true,
+          until: 'next_own_turn',
+          target: { kind: 'choice', index: 0 },
+        },
+        text: 'Сбрось карту, ФЛЮП >>> Переверни выбранную землю в этой зоне до начала твоего следующего хода.',
+      },
+    ],
+  };
+  const flipDeps = {
+    config: defaultConfig,
+    catalog: {
+      getCard: (id: string) => (id === laneFlipBuilding.id ? laneFlipBuilding : catalog.getCard(id)),
+      getHero: (id: string) => catalog.getHero(id),
+    },
+  };
+
+  function setupMatchWithBuilding(zone: number): { state: MatchState; buildingId: string; costCardId: string } {
+    let s = round2(startedMatch());
+    s = forceToHand(s, P1, 'vanilla-corn');
+    const costCardId = handCardId(s, P1, 'vanilla-corn');
+    const buildingId = 'inst-lane-flip-b';
+    s = edit(s, (d) => {
+      d.instances[buildingId] = {
+        id: buildingId,
+        cardId: laneFlipBuilding.id,
+        owner: P1,
+        controller: P1,
+        location: 'field',
+        zone,
+        slot: 'building',
+        damage: 0,
+        bonusAttack: 0,
+        bonusDefense: 0,
+        shield: 0,
+        flipped: false,
+        playedTurn: 1,
+      };
+      d.players[P1]!.zones[zone]!.building = buildingId;
+    });
+    return { state: s, buildingId, costCardId };
+  }
+
+  it('переворачивает свою землю и возвращает её в начале следующего хода владельца', () => {
+    const { state, buildingId, costCardId } = setupMatchWithBuilding(1);
+    let s = mustOk(
+      applyCommand(
+        state,
+        {
+          type: 'floop',
+          player: P1,
+          instanceId: buildingId,
+          targets: [
+            { kind: 'card', instanceId: costCardId },
+            { kind: 'landscape', player: P1, zone: 1 },
+          ],
+        },
+        flipDeps,
+      ),
+    );
+    expect(s.players[P1]!.lands[1]!.flipped).toBe(true);
+    s = battle(s, P1); // ход P2
+    expect(s.players[P1]!.lands[1]!.flipped).toBe(true);
+    s = battle(s, P2); // начало следующего хода P1
+    expect(s.players[P1]!.lands[1]!.flipped).toBe(false);
+  });
+
+  it('переворачивает землю соперника напротив и держит её перевёрнутой весь ход соперника до следующего хода применившего', () => {
+    const { state, buildingId, costCardId } = setupMatchWithBuilding(1);
+    // In 1v1, P1 zone 1 faces P2 zone 2.
+    let s = mustOk(
+      applyCommand(
+        state,
+        {
+          type: 'floop',
+          player: P1,
+          instanceId: buildingId,
+          targets: [
+            { kind: 'card', instanceId: costCardId },
+            { kind: 'landscape', player: P2, zone: 2 },
+          ],
+        },
+        flipDeps,
+      ),
+    );
+    expect(s.players[P2]!.lands[2]!.flipped).toBe(true);
+    s = battle(s, P1); // начало хода P2 — земля должна оставаться перевёрнутой!
+    expect(s.activePlayer).toBe(P2);
+    expect(s.players[P2]!.lands[2]!.flipped).toBe(true);
+    s = battle(s, P2); // начало следующего хода P1 — земля переворачивается обратно вверх
+    expect(s.activePlayer).toBe(P1);
+    expect(s.players[P2]!.lands[2]!.flipped).toBe(false);
+  });
+
+  it('отклоняет выбор земли вне этой зоны с кодом invalid_choice', () => {
+    const { state, buildingId, costCardId } = setupMatchWithBuilding(1);
+    const rejected = applyCommand(
+      state,
+      {
+        type: 'floop',
+        player: P1,
+        instanceId: buildingId,
+        targets: [
+          { kind: 'card', instanceId: costCardId },
+          { kind: 'landscape', player: P2, zone: 0 }, // zone 0 does not face P1 zone 1
+        ],
+      },
+      flipDeps,
+    );
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.rejected.code).toBe('invalid_choice');
   });
 });

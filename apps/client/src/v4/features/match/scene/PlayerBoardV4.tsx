@@ -367,6 +367,11 @@ export function PlayerBoardV4({
                 onDiscard={onDiscardField}
                 onDiscardBlocked={onDiscardBlocked}
                 onPickTarget={onPickTarget}
+                onPickUnderlyingLand={
+                  isLandTargetable(z)
+                    ? () => onPickTarget({ kind: 'landscape', player: pid, zone: z })
+                    : undefined
+                }
                 onToggleToken={onToggleToken}
                 onHoverCreature={onHoverCreature}
                 onPointerInteract={onPointerInteract}
@@ -393,6 +398,11 @@ export function PlayerBoardV4({
                     onDiscard={onDiscardField}
                     onDiscardBlocked={onDiscardBlocked}
                     onPickTarget={onPickTarget}
+                    onPickUnderlyingLand={
+                      isLandTargetable(z)
+                        ? () => onPickTarget({ kind: 'landscape', player: pid, zone: z })
+                        : undefined
+                    }
                     onToggleToken={onToggleToken}
                     onHoverCreature={onHoverCreature}
                     onPointerInteract={onPointerInteract}

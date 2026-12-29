@@ -26,9 +26,15 @@
         "down": true,
         "until": "next_own_turn",
         "target": {
-          "kind": "this_lane_land"
+          "kind": "choice",
+          "index": 0
         }
       },
+      "targets": [
+        {
+          "kind": "lane_landscape"
+        }
+      ],
       "text": "Сбрось карту, ФЛЮП >>> Переверни лицевой стороной вниз выбранную землю в этой зоне до начала твоего следующего хода.",
       "cost": 0
     }

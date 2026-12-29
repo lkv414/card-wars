@@ -28,10 +28,16 @@
       "effect": {
         "op": "freeze_land",
         "target": {
-          "kind": "this_lane_land"
+          "kind": "choice",
+          "index": 0
         },
         "frozen": true
       },
+      "targets": [
+        {
+          "kind": "lane_landscape"
+        }
+      ],
       "text": "Когда отмороженная рыбка наносит урон существу, можешь заморозить 1 землю в этой зоне."
     }
   ]

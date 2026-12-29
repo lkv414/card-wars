@@ -1504,23 +1504,27 @@ export function noteDiscard(
     });
   }
   const discardedCard = ctx.catalog.getCard(card.cardId);
-  const possumIdx = discardedCard?.abilities?.findIndex(
-    (a) => a.kind === 'passive' && a.trigger === 'on_card_discarded' && a.mechanic === 'discard_to_return_self',
-  ) ?? -1;
-  if (possumIdx >= 0 && !draft.players[playerId]?.eliminated) {
-    ctx.frame.queue.push({
-      player: playerId,
-      beneficiary: playerId,
-      instanceId: card.instanceId,
-      cardId: card.cardId,
-      abilityIndex: possumIdx,
-      trigger: 'on_card_discarded',
-      payload: {
+  const abilities = discardedCard?.abilities ?? [];
+  if (!draft.players[playerId]?.eliminated) {
+    for (let abilityIndex = 0; abilityIndex < abilities.length; abilityIndex += 1) {
+      const a = abilities[abilityIndex]!;
+      if (a.kind !== 'passive' || a.trigger !== 'on_card_discarded') continue;
+      if (a.conditions?.some((c) => c.kind === 'if_payload_other' || c.kind === 'if_payload_player_opponent')) continue;
+      if (a.mechanic !== 'discard_to_return_self' && card.from !== 'hand' && card.from !== 'deck') continue;
+      ctx.frame.queue.push({
         player: playerId,
+        beneficiary: playerId,
         instanceId: card.instanceId,
         cardId: card.cardId,
-      },
-    });
+        abilityIndex,
+        trigger: 'on_card_discarded',
+        payload: {
+          player: playerId,
+          instanceId: card.instanceId,
+          cardId: card.cardId,
+        },
+      });
+    }
   }
 }
 

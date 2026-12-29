@@ -736,7 +736,13 @@ function isDiscardCardPassable(
   if (filter.landType && meta.landType !== filter.landType) return false;
   if (filter.cardType && meta.type !== filter.cardType) return false;
   if (filter.maxCost !== undefined && meta.cost > filter.maxCost) return false;
+  if (filter.exactCost !== undefined && meta.cost !== filter.exactCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(cardId)) return false;
+  if (filter.nameContains) {
+    const lower = meta.name.toLowerCase();
+    const pats = filter.nameContains.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (pats.length > 0 && !pats.some((pat) => lower.includes(pat))) return false;
+  }
   return true;
 }
 
@@ -753,6 +759,12 @@ function cardPassesAskFilter(
   if (filter.flipped === true && !card.flipped) return false;
   if (filter.undamaged === true && card.damage > 0) return false;
   if (filter.excludeIds && filter.excludeIds.includes(card.instanceId)) return false;
+  if (filter.controller === 'own' && pid !== view.me) return false;
+  if (filter.controller === 'opponent' && pid === view.me) return false;
+  if (filter.enteredThisTurn) {
+    const entered = (card as CardView & { enteredThisTurn?: boolean; playedTurn?: number | null });
+    if (!entered.enteredThisTurn && entered.playedTurn !== view.turn) return false;
+  }
   const meta = cardOf(deps, card.cardId);
   // Domain checks card.landType (and counts_as modifiers), NOT the underlying land tile.
   if (filter.landType && meta?.landType !== filter.landType) return false;
@@ -762,7 +774,13 @@ function cardPassesAskFilter(
   if (filter.zoneBuilding && zoneBuildings(view.players[pid]!.zones[zone]!).length === 0) return false;
   if (filter.cardType && meta?.type !== filter.cardType) return false;
   if (filter.maxCost !== undefined && (meta?.cost ?? 99) > filter.maxCost) return false;
+  if (filter.exactCost !== undefined && (meta?.cost ?? -1) !== filter.exactCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(card.cardId)) return false;
+  if (filter.nameContains && meta) {
+    const lower = meta.name.toLowerCase();
+    const pats = filter.nameContains.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (pats.length > 0 && !pats.some((pat) => lower.includes(pat))) return false;
+  }
   return true;
 }
 

@@ -332,6 +332,10 @@ export interface TargetFilter {
   movedThisTurn?: boolean;
   /** Only creatures that entered play this turn. */
   enteredThisTurn?: boolean;
+  /** Case-insensitive substring match against card name (pipe-separated alternatives supported). */
+  nameContains?: string;
+  /** Restrict creature candidates in mixed asks like creature_or_player. */
+  controller?: 'own' | 'opponent';
 }
 
 /** Dynamic stat amounts (docs/MECHANICS-V2.md §3). */

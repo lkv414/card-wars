@@ -1087,7 +1087,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     setHand(state, 'p1', []);
 
     const view = viewFor(deps, state, 'p1');
-    const planned = planBotCandidates(state, 'p1', view, deps);
+    const planned = planBotCandidates(state, 'p1', view, deps, { timeBudgetMs: 1000 });
     expect(planned[0]?.type).toBe('hero_ability');
     if (planned[0] && planned[0].type === 'hero_ability') {
       expect(planned[0].targets?.[0]).toEqual({ kind: 'creature', instanceId: goatId });

@@ -20,11 +20,6 @@
       "kind": "passive",
       "trigger": "on_cast",
       "mechanic": "mathematical_potion_draw_top",
-      "targets": [
-        {
-          "kind": "own_hand_card"
-        }
-      ],
       "text": "Возьми 3 карты, затем положи 1 карту с руки наверх твоей колоды."
     }
   ]

@@ -2,7 +2,7 @@ import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer, killInstance } from '../../damage';
 import { drawCards, discardTopDeck } from '../../draw';
 import { addBuildingToZone, clearZoneSlot, emit, instance, player, zoneBuildings } from '../../util';
-import { opponentsOf, opponentZoneFor } from '../../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
 import type { EffectSource, MechanicHandler } from '../registry';
@@ -754,14 +754,32 @@ export const mudcakeZombiesCycle: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  const alive = alivePlayerIds(draft);
+  const startIdx = Math.max(0, alive.indexOf(source.player));
+  const rotated = [...alive.slice(startIdx), ...alive.slice(0, startIdx)];
+  for (const pid of rotated) {
+    if (draft.players[pid]!.hand.length > 0) {
+      ctx.frame.queue.push({
+        player: pid,
+        beneficiary: pid,
+        instanceId: source.instanceId,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Грязепирожные Зомби',
+        syntheticAbility: {
+          kind: 'passive',
+          targets: [{ kind: 'own_hand_card', label: 'Сбрось 1 карту (затем возьмёшь 1)' }],
+          effect: [
+            { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+            { op: 'draw_cards', count: 1 },
+          ],
+          text: 'Сбрось 1 карту, затем возьми 1 карту.',
+        },
+      });
+    } else {
+      drawCards(draft, ctx, pid, 1);
+    }
   }
 };
 

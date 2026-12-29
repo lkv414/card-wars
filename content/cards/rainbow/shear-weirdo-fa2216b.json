@@ -22,7 +22,10 @@
       "mechanic": "shear_weirdo_damage_draw",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "any_creature",
+          "filter": {
+            "excludeSelf": true
+          }
         }
       ],
       "text": "ФЛЮП >>> Нанеси 2 урона другому существу. Владелец того существа берёт карту."

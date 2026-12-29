@@ -329,6 +329,12 @@ function askFilterPasses(
   if (filter.excludeSelf && source.instanceId && choice.instanceId === source.instanceId) return false;
   if (filter.excludeIds && filter.excludeIds.includes(choice.instanceId)) return false;
   const inst = instance(draft, choice.instanceId);
+  if (choice.kind === 'creature') {
+    if (filter.controller === 'own' && inst.controller !== source.player) return false;
+    if (filter.controller === 'opponent' && !isOpponent(draft, source.player, inst.controller)) return false;
+  }
+  if (filter.enteredThisTurn && !inst.enteredThisTurn) return false;
+  if (filter.movedThisTurn && !inst.movedThisTurn) return false;
   if (filter.ready && inst.flipped) return false;
   if (filter.flipped === true && !inst.flipped) return false;
   if (filter.flipped === false && inst.flipped) return false;
@@ -343,7 +349,8 @@ function askFilterPasses(
     filter.cardType ||
     filter.maxCost !== undefined ||
     filter.exactCost !== undefined ||
-    filter.cardIds
+    filter.cardIds ||
+    filter.nameContains
   ) {
     const card = ctx.catalog.getCard(inst.cardId);
     if (!card) return false;
@@ -351,6 +358,11 @@ function askFilterPasses(
     if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
     if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
     if (filter.cardIds && !filter.cardIds.includes(card.id)) return false;
+    if (filter.nameContains) {
+      const lower = card.name.toLowerCase();
+      const pats = filter.nameContains.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (pats.length > 0 && !pats.some((pat) => lower.includes(pat))) return false;
+    }
   }
   return true;
 }

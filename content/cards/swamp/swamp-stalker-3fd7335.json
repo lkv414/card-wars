@@ -20,7 +20,8 @@
       "kind": "passive",
       "mechanic": "swamp_stalker_on_discard_play",
       "text": "Когда ты сбрасываешь тинато крадущегося, ты можешь разыграть его бесплатно.",
-      "trigger": "on_card_discarded"
+      "trigger": "on_card_discarded",
+      "optional": true
     }
   ]
 }

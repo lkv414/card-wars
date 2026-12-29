@@ -1345,6 +1345,11 @@ function targetMatchesFilter(
   if (match && filter.exactCost !== undefined && card.cost !== filter.exactCost) match = false;
   if (match && filter.movedThisTurn && !inst.movedThisTurn) match = false;
   if (match && filter.enteredThisTurn && !inst.enteredThisTurn) match = false;
+  if (match && filter.nameContains) {
+    const lower = card.name.toLowerCase();
+    const pats = filter.nameContains.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (pats.length > 0 && !pats.some((pat) => lower.includes(pat))) match = false;
+  }
   return filter.negate ? !match : match;
 }
 

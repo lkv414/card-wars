@@ -1,19 +1,24 @@
 import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../../damage';
+import { processDeaths } from '../../deaths';
 import { drawCards, discardTopDeck } from '../../draw';
+import { rngInt, shuffle } from '../../rng';
+import { computeEff } from '../../stats';
 import { emit, instance, player } from '../../util';
-import { opponentsOf, opponentZoneFor } from '../../zones';
+import { alivePlayerIds, opponentsOf } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
 import type { EffectSource, MechanicHandler } from '../registry';
 import type { TargetChoice, TriggerPayload } from '../types';
-import { noteDiscard } from '../effects';
+import { enqueueTrigger } from '../dispatch';
+import { bumpCounter, noteDiscard } from '../effects';
 import {
   addBonus,
-  bounceToHand,
-  sourceZone,
+  banishInstance,
+  discardCardFromHand,
+  healCreature,
+  healPlayer,
 } from '../primitives';
-
 
 /** Всевидящий глаз (all-seeing-eye-630eb97): Раскрой 5 карт твоей колоды. Положи в руку по одной карте каждого типа земли и сбрось остальные. */
 export const allSeeingEyeReveal: MechanicHandler = (
@@ -83,25 +88,94 @@ export const bloodshedPitcherMillDamage: MechanicHandler = (
   }
 };
 
-/** Блестящее открытие (brilliant-discovery-06a87a9): Возьми 2 карты. Ты можешь замешать до 2 заклинаний из твоего сброса в исследовательские заметки. */
+/** Блестящее открытие (brilliant-discovery-06a87a9): Возьми 2 карты. Ты можешь замешать до 2 заклинаний из твоего сброса в колоду. */
 export const brilliantDiscoveryDrawRecycle: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
 ): void => {
   drawCards(draft, ctx, source.player, 2);
+  const p = player(draft, source.player);
+  const hasSpell = p.discard.some((id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'spell');
+  if (!hasSpell) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Блестящее открытие',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [{ kind: 'own_discard_card', filter: { cardType: 'spell' }, label: 'Замешать заклинание из сброса в колоду' }],
+      mechanic: 'shuffle_discard_to_deck_step',
+      params: { remaining: 2 },
+      text: 'Замешай выбранное заклинание из сброса в колоду.',
+    },
+  });
 };
 
-/** Накаченное зелье (buffed-potion-5e087ac): Сними 2 урона с выбранного существа и положи на него 2(+). Если атака этого существа 5 или больше, возьми 1 карту. */
+/** Шаг замешивания заклинания из сброса обратно в колоду. */
+export const shuffleDiscardToDeckStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'card') return;
+  const p = player(draft, source.player);
+  const idx = p.discard.indexOf(pick.instanceId);
+  if (idx < 0) return;
+  p.discard.splice(idx, 1);
+  const inst = instance(draft, pick.instanceId);
+  inst.location = 'deck';
+  p.deck.push(pick.instanceId);
+  shuffle(draft.rng, p.deck);
+  const remaining = typeof params?.remaining === 'number' ? params.remaining : 1;
+  if (remaining > 1) {
+    const hasSpell = p.discard.some((id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'spell');
+    if (hasSpell) {
+      ctx.frame.queue.push({
+        player: source.player,
+        beneficiary: source.player,
+        instanceId: source.instanceId,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Блестящее открытие',
+        syntheticAbility: {
+          kind: 'passive',
+          optional: true,
+          targets: [{ kind: 'own_discard_card', filter: { cardType: 'spell' }, label: 'Замешать ещё заклинание в колоду' }],
+          mechanic: 'shuffle_discard_to_deck_step',
+          params: { remaining: remaining - 1 },
+          text: 'Замешай ещё одно заклинание из сброса в колоду.',
+        },
+      });
+    }
+  }
+};
+
+/** Накаченное зелье (buffed-potion-5e087ac): Сними 2 урона с выбранного существа и положи на него 2 ⚔. Если атака этого существа 5 или больше, возьми 1 карту. */
 export const buffedPotionHealAndDraw: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 2);
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature') return;
+  healCreature(draft, ctx, pick.instanceId, 2);
+  addBonus(draft, ctx, pick.instanceId, 2, 0);
+  if (computeEff(draft, ctx, pick.instanceId).attack >= 5) {
+    drawCards(draft, ctx, source.player, 1);
+  }
 };
 
-/** Изваяние быка (izvayanie-byka-e984cf0): Положи ☩ на выбранное существо. Если на существе 2 или более ☩, ты можешь взять 1 карту. */
+/** Изваяние быка (izvayanie-byka-e984cf0): Положи ⚔ на выбранное существо. Если на существе 2 или более ⚔, ты можешь взять 1 карту. */
 export const bullStatueBuffDraw: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -110,10 +184,10 @@ export const bullStatueBuffDraw: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  if (!pick || pick.kind !== 'creature') return;
+  addBonus(draft, ctx, pick.instanceId, 1, 0);
+  if ((draft.instances[pick.instanceId]?.bonusAttack ?? 0) >= 2) {
+    drawCards(draft, ctx, source.player, 1);
   }
 };
 
@@ -122,8 +196,34 @@ export const chronosDrakeMillCreatures: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
 ): void => {
-  discardTopDeck(draft, ctx, source.player, 5);
+  const pick = choices?.[0];
+  const targetPid = pick?.kind === 'player' ? pick.playerId : source.player;
+  const tp = draft.players[targetPid];
+  if (!tp || tp.eliminated) return;
+  const top = tp.deck.splice(0, Math.min(5, tp.deck.length));
+  if (top.length === 0) return;
+  emit(ctx, { type: 'cards_revealed', player: targetPid, cardIds: top.map((id) => draft.instances[id]!.cardId) });
+  let discardedCreatures = 0;
+  const kept: string[] = [];
+  for (const id of top) {
+    const inst = instance(draft, id);
+    if (ctx.catalog.getCard(inst.cardId)?.type === 'creature') {
+      inst.location = 'discard';
+      tp.discard.push(id);
+      discardedCreatures += 1;
+      emit(ctx, { type: 'card_discarded', player: targetPid, instanceId: id, cardId: inst.cardId, from: 'deck' });
+      noteDiscard(draft, ctx, targetPid, { instanceId: id, cardId: inst.cardId, from: 'deck' });
+    } else {
+      kept.push(id);
+    }
+  }
+  if (kept.length > 0) tp.deck.unshift(...kept);
+  if (source.instanceId && discardedCreatures > 0 && draft.instances[source.instanceId]?.location === 'field') {
+    addBonus(draft, ctx, source.instanceId, discardedCreatures, 0);
+  }
 };
 
 /** Крутой бутылкобород (cool-bottlebeard-5457b56): Когда крутой бутылкобород входит в игру, ты можешь взять на руку из твоего сброса до 2 карт со словом «зелье» в названии. */
@@ -131,14 +231,72 @@ export const coolBottlebeardReturnPotions: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
+): void => {
+  const p = player(draft, source.player);
+  const hasPotion = p.discard.some((id) => /зелье/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? ''));
+  if (!hasPotion) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Крутой бутылкобород',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [{ kind: 'own_discard_card', filter: { nameContains: 'зелье' }, label: 'Верни зелье из сброса в руку' }],
+      mechanic: 'return_chosen_discard_to_hand',
+      params: { remaining: 2, filterName: 'зелье' },
+      text: 'Возьми выбранную карту «зелье» из сброса в руку.',
+    },
+  });
+};
+
+/** Вернуть выбранную карту из сброса в руку (опционально повторяясь до remaining раз). */
+export const returnChosenDiscardToHand: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  if (!pick || pick.kind !== 'card') return;
+  const p = player(draft, source.player);
+  const idx = p.discard.indexOf(pick.instanceId);
+  if (idx < 0) return;
+  p.discard.splice(idx, 1);
+  const inst = instance(draft, pick.instanceId);
+  inst.location = 'hand';
+  p.hand.push(pick.instanceId);
+  emit(ctx, { type: 'card_returned', player: source.player, instanceId: pick.instanceId, cardId: inst.cardId });
+  bumpCounter(draft, 'returned_to_hand', source.player);
+  enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: pick.instanceId, cardId: inst.cardId, player: source.player, zone: null });
+
+  const remaining = typeof params?.remaining === 'number' ? params.remaining : 1;
+  const filterName = typeof params?.filterName === 'string' ? params.filterName : undefined;
+  if (remaining > 1 && filterName) {
+    const re = new RegExp(filterName, 'i');
+    const hasMore = p.discard.some((id) => re.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? ''));
+    if (hasMore) {
+      ctx.frame.queue.push({
+        player: source.player,
+        beneficiary: source.player,
+        instanceId: source.instanceId,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Вернуть карту из сброса',
+        syntheticAbility: {
+          kind: 'passive',
+          optional: true,
+          targets: [{ kind: 'own_discard_card', filter: { nameContains: filterName }, label: 'Верни ещё карту из сброса в руку' }],
+          mechanic: 'return_chosen_discard_to_hand',
+          params: { remaining: remaining - 1, filterName },
+          text: 'Возьми ещё одну подходящую карту из сброса в руку.',
+        },
+      });
+    }
   }
 };
 
@@ -147,13 +305,14 @@ export const crocOStretchDiscardBonus: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
-  payload: TriggerPayload | undefined,
-  beneficiary: PlayerId,
 ): void => {
-  // Passive query modifier handled at point of use
-  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+  if (draft.activePlayers.includes(source.player)) {
+    const p = player(draft, source.player);
+    p.actions += 1;
+    emit(ctx, { type: 'actions_changed', player: source.player, actions: p.actions });
+  } else {
+    drawCards(draft, ctx, source.player, 1);
+  }
 };
 
 /** Мракама предатель (darkama-traitor-a7faa33): Когда мракама предатель входит в игру, каждый игрок может сбросить 1 карту, чтобы положить 1 рану на одно из своих существ. */
@@ -161,30 +320,69 @@ export const darkamaTraitorDiscardWound: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  const alive = alivePlayerIds(draft);
+  const startIdx = Math.max(0, alive.indexOf(source.player));
+  const rotated = [...alive.slice(startIdx), ...alive.slice(0, startIdx)];
+  for (const pid of rotated) {
+    const p = draft.players[pid]!;
+    if (p.hand.length === 0 || !p.zones.some((z) => Boolean(z.creature))) continue;
+    ctx.frame.queue.push({
+      player: pid,
+      beneficiary: pid,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Мракама предатель',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [
+          { kind: 'own_hand_card', label: 'Сбрось 1 карту' },
+          { kind: 'own_creature', label: 'Выбери своё существо (1 урон)' },
+        ],
+        mechanic: 'darkama_traitor_step',
+        text: 'Сбрось 1 карту, чтобы нанести 1 урон своему существу.',
+      },
+    });
   }
 };
 
-/** Смерч демонов (smerch-demonov-d38d7c4): Верни всех существ уничтоженных в этом ходу, которыми ты владеешь на руку. Удали эту карты из игры. */
-export const demonTornadoReturnDead: MechanicHandler = (
+/** Шаг Мракамы предателя: сброс 1 карты + 1 урон своему существу. */
+export const darkamaTraitorStep: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
+  const cardPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  const creaturePick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+  if (!cardPick || !creaturePick) return;
+  discardCardFromHand(draft, ctx, source.player, cardPick.instanceId);
+  dealToCreature(draft, ctx, creaturePick.instanceId, 1, source.instanceId);
+};
+
+/** Смерч демонов (smerch-demonov-d38d7c4): Верни всех существ уничтоженных в этом ходу, которыми ты владеешь на руку. Удали эту карты из игры. */
+export const demonTornadoReturnDead: MechanicHandler = (
+  draft: Draft<MatchState>,
+  _ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    bounceToHand(draft, ctx, pick.instanceId);
-  } else if (source.instanceId) {
-    bounceToHand(draft, ctx, source.instanceId);
+    const inst = draft.instances[pick.instanceId];
+    if (inst && inst.location === 'discard') {
+      const p = player(draft, source.player);
+      const idx = p.discard.indexOf(pick.instanceId);
+      if (idx >= 0) {
+        p.discard.splice(idx, 1);
+        inst.location = 'hand';
+        p.hand.push(pick.instanceId);
+      }
+    }
   }
 };
 
@@ -193,14 +391,18 @@ export const duneBuggyRevealPlay: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  const p = player(draft, source.player);
+  const topId = p.deck[0];
+  if (!topId) return;
+  const topInst = instance(draft, topId);
+  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [topInst.cardId] });
+  if (ctx.catalog.getCard(topInst.cardId)?.landType !== 'sand') {
+    p.deck.shift();
+    topInst.location = 'hand';
+    p.hand.push(topId);
+    draft.armedFreePlays.push({ player: source.player, instanceId: topId, expiresTurn: draft.turn });
+    emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
   }
 };
 
@@ -236,14 +438,17 @@ export const luckyGhostRevealRainbow: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    addBonus(draft, ctx, pick.instanceId, 2, 0);
-  } else if (source.instanceId) {
-    addBonus(draft, ctx, source.instanceId, 2, 0);
+  const p = player(draft, source.player);
+  const topId = p.deck[0];
+  if (!topId) return;
+  const topInst = instance(draft, topId);
+  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [topInst.cardId] });
+  if (ctx.catalog.getCard(topInst.cardId)?.landType === 'rainbow') {
+    p.deck.shift();
+    topInst.location = 'hand';
+    p.hand.push(topId);
+    emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
   }
 };
 
@@ -256,10 +461,51 @@ export const magicWandDiscardPlaySpell: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  const targetPid = pick?.kind === 'player' ? pick.playerId : opponentsOf(draft, source.player)[0];
+  if (!targetPid) return;
+  const tp = draft.players[targetPid];
+  if (!tp || tp.eliminated || tp.hand.length === 0) return;
+  ctx.frame.queue.push({
+    player: targetPid,
+    beneficiary: targetPid,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Волшебная палочка',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: 'Сбрось 1 карту' }],
+      mechanic: 'magic_wand_discard_step',
+      params: { caster: source.player },
+      text: 'Сбрось 1 карту с руки.',
+    },
+  });
+};
+
+/** Шаг сброса Волшебной палочки: если сброшено заклинание, кастер может сыграть его бесплатно. */
+export const magicWandDiscardStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'card') return;
+  const caster = params?.caster as PlayerId | undefined;
+  const targetPid = source.player;
+  discardCardFromHand(draft, ctx, targetPid, pick.instanceId);
+  if (!caster || draft.players[caster]?.eliminated) return;
+  const inst = draft.instances[pick.instanceId];
+  if (!inst || inst.location !== 'discard') return;
+  if (ctx.catalog.getCard(inst.cardId)?.type === 'spell') {
+    const tp = draft.players[targetPid]!;
+    const idx = tp.discard.indexOf(inst.id);
+    if (idx >= 0) tp.discard.splice(idx, 1);
+    inst.location = 'hand';
+    inst.controller = caster;
+    draft.players[caster]!.hand.push(inst.id);
+    draft.armedFreePlays.push({ player: caster, instanceId: inst.id, expiresTurn: draft.turn });
   }
 };
 
@@ -270,21 +516,51 @@ export const mathematicalPotionDrawTop: MechanicHandler = (
   source: EffectSource,
 ): void => {
   drawCards(draft, ctx, source.player, 3);
+  if (player(draft, source.player).hand.length === 0) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Математическое зелье',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: 'Положи 1 карту с руки наверх колоды' }],
+      mechanic: 'put_hand_card_on_deck_top',
+      text: 'Положи выбранную карту с руки наверх колоды.',
+    },
+  });
+};
+
+/** Положить выбранную карту с руки наверх своей колоды. */
+export const putHandCardOnDeckTop: MechanicHandler = (
+  draft: Draft<MatchState>,
+  _ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'card') return;
+  const p = player(draft, source.player);
+  const idx = p.hand.indexOf(pick.instanceId);
+  if (idx < 0) return;
+  p.hand.splice(idx, 1);
+  const inst = instance(draft, pick.instanceId);
+  inst.location = 'deck';
+  p.deck.unshift(pick.instanceId);
 };
 
 /** Расплавленный ритуалист (molten-ritualist-332f3c6): ФЛЮП >>> Каждый игрок, у кого не больше 1 карты на руке, берёт 1 карту. */
 export const moltenRitualistDraw: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  for (const pid of alivePlayerIds(draft)) {
+    if (draft.players[pid]!.hand.length <= 1) {
+      drawCards(draft, ctx, pid, 1);
+    }
   }
 };
 
@@ -293,13 +569,17 @@ export const muckSummonOnDiscardPlay: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
-  payload: TriggerPayload | undefined,
-  beneficiary: PlayerId,
 ): void => {
-  // Passive query modifier handled at point of use
-  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+  if (!source.instanceId) return;
+  const p = player(draft, source.player);
+  const idx = p.discard.indexOf(source.instanceId);
+  if (idx < 0) return;
+  p.discard.splice(idx, 1);
+  const inst = instance(draft, source.instanceId);
+  inst.location = 'hand';
+  p.hand.push(source.instanceId);
+  draft.armedFreePlays.push({ player: source.player, instanceId: source.instanceId, expiresTurn: draft.turn });
+  emit(ctx, { type: 'card_returned', player: source.player, instanceId: source.instanceId, cardId: inst.cardId });
 };
 
 /** Ночная сова (night-owl-58d07d9): Ночная сова получает -1 к атаке за каждую карту в руке других игроков. */
@@ -325,27 +605,29 @@ export const nurseRevealHeal: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  }
+  const targetPid = pick?.kind === 'player' ? pick.playerId : source.player;
+  const spells = player(draft, source.player).hand.filter(
+    (id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'spell',
+  );
+  if (spells.length === 0) return;
+  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: spells.map((id) => draft.instances[id]!.cardId) });
+  healPlayer(draft, ctx, targetPid, spells.length * 2);
 };
 
-/** Древний магический фараон-дракон (ancient-magical-pharaoh-dragon-e2f2e5f): Когда входит в игру, перемешай сброс и поменяй его местами с колодой. */
+/** Древний магический фараон-дракон (ancient-magical-pharaoh-dragon-e2f2e5f): Когда входит в игру или выходит, перемешай сброс и поменяй его местами с колодой. */
 export const pharaohDragonSwapDeckDiscard: MechanicHandler = (
   draft: Draft<MatchState>,
-  ctx: Ctx,
+  _ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  }
+  const p = player(draft, source.player);
+  const oldDeck = p.deck;
+  const oldDiscard = p.discard;
+  for (const id of oldDeck) draft.instances[id]!.location = 'discard';
+  for (const id of oldDiscard) draft.instances[id]!.location = 'deck';
+  p.deck = oldDiscard;
+  p.discard = oldDeck;
+  shuffle(draft.rng, p.deck);
 };
 
 /** Газы тыквы (gazy-tykvy-3030da3): Раскрой 3 карты твоей колоды. Если среди них есть карты с тыквой, то возьми 1, а остальные сбрось. */
@@ -389,14 +671,9 @@ export const renegadeDiscardHand: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  for (const id of [...player(draft, source.player).hand]) {
+    discardCardFromHand(draft, ctx, source.player, id);
   }
 };
 
@@ -421,14 +698,33 @@ export const rottenGrubberDamageDiscardCreature: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  const targetPid = payload?.targetPlayer;
+  if (!targetPid) return;
+  const opp = draft.players[targetPid];
+  if (!opp || opp.eliminated) return;
+  const creatures = opp.hand.filter((id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'creature');
+  if (creatures.length === 0) {
+    emit(ctx, { type: 'hand_revealed', player: targetPid, cardIds: opp.hand.map((id) => draft.instances[id]!.cardId) });
+  } else if (creatures.length === 1) {
+    discardCardFromHand(draft, ctx, targetPid, creatures[0]!);
   } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+    ctx.frame.queue.push({
+      player: targetPid,
+      beneficiary: targetPid,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Сбрось существо',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'own_hand_card', filter: { cardType: 'creature' }, label: 'Выбери существо для сброса' }],
+        effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+        text: 'Сбрось выбранное существо с руки.',
+      },
+    });
   }
 };
 
@@ -455,19 +751,12 @@ export const shearWeirdoDamageDraw: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 2, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 2, source.instanceId);
-      }
-    }
-  }
+  if (!pick || pick.kind !== 'creature' || pick.instanceId === source.instanceId) return;
+  const inst = draft.instances[pick.instanceId];
+  if (!inst || inst.location !== 'field') return;
+  const ownerId = inst.owner ?? inst.controller;
+  dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  drawCards(draft, ctx, ownerId, 1);
 };
 
 /** Шок-коробка (shock-box-9441956): Каждый игрок может выбрать до 3 карт из своего сброса и перемешать их в колоду. Восстанови 1 жизнь за каждую выбранную карту. */
@@ -475,14 +764,68 @@ export const shockBoxRecycleHeal: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
+): void => {
+  const alive = alivePlayerIds(draft);
+  const startIdx = Math.max(0, alive.indexOf(source.player));
+  const rotated = [...alive.slice(startIdx), ...alive.slice(0, startIdx)];
+  for (const pid of rotated) {
+    if (draft.players[pid]!.discard.length === 0) continue;
+    ctx.frame.queue.push({
+      player: pid,
+      beneficiary: pid,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Шок-коробка',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [{ kind: 'own_discard_card', label: 'Замешать карту в колоду (+1 жизнь)' }],
+        mechanic: 'shock_box_step',
+        params: { remaining: 3 },
+        text: 'Замешай карту из сброса в колоду и восстанови 1 жизнь.',
+      },
+    });
+  }
+};
+
+/** Шаг Шок-коробки: замешать 1 карту из сброса в колоду + 1 жизнь. */
+export const shockBoxStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  if (!pick || pick.kind !== 'card') return;
+  const p = player(draft, source.player);
+  const idx = p.discard.indexOf(pick.instanceId);
+  if (idx < 0) return;
+  p.discard.splice(idx, 1);
+  const inst = instance(draft, pick.instanceId);
+  inst.location = 'deck';
+  p.deck.push(pick.instanceId);
+  shuffle(draft.rng, p.deck);
+  healPlayer(draft, ctx, source.player, 1);
+  const remaining = typeof params?.remaining === 'number' ? params.remaining : 1;
+  if (remaining > 1 && p.discard.length > 0) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Шок-коробка',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [{ kind: 'own_discard_card', label: 'Замешать ещё карту (+1 жизнь)' }],
+        mechanic: 'shock_box_step',
+        params: { remaining: remaining - 1 },
+        text: 'Замешай ещё одну карту из сброса в колоду и восстанови 1 жизнь.',
+      },
+    });
   }
 };
 
@@ -495,12 +838,46 @@ export const slyRickDeckContest: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 3, source.instanceId);
-  } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, 3, source.instanceId);
+  const oppId = pick?.kind === 'player' ? pick.playerId : opponentsOf(draft, source.player)[0];
+  if (!oppId) return;
+  const myP = player(draft, source.player);
+  const oppP = draft.players[oppId];
+  if (!oppP || oppP.eliminated) return;
+  const myId = myP.deck.length > 0 ? myP.deck[rngInt(draft.rng, myP.deck.length)]! : null;
+  const oppCardInstId = oppP.deck.length > 0 ? oppP.deck[rngInt(draft.rng, oppP.deck.length)]! : null;
+  if (myId) emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [draft.instances[myId]!.cardId] });
+  if (oppCardInstId) emit(ctx, { type: 'cards_revealed', player: oppId, cardIds: [draft.instances[oppCardInstId]!.cardId] });
+  const myCost = myId ? (ctx.catalog.getCard(draft.instances[myId]!.cardId)?.cost ?? 0) : -1;
+  const oppCost = oppCardInstId ? (ctx.catalog.getCard(draft.instances[oppCardInstId]!.cardId)?.cost ?? 0) : -1;
+  if (myId && myCost > oppCost) {
+    const idx = myP.deck.indexOf(myId);
+    if (idx >= 0) myP.deck.splice(idx, 1);
+    const inst = instance(draft, myId);
+    inst.location = 'hand';
+    myP.hand.push(myId);
+    draft.armedFreePlays.push({ player: source.player, instanceId: myId, expiresTurn: draft.turn });
+    emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
+    shuffle(draft.rng, myP.deck);
+    shuffle(draft.rng, oppP.deck);
+    return;
   }
+  shuffle(draft.rng, myP.deck);
+  shuffle(draft.rng, oppP.deck);
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Хитрый Рик',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [{ kind: 'any_creature', label: 'Снять 3 урона с существа' }],
+      effect: { op: 'heal', target: { kind: 'choice', index: 0 }, amount: 3 },
+      text: 'Сними 3 урона с выбранного существа.',
+    },
+  });
 };
 
 /** Резервуар заклинаний (spell-reservoir-de9372e): Когда ты разыгрываешь существо в этой зоне, ты можешь вернуть на руку заклинание меньшей стоимости из твоего сброса. */
@@ -509,14 +886,38 @@ export const spellReservoirReturn: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  }
+  const playedCost = payload?.cost ?? ctx.catalog.getCard(payload?.cardId ?? '')?.cost ?? 0;
+  if (playedCost <= 0) return;
+  const p = player(draft, source.player);
+  const hasLowerSpell = p.discard.some((id) => {
+    const c = ctx.catalog.getCard(draft.instances[id]!.cardId);
+    return c?.type === 'spell' && c.cost < playedCost;
+  });
+  if (!hasLowerSpell) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Резервуар заклинаний',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'own_discard_card',
+          filter: { cardType: 'spell', maxCost: playedCost - 1 },
+          label: 'Верни заклинание из сброса',
+        },
+      ],
+      mechanic: 'return_chosen_discard_to_hand',
+      params: { remaining: 1 },
+      text: 'Верни выбранное заклинание из сброса на руку.',
+    },
+  });
 };
 
 /** Испытание духа (ispytanie-dukha-f8582ec): Открой 2 верхние карты своей колоды. Сбрось 1 и разыграй другую бесплатно. Если у тебя на руке только карты с призраками, ты можешь разыграть сброшенную карту. */
@@ -533,15 +934,26 @@ export const swampCycloneRecycle: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    bounceToHand(draft, ctx, pick.instanceId);
-  } else if (source.instanceId) {
-    bounceToHand(draft, ctx, source.instanceId);
+  const p = player(draft, source.player);
+  if (source.instanceId) {
+    p.discard = p.discard.filter((id) => id !== source.instanceId);
+    banishInstance(draft, ctx, source.instanceId);
   }
+  shuffle(draft.rng, p.discard);
+  const take = p.discard.splice(0, Math.min(2, p.discard.length));
+  for (const id of take) {
+    const inst = instance(draft, id);
+    inst.location = 'hand';
+    p.hand.push(id);
+    emit(ctx, { type: 'card_returned', player: source.player, instanceId: id, cardId: inst.cardId });
+  }
+  for (const id of p.discard) {
+    const inst = instance(draft, id);
+    inst.location = 'deck';
+    p.deck.push(id);
+  }
+  p.discard = [];
 };
 
 /** Болотный газ (swamp-gas-b51fb6e): Нанеси 3 урона выбранному существу. Если оно уничтожается этим способом, владелец существа сбрасывает 1 карту. */
@@ -553,18 +965,27 @@ export const swampGasDamageDiscard: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 3, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 3, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 3, source.instanceId);
-      }
-    }
+  if (!pick || pick.kind !== 'creature') return;
+  const inst = draft.instances[pick.instanceId];
+  if (!inst || inst.location !== 'field') return;
+  const ownerId = inst.owner ?? inst.controller;
+  dealToCreature(draft, ctx, pick.instanceId, 3, source.instanceId);
+  processDeaths(draft, ctx);
+  if (draft.instances[pick.instanceId]?.location !== 'field' && draft.players[ownerId] && draft.players[ownerId]!.hand.length > 0) {
+    ctx.frame.queue.push({
+      player: ownerId,
+      beneficiary: ownerId,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Болотный газ',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'own_hand_card', label: 'Сбрось 1 карту' }],
+        effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+        text: 'Сбрось 1 карту с руки.',
+      },
+    });
   }
 };
 
@@ -573,16 +994,20 @@ export const swampStalkerOnDiscardPlay: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
-  payload: TriggerPayload | undefined,
-  beneficiary: PlayerId,
 ): void => {
-  // Passive query modifier handled at point of use
-  void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+  if (!source.instanceId) return;
+  const p = player(draft, source.player);
+  const idx = p.discard.indexOf(source.instanceId);
+  if (idx < 0) return;
+  p.discard.splice(idx, 1);
+  const inst = instance(draft, source.instanceId);
+  inst.location = 'hand';
+  p.hand.push(source.instanceId);
+  draft.armedFreePlays.push({ player: source.player, instanceId: source.instanceId, expiresTurn: draft.turn });
+  emit(ctx, { type: 'card_returned', player: source.player, instanceId: source.instanceId, cardId: inst.cardId });
 };
 
-/** Хитрые Сделки (tricky-deals-650c0e8): Каждый соперник должен угадать, выше или ниже общая стоимость карт в твоей руке по сравнению с общей стоимостью карт в его руке. Раскройте все карты в руках. За каждое правильное предположение ты можешь снять 5 урона у выбранного существа. За каждое неправильное предположение ты получаешь 1 действие и сними 3 урона у выбраного существа. */
+/** Хитрые Сделки (tricky-deals-650c0e8): Каждый соперник должен угадать, выше или ниже общая стоимость карт в твоей руке по сравнению с общей стоимостью карт в его руке. */
 export const trickyDealsHandComparison: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -604,24 +1029,49 @@ export const unicornChaosBottomMill: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
 ): void => {
-  discardTopDeck(draft, ctx, source.player, 4);
+  const pick = choices?.[0];
+  const targetPid = pick?.kind === 'player' ? pick.playerId : source.player;
+  const tp = draft.players[targetPid];
+  if (!tp || tp.eliminated) return;
+  const start = Math.max(0, tp.deck.length - 4);
+  const bottom = tp.deck.splice(start);
+  if (bottom.length === 0) return;
+  emit(ctx, { type: 'cards_revealed', player: targetPid, cardIds: bottom.map((id) => draft.instances[id]!.cardId) });
+  const kept: string[] = [];
+  for (const id of bottom) {
+    const inst = instance(draft, id);
+    if (ctx.catalog.getCard(inst.cardId)?.type === 'creature') {
+      inst.location = 'discard';
+      tp.discard.push(id);
+      emit(ctx, { type: 'card_discarded', player: targetPid, instanceId: id, cardId: inst.cardId, from: 'deck' });
+      noteDiscard(draft, ctx, targetPid, { instanceId: id, cardId: inst.cardId, from: 'deck' });
+    } else {
+      kept.push(id);
+    }
+  }
+  if (kept.length > 0) tp.deck.unshift(...kept);
 };
 
 /** Единорожий хаос (unicorn-chaos-a50e7fe): Когда это существо побеждено, положи его под низ твоей колоды. */
 export const unicornChaosDeathRecycle: MechanicHandler = (
   draft: Draft<MatchState>,
-  ctx: Ctx,
+  _ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  }
+  if (!source.instanceId) return;
+  const inst = draft.instances[source.instanceId];
+  if (!inst || inst.location !== 'discard') return;
+  const ownerId = inst.owner ?? inst.controller;
+  const owner = draft.players[ownerId];
+  if (!owner || owner.eliminated) return;
+  const idx = owner.discard.indexOf(source.instanceId);
+  if (idx < 0) return;
+  owner.discard.splice(idx, 1);
+  inst.location = 'deck';
+  owner.deck.push(source.instanceId);
 };
 
 /** Юный Учёный (young-scholar-ca8c83c): ФЛЮП >>> Возьми 1 карту за каждые 3 жетона урона на Юном Учёном. */
@@ -638,4 +1088,3 @@ export const youngScholarDrawPerDamage: MechanicHandler = (
     }
   }
 };
-

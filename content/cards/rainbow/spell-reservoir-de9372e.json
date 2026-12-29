@@ -26,6 +26,12 @@
         },
         {
           "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_other"
+        },
+        {
+          "kind": "if_payload_creature"
         }
       ],
       "mechanic": "spell_reservoir_return",

@@ -47,6 +47,8 @@ export interface TargetAsk {
     exactCost?: number;
     cardIds?: string[];
     nameContains?: string;
+    controller?: 'own' | 'opponent';
+    enteredThisTurn?: boolean;
   };
   /** Числовой ввод (docs/MECHANICS-V2.md §H1). */
   min?: number;
@@ -238,6 +240,36 @@ export function validTargets(
     const instanceId = candidate.instanceId;
     if (askFilter.excludeSelf && sourceInstanceId && instanceId === sourceInstanceId) return false;
     if (askFilter.excludeIds && askFilter.excludeIds.includes(instanceId)) return false;
+    if (askFilter.controller || askFilter.enteredThisTurn) {
+      let ownerPid: string | null = null;
+      let cv: CardView | null = null;
+      for (const pid of view.order) {
+        const p = view.players[pid];
+        if (!p) continue;
+        for (const z of p.zones) {
+          if (z.creature?.instanceId === instanceId) {
+            ownerPid = pid;
+            cv = z.creature;
+            break;
+          }
+          const b = zoneBuildings(z).find((x) => x.instanceId === instanceId);
+          if (b) {
+            ownerPid = pid;
+            cv = b;
+            break;
+          }
+        }
+        if (cv) break;
+      }
+      if (ownerPid !== null) {
+        if (askFilter.controller === 'own' && ownerPid !== view.me) return false;
+        if (askFilter.controller === 'opponent' && !isOpponent(view, ownerPid)) return false;
+      }
+      if (askFilter.enteredThisTurn && cv) {
+        const ext = cv as CardView & { enteredThisTurn?: boolean; playedTurn?: number | null };
+        if (!ext.enteredThisTurn && ext.playedTurn !== view.turn) return false;
+      }
+    }
     if (askFilter.flipped !== undefined && findFlipped(view, instanceId) !== askFilter.flipped) return false;
     if (askFilter.zoneToken) {
       let onToken = false;

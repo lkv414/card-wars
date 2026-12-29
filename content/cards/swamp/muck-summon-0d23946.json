@@ -31,7 +31,9 @@
     {
       "kind": "passive",
       "mechanic": "muck_summon_on_discard_play",
-      "text": "Когда ты сбрасываешь призыв грязи, ты можешь разыграть его бесплатно."
+      "text": "Когда ты сбрасываешь призыв грязи, ты можешь разыграть его бесплатно.",
+      "trigger": "on_card_discarded",
+      "optional": true
     }
   ]
 }

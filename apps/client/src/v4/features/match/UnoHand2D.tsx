@@ -9,6 +9,7 @@ import {
   resolveHandCardVisual,
 } from '../../../game/handEffects';
 import { overMyDiscard, zoneFromWorld } from '../../../game/scene/layout';
+import { soundEngine } from '../../../sound/SoundEngine';
 import { CardImage } from '../../shared/media';
 import { cn } from '../../shared/ui';
 import { useMatchUiStore, type ZoomedCardState } from '../../stores';
@@ -67,6 +68,7 @@ export function UnoHand2D({
 }: UnoHand2DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<ActiveDragState | null>(null);
+  const lastHoverSoundRef = useRef<number>(0);
 
   const handOrder = useMatchUiStore((s) => s.handOrder);
   const setHandOrder = useMatchUiStore((s) => s.setHandOrder);
@@ -145,6 +147,7 @@ export function UnoHand2D({
     if (drag.mode === 'pending') {
       if (dy <= ACTIVATE_UP_PX && canActivatePlay) {
         drag.mode = 'play';
+        soundEngine.playCardSelect();
         setUnoActive(drag.instanceId);
         setDragGhost({ ...drag });
       } else if (Math.abs(dx) >= REORDER_START_PX && total > 1) {
@@ -159,6 +162,7 @@ export function UnoHand2D({
     } else if (drag.mode === 'reorder') {
       if (dy <= REORDER_TO_PLAY_UP_PX && canActivatePlay) {
         drag.mode = 'play';
+        soundEngine.playCardSelect();
         setReorderState(null);
         setUnoActive(drag.instanceId);
         setDragGhost({ ...drag });
@@ -349,7 +353,14 @@ export function UnoHand2D({
                 onPointerUp={handlePointerUp}
                 onPointerCancel={clearDrag}
                 onPointerEnter={() => {
-                  if (!dragRef.current) patchUi({ unoFocusedHandId: card.instanceId });
+                  if (!dragRef.current) {
+                    patchUi({ unoFocusedHandId: card.instanceId });
+                    const now = performance.now();
+                    if (now - lastHoverSoundRef.current > 90) {
+                      lastHoverSoundRef.current = now;
+                      soundEngine.playCardHover();
+                    }
+                  }
                 }}
                 onPointerLeave={() => {
                   if (!dragRef.current && focusedId === card.instanceId) {

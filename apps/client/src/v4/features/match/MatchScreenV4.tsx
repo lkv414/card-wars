@@ -101,6 +101,26 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
     }
   }, [patchUi]);
 
+  // Adaptive background music mood tied to match phase & hero HP
+  const myLives = view ? (view.players[view.me]?.lives ?? 25) : 25;
+  const matchStatus = view?.status ?? null;
+  const matchPhase = view?.phase ?? null;
+  useEffect(() => {
+    if (matchStatus === 'running') {
+      if (matchPhase === 'combat') soundEngine.setMusicMood('combat');
+      else if (myLives <= 8) soundEngine.setMusicMood('tense');
+      else soundEngine.setMusicMood('calm');
+    } else {
+      soundEngine.setMusicMood('menu');
+    }
+  }, [matchStatus, matchPhase, myLives]);
+
+  useEffect(() => {
+    return () => {
+      soundEngine.setMusicMood('menu');
+    };
+  }, []);
+
   // Listen for live emote / tomato transport events
   useEffect(() => {
     const unsub = subscribeTransportEvents((ev) => {
@@ -110,7 +130,8 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         const text = ev.kind === 'dice' ? `Выбросил d6: ${ev.value ?? '?'}` : (ev.text ?? '');
         if (text) {
           addEmote(senderName, text);
-          soundEngine.playEmote();
+          if (ev.kind === 'dice') soundEngine.playDiceRoll();
+          else soundEngine.playEmote();
         }
       } else if (ev.t === 'tomato') {
         const senderName =

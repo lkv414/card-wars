@@ -32,6 +32,11 @@ interface AnimItem {
 
 const FLY_CARD_GEO = new THREE.BoxGeometry(CARD_W, 1.4, CARD_H);
 
+function worldPan(pos: [number, number, number] | null | undefined): number {
+  if (!pos) return 0;
+  return Math.max(-0.8, Math.min(0.8, pos[0] / 620));
+}
+
 /**
  * Lightweight event-driven 3D animations driven exclusively by `useConnectionStore.eventsLog`.
  * Zero legacy `src/store.ts` dependencies.
@@ -57,7 +62,11 @@ export function AnimLayerV4({ view }: { view: PlayerView }) {
     let added = false;
 
     for (const ev of fresh) {
-      if (ev.type === 'card_played') {
+      if (ev.type === 'turn_started') {
+        soundEngine.playTurnStart(ev.player === view.me);
+      } else if (ev.type === 'phase_changed') {
+        if (ev.phase === 'combat') soundEngine.playGong();
+      } else if (ev.type === 'card_played') {
         const from = handWorldPos(view, 'self');
         const to =
           getLiveWorldOfSlot(view, ev.player, ev.zone, ev.slot) ?? [0, 8, 0];
@@ -70,8 +79,13 @@ export function AnimLayerV4({ view }: { view: PlayerView }) {
           start: now,
           duration: 360,
         });
-        soundEngine.playCardPlay();
+        soundEngine.playCardPlay(worldPan(to));
         added = true;
+      } else if (ev.type === 'companion_played') {
+        const to = worldOfHero(view, ev.player);
+        soundEngine.playCardPlay(worldPan(to));
+      } else if (ev.type === 'spell_cast') {
+        soundEngine.playSpellCast(0);
       } else if (ev.type === 'card_drawn') {
         const from = getLiveDeckWorld(view, ev.player) ?? [0, 8, 0];
         const to = handWorldPos(view, 'self');
@@ -83,31 +97,38 @@ export function AnimLayerV4({ view }: { view: PlayerView }) {
           start: now,
           duration: 340,
         });
-        soundEngine.playCardDraw();
+        soundEngine.playCardDraw(worldPan(from));
         added = true;
-      } else if (ev.type === 'damage_dealt' && ev.toTarget > 0) {
+      } else if (ev.type === 'card_discarded') {
+        soundEngine.playCardDiscard(worldPan(getLiveDiscardWorld(view, ev.player)));
+      } else if (ev.type === 'damage_dealt') {
         const pos = ev.targetInstanceId
           ? worldOfInstance(view, ev.targetInstanceId)
           : ev.targetPlayer
             ? worldOfHero(view, ev.targetPlayer)
             : null;
-        if (pos) {
-          itemsRef.current.push({
-            id: animIdRef.current++,
-            kind: 'number',
-            text: `-${ev.toTarget}`,
-            color: '#ff6b57',
-            from: [pos[0], 42, pos[2]],
-            to: [pos[0], 110, pos[2]],
-            start: now,
-            duration: 900,
-          });
-          if (ev.toTarget >= 4 || ev.targetPlayer) {
-            addCameraTrauma(Math.min(0.65, 0.22 + ev.toTarget * 0.05));
+        if (ev.absorbedByShield > 0) {
+          soundEngine.playShield(worldPan(pos));
+        }
+        if (ev.toTarget > 0) {
+          if (pos) {
+            itemsRef.current.push({
+              id: animIdRef.current++,
+              kind: 'number',
+              text: `-${ev.toTarget}`,
+              color: '#ff6b57',
+              from: [pos[0], 42, pos[2]],
+              to: [pos[0], 110, pos[2]],
+              start: now,
+              duration: 900,
+            });
+            if (ev.toTarget >= 4 || ev.targetPlayer) {
+              addCameraTrauma(Math.min(0.65, 0.22 + ev.toTarget * 0.05));
+            }
+            added = true;
           }
-          if (ev.targetPlayer) soundEngine.playHeroDamage(ev.toTarget);
-          else soundEngine.playAttackHit(ev.toTarget);
-          added = true;
+          if (ev.targetPlayer) soundEngine.playHeroDamage(ev.toTarget, worldPan(pos));
+          else soundEngine.playAttackHit(ev.toTarget, worldPan(pos));
         }
       } else if (ev.type === 'creature_healed' && ev.amount > 0) {
         const pos = worldOfInstance(view, ev.instanceId);
@@ -124,6 +145,9 @@ export function AnimLayerV4({ view }: { view: PlayerView }) {
           });
           added = true;
         }
+        soundEngine.playHeal(worldPan(pos));
+      } else if (ev.type === 'lives_changed' && ev.delta > 0) {
+        soundEngine.playHeal(worldPan(worldOfHero(view, ev.player)));
       } else if (ev.type === 'creature_destroyed') {
         const pos = worldOfInstance(view, ev.instanceId) ?? getLiveDiscardWorld(view, view.me);
         if (pos) {
@@ -140,8 +164,34 @@ export function AnimLayerV4({ view }: { view: PlayerView }) {
           addCameraTrauma(0.28);
           added = true;
         }
+        soundEngine.playCreatureDestroyed(worldPan(pos));
       } else if (ev.type === 'floop_used') {
-        soundEngine.playFloop();
+        soundEngine.playFloop(worldPan(worldOfInstance(view, ev.instanceId)));
+      } else if (ev.type === 'hero_ability_used') {
+        soundEngine.playHeroAbility(worldPan(worldOfHero(view, ev.player)));
+      } else if (ev.type === 'land_changed') {
+        const pos = getLiveWorldOfSlot(view, ev.player, ev.zone, 'creature');
+        if (ev.change === 'frozen' || ev.change === 'ice_added') {
+          soundEngine.playFreeze(worldPan(pos));
+        } else if (ev.change === 'flipped' || ev.change === 'unflipped') {
+          soundEngine.playLandFlip(worldPan(pos));
+        }
+      } else if (ev.type === 'burn_changed' && ev.burnTokens > 0) {
+        const pos = ev.instanceId
+          ? worldOfInstance(view, ev.instanceId)
+          : ev.player
+            ? worldOfHero(view, ev.player)
+            : null;
+        soundEngine.playBurn(worldPan(pos));
+      } else if (ev.type === 'shield_changed' && ev.shield > 0) {
+        soundEngine.playShield(worldPan(worldOfInstance(view, ev.instanceId)));
+      } else if (ev.type === 'coin_flipped') {
+        soundEngine.playCoinFlip();
+      } else if (ev.type === 'dice_rolled') {
+        soundEngine.playDiceRoll();
+      } else if (ev.type === 'match_finished') {
+        if (ev.winners.includes(view.me)) soundEngine.playVictoryFanfare();
+        else soundEngine.playDefeatSound();
       }
     }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, HardDrive, Music, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Download, HardDrive, Music, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
 import {
   clearOfflineArtCache,
   downloadOfflinePack,
@@ -18,14 +18,18 @@ export interface SettingsDialogProps {
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const muted = useSettingsStore((s) => s.muted);
   const volume = useSettingsStore((s) => s.volume);
+  const musicVolume = useSettingsStore((s) => s.musicVolume);
   const music = useSettingsStore((s) => s.music);
   const quality = useSettingsStore((s) => s.quality);
   const shake = useSettingsStore((s) => s.shake);
+  const haptics = useSettingsStore((s) => s.haptics);
   const setMuted = useSettingsStore((s) => s.setMuted);
   const setVolume = useSettingsStore((s) => s.setVolume);
+  const setMusicVolume = useSettingsStore((s) => s.setMusicVolume);
   const toggleMusic = useSettingsStore((s) => s.toggleMusic);
   const setQuality = useSettingsStore((s) => s.setQuality);
   const setShake = useSettingsStore((s) => s.setShake);
+  const setHaptics = useSettingsStore((s) => s.setHaptics);
 
   const [cacheStats, setCacheStats] = useState<OfflineCacheStats | null>(null);
   const [packProgress, setPackProgress] = useState<OfflinePackProgress | null>(null);
@@ -117,15 +121,44 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
           />
         </label>
 
+        <div className="flex flex-col gap-3 border-t border-cw-border pt-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-sm font-bold text-cw-text inline-flex items-center gap-2">
+                <Music className="h-4 w-4 text-cw-text-secondary" aria-hidden="true" />
+                Фоновая музыка
+              </div>
+              <p className="text-xs text-cw-text-muted m-0">Адаптивная мелодия под тему и фазу боя</p>
+            </div>
+            <Switch ariaLabel="Фоновая музыка" checked={music} onCheckedChange={() => toggleMusic()} />
+          </div>
+
+          <label className="flex flex-col gap-2">
+            <span className="flex items-center justify-between text-xs font-bold text-cw-text-secondary">
+              <span>Громкость музыки</span>
+              <span className="cw-tabular">{musicVolume}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={musicVolume}
+              disabled={muted || !music}
+              onChange={(e) => setMusicVolume(Number(e.target.value))}
+              className="w-full accent-cw-primary cursor-pointer disabled:opacity-45"
+            />
+          </label>
+        </div>
+
         <div className="flex items-center justify-between gap-4 border-t border-cw-border pt-4">
           <div>
             <div className="text-sm font-bold text-cw-text inline-flex items-center gap-2">
-              <Music className="h-4 w-4 text-cw-text-secondary" aria-hidden="true" />
-              Фоновая музыка
+              <Smartphone className="h-4 w-4 text-cw-text-secondary" aria-hidden="true" />
+              Виброотдача
             </div>
-            <p className="text-xs text-cw-text-muted m-0">Мелодия Земель Ууу</p>
+            <p className="text-xs text-cw-text-muted m-0">Тактильный отклик на телефоне при розыгрыше и ударах</p>
           </div>
-          <Switch ariaLabel="Фоновая музыка" checked={music} onCheckedChange={() => toggleMusic()} />
+          <Switch ariaLabel="Виброотдача" checked={haptics} onCheckedChange={setHaptics} />
         </div>
 
         <div className="flex items-center justify-between gap-4 border-t border-cw-border pt-4">

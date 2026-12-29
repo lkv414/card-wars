@@ -16,6 +16,7 @@ import {
   validTargets,
   type TargetAsk,
 } from '../../../game/targeting';
+import { soundEngine } from '../../../sound/SoundEngine';
 import {
   useConnectionStore,
   useMatchUiStore,
@@ -177,6 +178,7 @@ export function useMatchController(): MatchController {
       if (!currentView || !currentTargeting) return;
       const result = targetingPick(currentView, currentTargeting, candidate);
       if (!result.accepted) {
+        soundEngine.playError();
         showHint('Неподходящая цель');
         return;
       }
@@ -200,6 +202,7 @@ export function useMatchController(): MatchController {
 
       if (meta.type === 'creature' || meta.type === 'building') {
         if (zone === undefined) {
+          soundEngine.playError();
           showHint('Перетащите карту на свободную землю');
           return;
         }
@@ -300,6 +303,7 @@ export function useMatchController(): MatchController {
   );
 
   const notifyDiscardBlocked = useCallback(() => {
+    soundEngine.playError();
     showHint('Включите «Упрощённый сброс» в лобби, чтобы сбрасывать карты с поля');
   }, [showHint]);
 
@@ -370,6 +374,7 @@ export function useMatchController(): MatchController {
       }
 
       if (totalSelected >= tokenRemovalSpec.max) {
+        soundEngine.playError();
         showHint(`Можно снять не более ${tokenRemovalSpec.max}`);
         return;
       }
@@ -385,6 +390,7 @@ export function useMatchController(): MatchController {
   const confirmTokenDraft = useCallback(() => {
     if (!tokenRemovalSpec) return;
     if (!isValidTokenRemovalPicks(tokenRemovalSpec, diegeticTokenDraft)) {
+      soundEngine.playError();
       showHint(`Выберите от ${tokenRemovalSpec.min} до ${tokenRemovalSpec.max} жетонов`);
       return;
     }
@@ -418,6 +424,7 @@ export function useMatchController(): MatchController {
     if (damageDistSpec.mode === 'add' && damageDistSpec.totalToAdd !== undefined) {
       const sum = values.reduce((a, b) => a + b, 0);
       if (sum !== damageDistSpec.totalToAdd) {
+        soundEngine.playError();
         showHint(`Распределите ровно ${damageDistSpec.totalToAdd} ед. урона`);
         return;
       }

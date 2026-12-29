@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import type { SoundProfile } from '../../sound/SoundEngine';
 import type { Quality } from '../stores/settingsStore';
 
 export type SceneThemeId = 'graphite-slate' | 'hologram-ooo';
@@ -23,6 +24,6 @@ export interface ThemePack {
   preview: ThemePreviewPalette;
   cssVars: Record<string, string>;
   sceneTheme: SceneThemeId;
-  soundProfile: 'tabletop' | 'hologram';
+  soundProfile: SoundProfile;
   loadAppBackdrop?: () => Promise<{ default: ComponentType<{ quality: Quality }> }>;
 }

@@ -69,15 +69,19 @@ export interface SettingsStore {
   quality: Quality;
   muted: boolean;
   volume: number;
+  musicVolume: number;
   music: boolean;
   shake: boolean;
+  haptics: boolean;
   setTheme: (themeId: ThemeId) => void;
   setCustomTheme: (patch: Partial<CustomThemeConfig>) => void;
   setQuality: (quality: Quality) => void;
   setMuted: (muted: boolean) => void;
   setVolume: (volumePercent: number) => void;
+  setMusicVolume: (volumePercent: number) => void;
   toggleMusic: () => void;
   setShake: (shake: boolean) => void;
+  setHaptics: (haptics: boolean) => void;
 }
 
 const initialSound = soundEngine.getSettings();
@@ -88,8 +92,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   quality: readInitialQuality(),
   muted: initialSound.muted,
   volume: Math.round(initialSound.volume * 100),
+  musicVolume: Math.round(initialSound.musicVolume * 100),
   music: soundEngine.isMusicEnabled(),
   shake: soundEngine.isShakeEnabled(),
+  haptics: soundEngine.isHapticsEnabled(),
 
   setTheme: (themeId) => {
     try {
@@ -149,6 +155,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set({ volume: clamped });
   },
 
+  setMusicVolume: (volumePercent) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(volumePercent)));
+    soundEngine.setMusicVolume(clamped / 100);
+    set({ musicVolume: clamped });
+  },
+
   toggleMusic: () => {
     const next = soundEngine.toggleMusic();
     set({ music: next });
@@ -157,5 +169,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   setShake: (shake) => {
     soundEngine.setShakeEnabled(shake);
     set({ shake });
+  },
+
+  setHaptics: (haptics) => {
+    soundEngine.setHapticsEnabled(haptics);
+    set({ haptics });
   },
 }));

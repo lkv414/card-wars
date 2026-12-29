@@ -19,7 +19,7 @@ const CANDY_PREVIEW_PACK: ThemePack = {
   },
   cssVars: {},
   sceneTheme: 'graphite-slate',
-  soundProfile: 'tabletop',
+  soundProfile: 'candy',
 };
 
 const LICH_PREVIEW_PACK: ThemePack = {
@@ -38,7 +38,7 @@ const LICH_PREVIEW_PACK: ThemePack = {
   },
   cssVars: {},
   sceneTheme: 'hologram-ooo',
-  soundProfile: 'hologram',
+  soundProfile: 'lich',
 };
 
 export const THEME_PACKS: ThemePack[] = [

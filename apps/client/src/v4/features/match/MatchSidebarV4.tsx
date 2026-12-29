@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { catalog } from '@card-wars/content';
 import type { PlayerView, TimerInfo } from '@card-wars/protocol';
+import { soundEngine } from '../../../sound/SoundEngine';
 import { CardImage } from '../../shared/media';
 import { Button, Dialog, Popover, cn } from '../../shared/ui';
 import { useConnectionStore, useMatchUiStore } from '../../stores';
@@ -92,6 +93,7 @@ export function MatchSidebarV4({
   const [surrenderOpen, setSurrenderOpen] = useState(false);
   const [emotesOpen, setEmotesOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const lastFuseSecRef = useRef<number | null>(null);
 
   // Tick timer display locally every second while timer is running
   useEffect(() => {
@@ -107,6 +109,19 @@ export function MatchSidebarV4({
       ? activeSlot.remainingMs - Math.max(0, nowMs - timer.serverNowMs)
       : activeSlot.remainingMs
     : null;
+
+  // Fuse tick SFX during the last 15 seconds of the local player's turn
+  useEffect(() => {
+    if (!isMyTurn || !timer || timer.paused || remainingMs === null || remainingMs <= 0 || remainingMs > 15000) {
+      lastFuseSecRef.current = null;
+      return;
+    }
+    const sec = Math.ceil(remainingMs / 1000);
+    if (sec !== lastFuseSecRef.current) {
+      lastFuseSecRef.current = sec;
+      soundEngine.playFuseTick(sec <= 5);
+    }
+  }, [isMyTurn, timer, remainingMs]);
 
   const me = view.players[view.me];
   const myHero = me ? catalog.getHero(me.heroId) : undefined;
@@ -367,6 +382,7 @@ export function MatchSidebarV4({
                   type="button"
                   onClick={() => {
                     if (tomatoMode && pid !== view.me) {
+                      soundEngine.playTomatoThrow();
                       sendTomato(pid);
                       patchUi({ tomatoMode: false });
                     } else {

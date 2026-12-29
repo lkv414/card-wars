@@ -11,9 +11,10 @@ import { ArrowLeft, Check, Crown, Layers, Search } from 'lucide-react';
 import { getEffectiveCopyLimit, trimCardsToPool, type SavedDeck } from '../../../decks';
 import { buildSmartDeck, loadSmartDeckData } from '../../../decks/smartDeck';
 import { soundEngine } from '../../../sound/SoundEngine';
-import { useProfileStore } from '../../stores';
+import { pushToast, useProfileStore } from '../../stores';
 import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '../../shared/ui';
+import { exportDeckAsPng } from '../decks/deckExportPng';
 import { countUnplayableCards } from '../decks/deckSummary';
 import { DeckEditorCatalog } from './DeckEditorCatalog';
 import { DeckEditorDeckPanel } from './DeckEditorDeckPanel';
@@ -81,6 +82,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   const [smartFillOpen, setSmartFillOpen] = useState(false);
   const [smartFillLock, setSmartFillLock] = useState(false);
   const [smartFillBusy, setSmartFillBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [inspected, setInspected] = useState<CardDetailTarget | null>(null);
@@ -255,6 +257,19 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     });
   };
 
+  const handleExportPng = async () => {
+    if (draft.cards.length === 0 || exportBusy) return;
+    setExportBusy(true);
+    try {
+      await exportDeckAsPng(draft);
+      pushToast('Картинка колоды сохранена', 'success');
+    } catch {
+      pushToast('Не удалось экспортировать колоду в PNG', 'error');
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const handleSetsFilterOpenChange = (open: boolean) => {
     setSetsFilterOpen(open);
     if (!open) setSelectedSets([]);
@@ -379,9 +394,12 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         <DeckEditorDeckPanel
           name={draft.name}
           cardsList={draft.cards}
+          lands={draft.lands}
           unplayableCount={unplayableCount}
           isValid={isValid}
           physicalPoolLimits={activePoolLimits}
+          exportBusy={exportBusy}
+          onExportPng={() => void handleExportPng()}
           onTrimToPool={handleTrimToPool}
           onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
           onAddCard={addCard}
@@ -419,9 +437,12 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           <DeckEditorDeckPanel
             name={draft.name}
             cardsList={draft.cards}
+            lands={draft.lands}
             unplayableCount={unplayableCount}
             isValid={isValid}
             physicalPoolLimits={activePoolLimits}
+            exportBusy={exportBusy}
+            onExportPng={() => void handleExportPng()}
             onTrimToPool={handleTrimToPool}
             onNameChange={(name) => setDraft((d) => ({ ...d, name }))}
             onAddCard={addCard}

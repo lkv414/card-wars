@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cards } from '@card-wars/content';
-import { computeDeckSummary, computeLandBalance, countUnplayableCards } from './deckSummary';
+import { computeDeckSummary, countUnplayableCards } from './deckSummary';
 
 describe('computeDeckSummary', () => {
   it('computes exact type counts, average cost, curve buckets, and formatted line', () => {
@@ -39,25 +39,5 @@ describe('computeDeckSummary', () => {
     expect(
       countUnplayableCards([cornCard.id, blueCard.id, rainbowCard.id], ['blue', 'blue', 'blue', 'blue']),
     ).toBe(1);
-  });
-
-  it('computes land balance warnings in canonical LAND_TYPES order', () => {
-    const cornCard = cards.find((c) => c.landType === 'corn')!;
-    const blueCard = cards.find((c) => c.landType === 'blue')!;
-    const rainbowCard = cards.find((c) => c.landType === 'rainbow')!;
-
-    const deckCards = [
-      ...Array.from({ length: 12 }, () => cornCard.id),
-      blueCard.id,
-      rainbowCard.id,
-    ];
-    const balance = computeLandBalance(deckCards, ['corn', 'good', 'good', 'good']);
-
-    expect(balance).toEqual([
-      { landType: 'corn', cardCount: 12, landSlots: 1, warning: 'low_lands' },
-      { landType: 'blue', cardCount: 1, landSlots: 0, warning: 'missing_land' },
-      { landType: 'good', cardCount: 0, landSlots: 3, warning: null },
-      { landType: 'rainbow', cardCount: 1, landSlots: 0, warning: null },
-    ]);
   });
 });

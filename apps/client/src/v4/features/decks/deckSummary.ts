@@ -1,4 +1,4 @@
-import { LAND_TYPES, catalog, type LandType } from '@card-wars/content';
+import { catalog, type LandType } from '@card-wars/content';
 
 export interface DeckCurveCounts {
   c0: number;
@@ -70,48 +70,4 @@ export function countUnplayableCards(
     }
   }
   return count;
-}
-
-export interface LandBalanceEntry {
-  landType: LandType;
-  cardCount: number;
-  landSlots: number;
-  warning: 'missing_land' | 'low_lands' | null;
-}
-
-/**
- * Compares cards per land type against the 4 chosen land slots so players
- * can spot missing lands or overloaded single-land splashes at a glance.
- */
-export function computeLandBalance(
-  cardIds: readonly string[],
-  lands: readonly LandType[],
-): LandBalanceEntry[] {
-  const cardCounts = new Map<LandType, number>();
-  for (const cid of cardIds) {
-    const card = catalog.getCard(cid);
-    if (!card) continue;
-    cardCounts.set(card.landType, (cardCounts.get(card.landType) ?? 0) + 1);
-  }
-
-  const slotCounts = new Map<LandType, number>();
-  for (const lt of lands) {
-    slotCounts.set(lt, (slotCounts.get(lt) ?? 0) + 1);
-  }
-
-  const result: LandBalanceEntry[] = [];
-  for (const landType of LAND_TYPES) {
-    const cardCount = cardCounts.get(landType) ?? 0;
-    const landSlots = slotCounts.get(landType) ?? 0;
-    if (cardCount === 0 && landSlots === 0) continue;
-
-    let warning: LandBalanceEntry['warning'] = null;
-    if (landType !== 'rainbow' && cardCount > 0 && landSlots === 0) {
-      warning = 'missing_land';
-    } else if (landType !== 'rainbow' && cardCount >= 12 && landSlots === 1) {
-      warning = 'low_lands';
-    }
-    result.push({ landType, cardCount, landSlots, warning });
-  }
-  return result;
 }

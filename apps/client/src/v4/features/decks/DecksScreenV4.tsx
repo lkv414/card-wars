@@ -8,7 +8,6 @@ import {
   Edit3,
   Eye,
   FolderPlus,
-  ImageDown,
   Link2,
   Lock,
   Package,
@@ -40,7 +39,6 @@ import {
   Panel,
 } from '../../shared/ui';
 import { DeckEditorV4 } from '../deck-editor/DeckEditorV4';
-import { exportDeckAsPng } from './deckExportPng';
 import { computeDeckSummary } from './deckSummary';
 
 type ChestFilter = 'all' | 'none' | string;
@@ -177,16 +175,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
       flash('Ссылка на колоду скопирована');
     } catch {
       flash('Не удалось скопировать ссылку');
-    }
-  };
-
-  const handleExportPng = async (deck: SavedDeck) => {
-    if (deck.cards.length === 0) return;
-    try {
-      await exportDeckAsPng(deck);
-      flash('Картинка колоды сохранена');
-    } catch {
-      flash('Не удалось экспортировать колоду');
     }
   };
 
@@ -394,17 +382,6 @@ export function DecksScreenV4({ onBack }: DecksScreenV4Props) {
           <Button variant="ghost" size="sm" onClick={() => setInspectDeck(deck)}>
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             Состав
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Сохранить колоду как PNG"
-            title="Экспорт колоды картинкой PNG"
-            disabled={deck.cards.length === 0}
-            onClick={() => void handleExportPng(deck)}
-          >
-            <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
 
           {!readOnly && (

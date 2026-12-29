@@ -1,22 +1,18 @@
 import { useMemo, useState } from 'react';
-import { catalog, type LandType } from '@card-wars/content';
+import { catalog } from '@card-wars/content';
 import { CONFIG } from '@card-wars/protocol';
-import { Check, Grid, ImageDown, List, Minus, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Check, Grid, List, Minus, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { auditDeckAgainstPool, getEffectiveCopyLimit } from '../../../decks';
-import { LAND_META } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import { Button, Input, Panel } from '../../shared/ui';
-import { computeDeckSummary, computeLandBalance } from '../decks/deckSummary';
+import { computeDeckSummary } from '../decks/deckSummary';
 
 export interface DeckEditorDeckPanelProps {
   name: string;
   cardsList: string[];
-  lands?: LandType[];
   unplayableCount: number;
   isValid: boolean;
   physicalPoolLimits?: ReadonlyMap<string, number> | null;
-  exportBusy?: boolean;
-  onExportPng?: () => void;
   onTrimToPool?: () => void;
   onNameChange: (name: string) => void;
   onAddCard: (cardId: string) => void;
@@ -31,12 +27,9 @@ export interface DeckEditorDeckPanelProps {
 export function DeckEditorDeckPanel({
   name,
   cardsList,
-  lands,
   unplayableCount,
   isValid,
   physicalPoolLimits,
-  exportBusy = false,
-  onExportPng,
   onTrimToPool,
   onNameChange,
   onAddCard,
@@ -50,20 +43,6 @@ export function DeckEditorDeckPanel({
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
 
   const summary = useMemo(() => computeDeckSummary(cardsList), [cardsList]);
-  const landBalance = useMemo(
-    () => (lands ? computeLandBalance(cardsList, lands) : []),
-    [cardsList, lands],
-  );
-  const curveBars = useMemo(() => {
-    const items = [
-      { label: '0', count: summary.curve.c0 },
-      { label: '1', count: summary.curve.c1 },
-      { label: '2', count: summary.curve.c2 },
-      { label: '3+', count: summary.curve.c3p },
-    ];
-    const max = Math.max(1, ...items.map((it) => it.count));
-    return items.map((it) => ({ ...it, ratio: it.count / max }));
-  }, [summary.curve]);
   const grouped = useMemo(() => {
     const map = new Map<string, number>();
     for (const id of cardsList) {
@@ -141,72 +120,25 @@ export function DeckEditorDeckPanel({
             >
               <List className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            {onExportPng && (
-              <button
-                type="button"
-                aria-label="Сохранить колоду как PNG"
-                title="Экспорт колоды картинкой PNG"
-                disabled={cardsList.length === 0 || exportBusy}
-                onClick={onExportPng}
-                className="rounded-sm p-1 text-cw-text-muted hover:text-cw-text disabled:opacity-35 cursor-pointer"
-              >
-                <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Live composition + visual cost curve + land balance diagnostics */}
-        <div className="cw-short-hide flex flex-col gap-1.5 rounded-md bg-cw-surface-input px-2.5 py-2">
-          <p className="m-0 text-[11px] font-bold text-cw-text-secondary cw-tabular leading-snug">
-            {summary.line}
-          </p>
-
-          <div className="grid grid-cols-4 gap-1.5 pt-0.5" aria-label="Кривая стоимости">
-            {curveBars.map((bar) => (
-              <div key={bar.label} className="flex flex-col items-center gap-0.5">
-                <span className="text-[9px] font-bold text-cw-text-muted cw-tabular leading-none">
-                  {bar.count}
-                </span>
-                <div className="flex h-6 w-full items-end overflow-hidden rounded-[3px] bg-cw-surface-container">
-                  <div
-                    className="w-full rounded-[3px] bg-cw-primary transition-[height] duration-150"
-                    style={{ height: bar.count > 0 ? `${Math.max(16, Math.round(bar.ratio * 100))}%` : '2px', opacity: bar.count > 0 ? 1 : 0.3 }}
-                  />
-                </div>
-                <span className="text-[9px] font-bold text-cw-text-secondary cw-tabular leading-none">
-                  {bar.label}
-                </span>
-              </div>
-            ))}
+        {/* Compact text-only deck summary */}
+        <div className="cw-short-hide flex flex-col gap-1 rounded-md bg-cw-surface-input px-2.5 py-2 text-[11px] cw-tabular">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-cw-text-secondary truncate">
+              {`Сущ. ${summary.creatures} · Закл. ${summary.spells} · Стр. ${summary.buildings}`}
+            </span>
+            <span className="shrink-0 font-bold text-cw-text">
+              {`Ср. цена ${summary.avgCost.toFixed(1)}`}
+            </span>
           </div>
-
-          {landBalance.length > 0 && (
-            <div className="flex flex-wrap gap-1 pt-0.5">
-              {landBalance.map((b) => (
-                <span
-                  key={b.landType}
-                  title={
-                    b.warning === 'missing_land'
-                      ? 'В колоде нет земли для этих карт'
-                      : b.warning === 'low_lands'
-                        ? 'Много карт на 1 землю — добавьте ещё зону'
-                        : undefined
-                  }
-                  className={`rounded-sm border px-1.5 py-0.5 text-[10px] font-bold leading-none cw-tabular ${
-                    b.warning === 'missing_land'
-                      ? 'border-cw-danger/50 bg-cw-danger/15 text-cw-danger'
-                      : b.warning === 'low_lands'
-                        ? 'border-cw-warning/50 bg-cw-warning/15 text-cw-warning'
-                        : 'border-cw-border bg-cw-surface-container text-cw-text-secondary'
-                  }`}
-                >
-                  {LAND_META[b.landType].shortLabel}: {b.cardCount}
-                  {b.landType !== 'rainbow' ? ` · ${b.landSlots}з` : ''}
-                </span>
-              ))}
-            </div>
-          )}
+          <div className="flex items-center justify-between gap-2 font-semibold text-cw-text-muted">
+            <span>Кривая цены</span>
+            <span className="font-bold text-cw-text-secondary">
+              {`0:${summary.curve.c0} · 1:${summary.curve.c1} · 2:${summary.curve.c2} · 3+:${summary.curve.c3p}`}
+            </span>
+          </div>
         </div>
 
         {unplayableCount > 0 && (

@@ -18,14 +18,23 @@
   "abilities": [
     {
       "kind": "passive",
+      "trigger": "on_lives_changed",
+      "optional": true,
+      "conditions": [
+        {
+          "kind": "while_own_turn"
+        }
+      ],
       "mechanic": "thin_ice_reaction",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "frozen": false
+          }
         }
       ],
-      "text": "Первый раз когда ты теряешь жизни в свой ход, ты можешь заморозить 1 незамороженную землю.",
-      "trigger": "on_damage_dealt"
+      "text": "Первый раз когда ты теряешь жизни в свой ход, ты можешь заморозить 1 незамороженную землю."
     }
   ]
 }

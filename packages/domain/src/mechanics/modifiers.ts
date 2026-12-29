@@ -747,6 +747,19 @@ export function conditionsHold(
       case 'while_hand_at_most':
         if (p.hand.length > cond.max) return false;
         break;
+      case 'while_hand_at_least':
+        if (p.hand.length < cond.min) return false;
+        break;
+      case 'while_rightmost_zone': {
+        const src = source.instanceId ? instance(draft, source.instanceId) : null;
+        if (!src || src.zone !== p.lands.length - 1) return false;
+        break;
+      }
+      case 'if_attacking_burning_creature': {
+        const tid = payload?.targetInstanceId;
+        if (!tid || (draft.instances[tid]?.burnTokens ?? 0) <= 0) return false;
+        break;
+      }
       case 'while_no_duplicate_land_types': {
         const seen = new Set<string>();
         for (const l of p.lands) {
@@ -1409,6 +1422,13 @@ export function analyzePlayedCardCostModifier(
             ...alivePlayerIds(draft).map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length),
           );
           delta = -maxIce;
+          break;
+        }
+        case 'lednerius_ice_titan': {
+          const counts = alivePlayerIds(draft)
+            .map((pid) => draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length)
+            .sort((a, b) => b - a);
+          delta = -((counts[0] ?? 0) + (counts[1] ?? 0));
           break;
         }
         case 'volcano_head_burn': {

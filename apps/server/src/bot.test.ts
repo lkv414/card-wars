@@ -1119,8 +1119,8 @@ describe('продвинутый бот и планировщик (bot-planner)'
 
     const viewBase = viewFor(deps, baseState, 'p1');
     const viewMut = viewFor(deps, mutated, 'p1');
-    const planBase = planBotCandidates(baseState, 'p1', viewBase, deps);
-    const planMut = planBotCandidates(mutated, 'p1', viewMut, deps);
+    const planBase = planBotCandidates(baseState, 'p1', viewBase, deps, { timeBudgetMs: 1000 });
+    const planMut = planBotCandidates(mutated, 'p1', viewMut, deps, { timeBudgetMs: 1000 });
 
     expect(planMut[0]).toEqual(planBase[0]);
   });

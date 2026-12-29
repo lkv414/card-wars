@@ -3,11 +3,11 @@ import { dealToCreature, dealToPlayer, healPlayer as damageHealPlayer, resetInst
 import { rngNext } from '../rng';
 import type { MatchState, PlayerId } from '../types';
 import type { Ctx } from '../util';
-import { clearZoneSlot, emit, instance, player } from '../util';
-import { alivePlayerIds } from '../zones';
+import { clearZoneSlot, emit, instance, player, zoneBuildings } from '../util';
+import { alivePlayerIds, opponentsOf } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
 import { bumpCounter, noteDiscard } from './effects';
-import { isMuted } from './modifiers';
+import { isMuted, mutedInstanceIds } from './modifiers';
 import type { EffectSource } from './registry';
 
 export function sourceZone(draft: Draft<MatchState>, source: EffectSource): number | null {
@@ -112,6 +112,26 @@ export function removeIceToken(draft: Draft<MatchState>, ctx: Ctx, playerId: Pla
     enqueueTrigger(draft, ctx, 'on_ice_token_removed', { player: playerId, zone, amount: removed });
   }
   return removed;
+}
+
+/** Fire passive tax reactions on opposing unmuted cards when a player discards to unfreeze a land (ice_box_tax). */
+export function triggerIceBoxTax(draft: Draft<MatchState>, ctx: Ctx, unfreezerId: PlayerId): void {
+  const muted = mutedInstanceIds(draft, ctx);
+  for (const oppId of opponentsOf(draft, unfreezerId)) {
+    const opp = draft.players[oppId];
+    if (!opp || opp.eliminated) continue;
+    for (const z of opp.zones) {
+      const ids = [z.creature, ...zoneBuildings(z)].filter((x): x is string => Boolean(x));
+      for (const boxId of ids) {
+        if (muted.has(boxId)) continue;
+        const card = ctx.catalog.getCard(draft.instances[boxId]!.cardId);
+        if (card?.abilities?.some((a) => a.mechanic === 'ice_box_tax')) {
+          dealToPlayer(draft, ctx, unfreezerId, 1, boxId);
+          damageHealPlayer(draft, ctx, oppId, 1);
+        }
+      }
+    }
+  }
 }
 
 export function addBonus(draft: Draft<MatchState>, ctx: Ctx, instId: string, atk: number, def: number): void {

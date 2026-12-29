@@ -3,7 +3,7 @@ import { DomainError } from './errors';
 import type { Ctx } from './util';
 import { clearZoneSlot, emit, instance, player, zoneBuildings } from './util';
 import type { CardInstance, MatchState, PlayerId } from './types';
-import { teamOf } from './zones';
+import { opponentsOf, teamOf } from './zones';
 import { rngNext } from './rng';
 import { enqueueTrigger } from './mechanics/dispatch';
 import { damageCapFor, damageImmunity, damageRedirectTarget, mutedInstanceIds, playerGuard, spellDamageBonusFor, targetingSuppressed } from './mechanics/modifiers';
@@ -138,6 +138,21 @@ export function dealToCreature(
   }
   if (targetMechs.has('ash_construct_damage_reduction') && draft.players[inst.controller]!.hand.length <= 1) {
     effective = Math.ceil(effective / 2);
+  }
+  if (inst.zone !== null && (draft.players[inst.controller]?.lands[inst.zone]?.iceTokens ?? 0) > 0) {
+    const hasIceWarden = opponentsOf(draft, inst.controller).some((oppId) => {
+      const opp = draft.players[oppId];
+      if (!opp || opp.eliminated) return false;
+      return opp.zones.some((z) => {
+        const ids = [z.creature, ...zoneBuildings(z)].filter((x): x is string => Boolean(x));
+        return ids.some(
+          (cid) =>
+            !muted.has(cid) &&
+            ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'ice_warden_double_damage'),
+        );
+      });
+    });
+    if (hasIceWarden) effective *= 2;
   }
   // Incoming damage modifiers (tree_trunks_card_5, docs §H16): cap per creature hit,
   // bonus damage from spells.

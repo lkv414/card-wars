@@ -281,6 +281,7 @@ export interface MatchState {
   /** Armed free plays (docs §H16): next matching play is free for the player. */
   armedFreePlays: Array<{
     player: PlayerId;
+    instanceId?: string;
     cardType?: CardType;
     landType?: string;
     minCost?: number;

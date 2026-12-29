@@ -9,7 +9,7 @@ import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
 import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
-import { unfreezeLand } from '../mechanics/primitives';
+import { triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
 import type { TargetChoice } from '../mechanics/types';
@@ -65,6 +65,7 @@ function findMatchingArmedFreePlayIndex(
   const cardLand = instanceId ? effectiveCardLandType(state, card, instanceId) : card.landType;
   return state.armedFreePlays.findIndex((a) => {
     if (a.player !== playerId || a.expiresTurn < state.turn) return false;
+    if (a.instanceId !== undefined && a.instanceId !== instanceId) return false;
     if (a.cardType !== undefined && a.cardType !== card.type) return false;
     if (a.landType !== undefined && a.landType !== cardLand) return false;
     if (a.exactCost !== undefined && card.cost !== a.exactCost) return false;
@@ -482,6 +483,7 @@ export function handlePlayCard(
       );
     }
     unfreezeLand(draft, ctx, playerId, zone);
+    triggerIceBoxTax(draft, ctx, playerId);
     if (validHandUnfreeze) {
       unfreezeInst.location = 'discard';
       moveId(p.hand, p.discard, unfreezeWith);
@@ -510,6 +512,12 @@ export function handlePlayCard(
       if (cond.kind === 'while_zone_ice_token') {
         if (p.lands[zone]!.iceTokens <= 0) {
           throw new DomainError('condition_not_met', 'this card enters play only on a land with an ice token');
+        }
+        continue;
+      }
+      if (cond.kind === 'while_rightmost_zone') {
+        if (zone !== p.lands.length - 1) {
+          throw new DomainError('condition_not_met', 'this card can only be played in the rightmost zone');
         }
         continue;
       }

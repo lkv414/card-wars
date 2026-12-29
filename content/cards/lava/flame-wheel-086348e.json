@@ -19,7 +19,13 @@
     {
       "kind": "active",
       "cost": 1,
+      "maxUsesPerTurn": 99,
       "mechanic": "flame_wheel_reveal_burn",
+      "targets": [
+        {
+          "kind": "lane_creature"
+        }
+      ],
       "text": "Потрать 1 действие >>> Возьми 1 карту и раскрой её. Затем подожги существо в зоне пламенного колеса столько раз, сколько стоит раскрытая карта."
     }
   ]

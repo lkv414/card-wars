@@ -20,7 +20,24 @@
       "kind": "passive",
       "trigger": "on_enters_play",
       "mechanic": "relaxing_lavawaterfall_burn",
-      "text": "Когда расслабляющий лавопад входит в игру, подожги существо в этой зоне. Подожги любое существо, которое входит в игру в этой зоне."
+      "text": "Когда расслабляющий лавопад входит в игру, подожги существо в этой зоне."
+    },
+    {
+      "kind": "passive",
+      "trigger": "on_enters_play",
+      "conditions": [
+        {
+          "kind": "if_payload_other"
+        },
+        {
+          "kind": "if_payload_creature"
+        },
+        {
+          "kind": "if_payload_zone_matches_self"
+        }
+      ],
+      "mechanic": "relaxing_lavawaterfall_burn",
+      "text": "Подожги любое существо, которое входит в игру в этой зоне."
     }
   ]
 }

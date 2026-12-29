@@ -87,7 +87,8 @@ export function enqueueTrigger(
         c.kind === 'if_payload_ally' ||
         c.kind === 'if_payload_other' ||
         c.kind === 'if_payload_player_opponent' ||
-        c.kind === 'if_payload_killer_self')
+        c.kind === 'if_payload_killer_self' ||
+        c.kind === 'if_payload_zone_matches_self')
     ) {
       return;
     }
@@ -103,7 +104,8 @@ export function enqueueTrigger(
         (c) =>
           c.kind === 'if_payload_other' ||
           c.kind === 'if_payload_player_self' ||
-          c.kind === 'if_payload_killer_self',
+          c.kind === 'if_payload_killer_self' ||
+          c.kind === 'if_payload_zone_matches_self',
       )
     ) {
       return;
@@ -153,7 +155,8 @@ export function enqueueTrigger(
       !ability.conditions?.some((c) =>
         c.kind === 'if_payload_ally' ||
         c.kind === 'if_payload_other' ||
-        c.kind === 'if_payload_player_opponent')
+        c.kind === 'if_payload_player_opponent' ||
+        c.kind === 'if_payload_zone_matches_self')
     ) {
       return;
     }
@@ -162,7 +165,12 @@ export function enqueueTrigger(
       payload.instanceId &&
       carrierSource.instanceId &&
       carrierSource.instanceId !== payload.instanceId &&
-      !ability.conditions?.some((c) => c.kind === 'if_payload_other' || c.kind === 'if_payload_player_self')
+      !ability.conditions?.some(
+        (c) =>
+          c.kind === 'if_payload_other' ||
+          c.kind === 'if_payload_player_self' ||
+          c.kind === 'if_payload_zone_matches_self',
+      )
     ) {
       return;
     }
@@ -182,6 +190,42 @@ export function enqueueTrigger(
       payload,
     });
   });
+  // Spell linger triggers (e.g. Talisman of Phoenix): passive abilities on spells cast this turn.
+  if (trigger !== 'on_cast' && trigger !== 'on_enters_play' && trigger !== 'on_leave_play') {
+    for (const spellId of draft.castSpells) {
+      const spellInst = draft.instances[spellId];
+      if (!spellInst || draft.players[spellInst.controller]?.eliminated) continue;
+      const spellCard = ctx.catalog.getCard(spellInst.cardId);
+      const abilities = spellCard?.abilities ?? [];
+      for (let abilityIndex = 0; abilityIndex < abilities.length; abilityIndex += 1) {
+        const ability = abilities[abilityIndex]!;
+        if (ability.kind !== 'passive' || ability.trigger !== trigger) continue;
+        if (
+          payload.player &&
+          spellInst.controller !== payload.player &&
+          !ability.conditions?.some((c) =>
+            c.kind === 'if_payload_ally' ||
+            c.kind === 'if_payload_other' ||
+            c.kind === 'if_payload_player_opponent' ||
+            c.kind === 'if_payload_killer_self' ||
+            c.kind === 'if_payload_zone_matches_self')
+        ) {
+          continue;
+        }
+        const spellSource: EffectSource = { player: spellInst.controller, instanceId: spellId };
+        const beneficiary = beneficiaryOf(draft, ability, payload, spellSource.player);
+        ctx.frame.queue.push({
+          player: spellSource.player,
+          beneficiary,
+          instanceId: spellId,
+          cardId: spellInst.cardId,
+          abilityIndex,
+          trigger,
+          payload,
+        });
+      }
+    }
+  }
   // Компаньоны 2v2 (docs §H16): события игрока волонтёрятся тиммейту через
   // on_companion_event с обёрнутым payload.
   if (payload.player && trigger !== 'on_companion_event') {
@@ -212,7 +256,10 @@ function abilityOf(
   if (qa.inheritedCardId !== undefined && qa.inheritedAbilityIndex !== undefined) {
     if (qa.instanceId) {
       const inst = draft.instances[qa.instanceId];
-      if (!inst || (inst.location !== 'field' && inst.location !== 'companion')) return null;
+      if (
+        !inst ||
+        (inst.location !== 'field' && inst.location !== 'companion' && !draft.castSpells.includes(qa.instanceId))
+      ) return null;
     }
     return ctx.catalog.getCard(qa.inheritedCardId)?.abilities?.[qa.inheritedAbilityIndex] ?? null;
   }
@@ -227,7 +274,10 @@ function abilityOf(
       qa.trigger !== 'on_cast' &&
       qa.trigger !== 'on_card_discarded'
     ) {
-      if (!inst || (inst.location !== 'field' && inst.location !== 'companion')) return null;
+      if (
+        !inst ||
+        (inst.location !== 'field' && inst.location !== 'companion' && !draft.castSpells.includes(qa.instanceId))
+      ) return null;
     }
     return ctx.catalog.getCard(cardId)?.abilities?.[qa.abilityIndex] ?? null;
   }

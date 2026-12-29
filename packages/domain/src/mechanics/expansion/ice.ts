@@ -1,17 +1,20 @@
 import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../../damage';
 import { drawCards } from '../../draw';
-import { emit, player } from '../../util';
-import { opponentsOf, opponentZoneFor } from '../../zones';
+import { emit, instance, player } from '../../util';
+import { alivePlayerIds, opponentsOf, opponentZoneFor, teamOf } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
 import type { EffectSource, MechanicHandler } from '../registry';
 import type { TargetChoice, TriggerPayload } from '../types';
 import { enqueueTrigger } from '../dispatch';
+import { bumpCounter } from '../effects';
 import {
   addBonus,
   burnCreature,
+  discardCardFromHand,
   freezeLand,
+  healCreature,
   healPlayer,
   removeIceToken,
   sourceZone,
@@ -26,16 +29,15 @@ export const avalancheBornFreeze: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'landscape') {
-    freezeLand(draft, ctx, pick.player, pick.zone);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      freezeLand(draft, ctx, source.player, sZone);
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) freezeLand(draft, ctx, opp.player, opp.zone);
-    }
+  const own = draft.players[source.player];
+  if (own) {
+    for (let z = 0; z < own.lands.length; z += 1) freezeLand(draft, ctx, source.player, z);
+  }
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player');
+  const oppId = pick?.playerId ?? opponentsOf(draft, source.player)[0];
+  const opp = oppId ? draft.players[oppId] : undefined;
+  if (oppId && opp && !opp.eliminated) {
+    for (let z = 0; z < opp.lands.length; z += 1) freezeLand(draft, ctx, oppId, z);
   }
 };
 
@@ -70,19 +72,28 @@ export const blindSheeglazFreeze: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'landscape') {
-    freezeLand(draft, ctx, pick.player, pick.zone);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      freezeLand(draft, ctx, source.player, sZone);
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) freezeLand(draft, ctx, opp.player, opp.zone);
-    }
+  const p = player(draft, source.player);
+  const count = p.zones.filter((z) => {
+    if (!z.creature) return false;
+    const card = ctx.catalog.getCard(draft.instances[z.creature]?.cardId ?? '');
+    return Boolean(card && /шееглаз/i.test(card.name));
+  }).length;
+  for (let i = 0; i < count; i += 1) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Заморозь землю',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'landscape', filter: { frozen: false }, label: 'Выбери землю для заморозки' }],
+        effect: { op: 'freeze_land', target: { kind: 'choice', index: 0 }, frozen: true },
+        text: 'Заморозь выбранную землю.',
+      },
+    });
   }
 };
 
@@ -90,15 +101,18 @@ export const blindSheeglazFreeze: MechanicHandler = (
 export const blizzardDiscardCost1: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+  const alive = alivePlayerIds(draft);
+  for (const pid of alive) {
+    const p = player(draft, pid);
+    emit(ctx, { type: 'hand_revealed', player: pid, cardIds: p.hand.map((id) => draft.instances[id]!.cardId) });
+    for (const id of [...p.hand]) {
+      const cost = ctx.catalog.getCard(draft.instances[id]!.cardId)?.cost ?? 0;
+      if (cost === 1) discardCardFromHand(draft, ctx, pid, id);
+    }
+  }
+  for (const pid of alive) {
+    drawCards(draft, ctx, pid, 2);
   }
 };
 
@@ -234,17 +248,25 @@ export const glacierDriftMove: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'landscape') {
-    freezeLand(draft, ctx, pick.player, pick.zone);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      freezeLand(draft, ctx, source.player, sZone);
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) freezeLand(draft, ctx, opp.player, opp.zone);
-    }
-  }
+  const creaturePick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+  const landPick = choices?.find(
+    (c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape' && c.player === source.player,
+  );
+  if (!creaturePick || !landPick) return;
+  const inst = instance(draft, creaturePick.instanceId);
+  const p = player(draft, source.player);
+  if (inst.controller !== source.player || inst.location !== 'field' || inst.zone === null) return;
+  if (p.zones[landPick.zone]!.creature) return;
+  const fromZone = inst.zone;
+  p.zones[fromZone]!.creature = null;
+  inst.zone = landPick.zone;
+  inst.movedThisTurn = true;
+  p.zones[landPick.zone]!.creature = inst.id;
+  emit(ctx, { type: 'card_moved', player: source.player, instanceId: inst.id, fromZone, toZone: landPick.zone });
+  bumpCounter(draft, 'line_change', source.player);
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: source.player, zone: landPick.zone });
+  const opp = opponentZoneFor(draft, source.player, landPick.zone);
+  if (opp) freezeLand(draft, ctx, opp.player, opp.zone);
 };
 
 /** Сердечное зелье (heart-potion-864f2af): Сними 5 урона с выбранного существа или выбранный игрок восстанавливает 5 жизней. Если на том существе нет урона или у того игрока полное здоровье, возьми 1 карту. */
@@ -252,8 +274,24 @@ export const heartPotionChoice: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 5);
+  const pick = choices?.[0];
+  if (!pick) return;
+  if (pick.kind === 'creature') {
+    const inst = draft.instances[pick.instanceId];
+    if (!inst || inst.location !== 'field') return;
+    healCreature(draft, ctx, pick.instanceId, 5);
+    if (inst.damage === 0) drawCards(draft, ctx, source.player, 1);
+  } else if (pick.kind === 'player') {
+    const targetP = draft.players[pick.playerId];
+    if (!targetP || targetP.eliminated) return;
+    healPlayer(draft, ctx, pick.playerId, 5);
+    const team = teamOf(draft, pick.playerId);
+    const fullHp = team ? team.lives >= team.maxLives : targetP.lives >= ctx.config.startingLives;
+    if (fullHp) drawCards(draft, ctx, source.player, 1);
+  }
 };
 
 /** Холодно-горячо (hot-cold-08ac76c): Подожги всех существ на замороженных землях, затем заморозь каждую землю с горящим существом. */
@@ -304,17 +342,14 @@ export const iceGeneratorActive: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'landscape') {
-    freezeLand(draft, ctx, pick.player, pick.zone);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      freezeLand(draft, ctx, source.player, sZone);
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) freezeLand(draft, ctx, opp.player, opp.zone);
-    }
-  }
+  const srcPick = choices?.[0];
+  const dstPick = choices?.[1];
+  if (!srcPick || srcPick.kind !== 'landscape' || !dstPick || dstPick.kind !== 'landscape') return;
+  if (srcPick.player === dstPick.player && srcPick.zone === dstPick.zone) return;
+  const removed = removeIceToken(draft, ctx, srcPick.player, srcPick.zone, 1);
+  if (removed <= 0) return;
+  freezeLand(draft, ctx, dstPick.player, dstPick.zone);
+  drawCards(draft, ctx, source.player, 1);
 };
 
 /** Леденящий лавинопард (frosty-avalanche-leopard-d2feeef): Если леденящий лавинопард наносит урон сопернику, он сбрасывает заклинание или показывает руку, если у него таких нет. */
@@ -323,14 +358,33 @@ export const iceLeopardDamageSpellDiscard: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
+  const targetPid = payload?.targetPlayer;
+  if (!targetPid) return;
+  const opp = draft.players[targetPid];
+  if (!opp || opp.eliminated) return;
+  const spells = opp.hand.filter((id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'spell');
+  if (spells.length === 0) {
+    emit(ctx, { type: 'hand_revealed', player: targetPid, cardIds: opp.hand.map((id) => draft.instances[id]!.cardId) });
+  } else if (spells.length === 1) {
+    discardCardFromHand(draft, ctx, targetPid, spells[0]!);
   } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
+    ctx.frame.queue.push({
+      player: targetPid,
+      beneficiary: targetPid,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Сбрось заклинание',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'own_hand_card', filter: { cardType: 'spell' }, label: 'Выбери заклинание для сброса' }],
+        effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+        text: 'Сбрось выбранное заклинание с руки.',
+      },
+    });
   }
 };
 
@@ -357,21 +411,17 @@ export const iceWardenDoubleDamage: MechanicHandler = (
   void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
 };
 
-/** Кенгукошка (cangurocat-b503c57): Первый раз, когда кенгукошка наносит урон сопернику, положи на неё жетон мороза. */
+/** Кенгукошка (cangurocat-b503c57): Первый раз, когда кенгукошка наносит урон сопернику, положи на неё жетон атаки. */
 export const kangaroocatFrostToken: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 2, source.instanceId);
-  } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, 2, source.instanceId);
-  }
+  if (!source.instanceId) return;
+  const key = `kangaroocat_first_hit:${source.instanceId}`;
+  if (draft.abilityUses[key]) return;
+  draft.abilityUses[key] = draft.turn;
+  addBonus(draft, ctx, source.instanceId, 1, 0);
 };
 
 /** Леднериус (ice-king-b69f0ac): Стоимость Леднериуса уменьшается на 1 действие за каждую землю с жетоном мороза под контролем 2 выбранных игроков. В конце твоего хода потеряй 5 жизней или за каждую землю с жетоном мороза, в зависимости от того, какое значение больше. */
@@ -384,8 +434,24 @@ export const ledneriusIceTitan: MechanicHandler = (
   payload: TriggerPayload | undefined,
   beneficiary: PlayerId,
 ): void => {
-  // Passive query modifier handled at point of use
+  // Passive query modifier handled in modifiers.ts (effectiveCardCost)
   void draft; void ctx; void source; void params; void choices; void payload; void beneficiary;
+};
+
+/** Леднериус (ice-king-b69f0ac): В конце твоего хода потеряй max(5, кол-во земель с жетоном мороза) жизней. */
+export const ledneriusEndTurnDrain: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+): void => {
+  let frozenLands = 0;
+  for (const pid of alivePlayerIds(draft)) {
+    for (const l of draft.players[pid]!.lands) {
+      if ((l.iceTokens ?? 0) > 0) frozenLands += 1;
+    }
+  }
+  const loss = Math.max(5, frozenLands);
+  dealToPlayer(draft, ctx, source.player, loss, source.instanceId);
 };
 
 /** Песнь тыковки (pesn-tykovki-4ffad69): Заморозь по 1 выбранной земле каждого игрока, если ты заморозил землю с существом с тыквой, то возьми 2 карты. */
@@ -456,7 +522,7 @@ export const thinIceReaction: MechanicHandler = (
   choices: TargetChoice[] | undefined,
   payload: TriggerPayload | undefined,
 ): void => {
-  if (!draft.activePlayers.includes(source.player) || payload?.targetPlayer !== source.player) return;
+  if (!draft.activePlayers.includes(source.player) || payload?.player !== source.player || (payload?.amount ?? 0) >= 0) return;
   const key = `thin_ice:${source.player}`;
   if ((draft.turnCounters[key] ?? 0) > 0) return;
   draft.turnCounters[key] = 1;

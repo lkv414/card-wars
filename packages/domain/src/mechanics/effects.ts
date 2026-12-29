@@ -857,6 +857,7 @@ export function runEffect(
         throw new DomainError('invalid_choice', 'resolve_revealed needs a card of the revealed window');
       }
       const p = player(draft, source.player);
+      const handCountBefore = p.hand.length;
       const id = pick.instanceId;
       // Remove the picked card from the window and the deck.
       draft.revealed[source.player] = window.filter((x) => x !== id);
@@ -867,6 +868,9 @@ export function runEffect(
       if (effect.to === 'hand') {
         inst.location = 'hand';
         p.hand.push(id);
+        if (effect.freePlay) {
+          draft.armedFreePlays.push({ player: source.player, instanceId: id, expiresTurn: draft.turn });
+        }
       } else if (effect.to === 'deck_top') {
         if (effect.rest === 'deck' && remaining.length > 0) {
           for (const restId of remaining) {
@@ -881,12 +885,18 @@ export function runEffect(
       } else {
         p.deck.push(id); // bottom of deck
       }
-      // Rest of the window: discarded (default) or kept in the deck (reorder).
+      // Rest of the window: discarded (default), kept in hand (hand-size gate), or kept in the deck (reorder).
       for (const restId of remaining) {
         if (effect.to === 'deck_top' && effect.rest === 'deck') continue;
         const restInst = instance(draft, restId);
         const restIndex = p.deck.indexOf(restId);
         if (restIndex >= 0) p.deck.splice(restIndex, 1);
+        if (effect.keepRestIfHandAtMost !== undefined && handCountBefore <= effect.keepRestIfHandAtMost) {
+          restInst.location = 'hand';
+          p.hand.push(restId);
+          emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
+          continue;
+        }
         restInst.location = 'discard';
         p.discard.push(restId);
         emit(ctx, { type: 'card_discarded', player: source.player, instanceId: restId, cardId: restInst.cardId, from: 'deck' });
@@ -1315,6 +1325,7 @@ export function runEffect(
       return;
     }
     case 'remove_tokens': {
+      let totalRemoved = 0;
       const pickChoice = choices?.find(
         (c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal',
       );
@@ -1325,10 +1336,12 @@ export function runEffect(
             if (pick.token === 'burn') {
               const take = Math.min(inst.burnTokens ?? 0, pick.count);
               inst.burnTokens = (inst.burnTokens ?? 0) - take;
+              totalRemoved += take;
               if (take > 0) emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
             } else if (pick.token === 'damage') {
               const take = Math.min(inst.damage, pick.count);
               inst.damage -= take;
+              totalRemoved += take;
               if (take > 0) {
                 emit(ctx, { type: 'creature_healed', instanceId: inst.id, amount: take });
                 enqueueTrigger(draft, ctx, 'on_heal', {
@@ -1341,31 +1354,39 @@ export function runEffect(
             } else if (pick.token === 'shield') {
               const take = Math.min(inst.shield, pick.count);
               inst.shield -= take;
+              totalRemoved += take;
               if (take > 0) emit(ctx, { type: 'shield_changed', instanceId: inst.id, cardId: inst.cardId, shield: inst.shield });
             } else if (pick.token === 'attack_token') {
               const take = Math.min(Math.max(0, inst.bonusAttack), pick.count);
               inst.bonusAttack -= take;
+              totalRemoved += take;
               if (take > 0) emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
             } else if (pick.token === 'defense_token') {
               const take = Math.min(Math.max(0, inst.bonusDefense), pick.count);
               inst.bonusDefense -= take;
+              totalRemoved += take;
               if (take > 0) emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
             }
           } else if (pick.kind === 'land' && pick.playerId && pick.zone !== undefined) {
-            if (pick.token === 'ice') removeIceToken(draft, ctx, pick.playerId, pick.zone, pick.count);
+            if (pick.token === 'ice') totalRemoved += removeIceToken(draft, ctx, pick.playerId, pick.zone, pick.count);
           } else if (pick.kind === 'player' && pick.playerId) {
             const tp = draft.players[pick.playerId];
             if (tp) {
               if (pick.token === 'ice') {
                 const take = Math.min(tp.heroIceTokens ?? 0, pick.count);
                 tp.heroIceTokens = (tp.heroIceTokens ?? 0) - take;
+                totalRemoved += take;
               } else if (pick.token === 'burn') {
                 const take = Math.min(tp.burnTokens ?? 0, pick.count);
                 tp.burnTokens = (tp.burnTokens ?? 0) - take;
+                totalRemoved += take;
                 if (take > 0) emit(ctx, { type: 'burn_changed', player: pick.playerId, burnTokens: tp.burnTokens ?? 0 });
               }
             }
           }
+        }
+        if (totalRemoved > 0 && effect.onRemoved) {
+          runEffect(draft, ctx, effect.onRemoved, source, choices, payload);
         }
         return;
       }
@@ -1375,12 +1396,16 @@ export function runEffect(
             const inst = instance(draft, t.instanceId);
             if ((inst.burnTokens ?? 0) > 0) {
               inst.burnTokens = (inst.burnTokens ?? 0) - 1;
+              totalRemoved += 1;
               emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
             }
           } else if (t.kind === 'land') {
-            removeIceToken(draft, ctx, t.playerId, t.zone, 1);
+            totalRemoved += removeIceToken(draft, ctx, t.playerId, t.zone, 1);
           }
         }
+      }
+      if (totalRemoved > 0 && effect.onRemoved) {
+        runEffect(draft, ctx, effect.onRemoved, source, choices, payload);
       }
       return;
     }

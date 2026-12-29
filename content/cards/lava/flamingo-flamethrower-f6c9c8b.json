@@ -20,6 +20,11 @@
       "kind": "passive",
       "trigger": "on_creature_attacks",
       "optional": true,
+      "conditions": [
+        {
+          "kind": "if_attacking_burning_creature"
+        }
+      ],
       "mechanic": "flamingo_flamethrower_splash",
       "targets": [
         {

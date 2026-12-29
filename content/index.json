@@ -405,10 +405,19 @@
     "image": "/content/cards/blue-plains/blue-flame-runner-b277f1c.webp",
     "abilities": [
       {
+        "kind": "passive",
+        "conditions": [
+          {
+            "kind": "while_rightmost_zone"
+          }
+        ],
+        "text": "Разыграй синюшного пламенного бегуна только в правой крайней зоне."
+      },
+      {
         "kind": "active",
         "cost": 0,
         "mechanic": "flame_runner_step",
-        "text": "Разыграй синюшного пламенного бегуна только в правой крайней зоне. ФЛЮП >>> Если зона с лева от него пустая, перемести его туда. Если ты это сделал, положи ⚔ на него."
+        "text": "ФЛЮП >>> Если зона с лева от него пустая, перемести его туда. Если ты это сделал, положи ⚔ на него."
       }
     ]
   },
@@ -9313,7 +9322,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "Перемести выбранное дружественное существо в пустую зону. Заморозь землю под конролем соперника в той зоне."
@@ -9670,7 +9682,10 @@
         "mechanic": "ice_generator_active",
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "landscape",
+            "filter": {
+              "zoneToken": true
+            }
           },
           {
             "kind": "landscape"
@@ -9701,7 +9716,18 @@
       {
         "kind": "passive",
         "mechanic": "lednerius_ice_titan",
-        "text": "Стоимость Леднериуса уменьшается на 1 действие за каждую землю с жетоном мороза под контролем 2 выбранных игроков. В конце твоего хода потеряй 5 жизней или за каждую землю с жетоном мороза, в зависимости от того, какое значение больше."
+        "text": "Стоимость Леднериуса уменьшается на 1 действие за каждую землю с жетоном мороза под контролем 2 выбранных игроков."
+      },
+      {
+        "kind": "passive",
+        "trigger": "end_of_turn",
+        "conditions": [
+          {
+            "kind": "if_payload_player_self"
+          }
+        ],
+        "mechanic": "lednerius_end_turn_drain",
+        "text": "В конце твоего хода потеряй 5 жизней или за каждую землю с жетоном мороза, в зависимости от того, какое значение больше."
       }
     ]
   },
@@ -9764,7 +9790,44 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "ice_purge_remove_token",
+        "targets": [
+          {
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "up_to_n",
+              "tokenTypes": [
+                "ice",
+                "burn",
+                "shield",
+                "attack_token",
+                "defense_token"
+              ],
+              "min": 0,
+              "max": 1
+            },
+            "label": "Можешь сбросить 1 жетон (кроме урона)"
+          }
+        ],
+        "effect": [
+          {
+            "op": "draw_cards",
+            "count": 2
+          },
+          {
+            "op": "remove_tokens",
+            "removal": {
+              "kind": "choice",
+              "index": 0
+            },
+            "onRemoved": {
+              "op": "opponent_discards",
+              "target": {
+                "kind": "each_opponent"
+              },
+              "count": 1
+            }
+          }
+        ],
         "text": "Возьми 2 карты. Ты можешь сбросить один жетон (кроме урона) с существа или земли. Если ты это сделаешь, соперник сбрасывает 1 карту."
       }
     ]
@@ -10572,12 +10635,20 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "start_of_next_turn",
+        "trigger": "end_of_turn",
         "optional": true,
+        "conditions": [
+          {
+            "kind": "if_payload_player_self"
+          }
+        ],
         "mechanic": "stealthy_leopard_freeze",
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "landscape",
+            "filter": {
+              "frozen": false
+            }
           }
         ],
         "text": "В конце твоего хода, если ты разыграл 2 не ледяные карты, ты можешь заморозить землю."
@@ -10635,14 +10706,23 @@
     "abilities": [
       {
         "kind": "passive",
+        "trigger": "on_lives_changed",
+        "optional": true,
+        "conditions": [
+          {
+            "kind": "while_own_turn"
+          }
+        ],
         "mechanic": "thin_ice_reaction",
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "landscape",
+            "filter": {
+              "frozen": false
+            }
           }
         ],
-        "text": "Первый раз когда ты теряешь жизни в свой ход, ты можешь заморозить 1 незамороженную землю.",
-        "trigger": "on_damage_dealt"
+        "text": "Первый раз когда ты теряешь жизни в свой ход, ты можешь заморозить 1 незамороженную землю."
       }
     ]
   },
@@ -10981,8 +11061,32 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "blinding_flash_draw",
-        "text": "Возьми 5 карт. В конце хода сбрось все карты, кроме 1."
+        "effect": {
+          "op": "draw_cards",
+          "count": 5
+        },
+        "text": "Возьми 5 карт."
+      },
+      {
+        "kind": "passive",
+        "trigger": "end_of_turn",
+        "conditions": [
+          {
+            "kind": "if_payload_player_self"
+          },
+          {
+            "kind": "while_hand_at_least",
+            "min": 2
+          }
+        ],
+        "targets": [
+          {
+            "kind": "own_hand_card",
+            "label": "Выбери карту, которую оставишь"
+          }
+        ],
+        "mechanic": "keep_one_hand_card",
+        "text": "В конце хода сбрось все карты, кроме 1."
       }
     ]
   },
@@ -11171,7 +11275,7 @@
             }
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ],
         "text": "Положи существо с твоего сброса. Добавь ему урона, пока у него не останется 1 защита."
@@ -11327,7 +11431,13 @@
       {
         "kind": "active",
         "cost": 1,
+        "maxUsesPerTurn": 99,
         "mechanic": "flame_wheel_reveal_burn",
+        "targets": [
+          {
+            "kind": "lane_creature"
+          }
+        ],
         "text": "Потрать 1 действие >>> Возьми 1 карту и раскрой её. Затем подожги существо в зоне пламенного колеса столько раз, сколько стоит раскрытая карта."
       }
     ]
@@ -11567,7 +11677,18 @@
       {
         "kind": "passive",
         "mechanic": "flamingo_chief_burn",
-        "text": "Огнеминго начальник шлейфа стоит на 1 действие меньше за каждый жетон ожога на существах. Когда Огнеминго начальник шлейфа наносит урон существу, подожги его."
+        "text": "Огнеминго начальник шлейфа стоит на 1 действие меньше за каждый жетон ожога на существах."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_damage_dealt",
+        "conditions": [
+          {
+            "kind": "if_payload_targets_creature"
+          }
+        ],
+        "mechanic": "flamingo_chief_burn_on_hit",
+        "text": "Когда Огнеминго начальник шлейфа наносит урон существу, подожги его."
       }
     ]
   },
@@ -11706,6 +11827,11 @@
         "kind": "passive",
         "trigger": "on_creature_attacks",
         "optional": true,
+        "conditions": [
+          {
+            "kind": "if_attacking_burning_creature"
+          }
+        ],
         "mechanic": "flamingo_flamethrower_splash",
         "targets": [
           {
@@ -12338,7 +12464,24 @@
         "kind": "passive",
         "trigger": "on_enters_play",
         "mechanic": "relaxing_lavawaterfall_burn",
-        "text": "Когда расслабляющий лавопад входит в игру, подожги существо в этой зоне. Подожги любое существо, которое входит в игру в этой зоне."
+        "text": "Когда расслабляющий лавопад входит в игру, подожги существо в этой зоне."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_enters_play",
+        "conditions": [
+          {
+            "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_creature"
+          },
+          {
+            "kind": "if_payload_zone_matches_self"
+          }
+        ],
+        "mechanic": "relaxing_lavawaterfall_burn",
+        "text": "Подожги любое существо, которое входит в игру в этой зоне."
       }
     ]
   },
@@ -12564,7 +12707,29 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "trial_by_fire_reveal_play",
+        "targets": [
+          {
+            "kind": "revealed_card",
+            "label": "Выбери карту для бесплатного розыгрыша"
+          }
+        ],
+        "effect": [
+          {
+            "op": "reveal_top",
+            "count": 2
+          },
+          {
+            "op": "resolve_revealed",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
+            "to": "hand",
+            "rest": "discard",
+            "freePlay": true,
+            "keepRestIfHandAtMost": 1
+          }
+        ],
         "text": "Раскрой 2 верхние карты твоей колоды. Разыграй 1 карту бесплатно и остальные сбрось. Если у тебя на руке не больше 1 карты, ты можешь взять на руку сброшенную карту."
       }
     ]
@@ -14062,6 +14227,11 @@
         "kind": "passive",
         "trigger": "on_cast",
         "mechanic": "heart_potion_choice",
+        "targets": [
+          {
+            "kind": "creature_or_player"
+          }
+        ],
         "text": "Сними 5 урона с выбранного существа или выбранный игрок восстанавливает 5 жизней. Если на том существе нет урона или у того игрока полное здоровье, возьми 1 карту."
       }
     ]
@@ -15074,7 +15244,15 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "on_cast",
+        "trigger": "on_death",
+        "conditions": [
+          {
+            "kind": "if_payload_ally"
+          },
+          {
+            "kind": "if_payload_creature"
+          }
+        ],
         "mechanic": "phoenix_talisman_recycle",
         "text": "Когда дружественное существо уничтожается в этот ход, верни его на руку владельца."
       }
@@ -16968,7 +17146,7 @@
     "typeCategory": "creature",
     "attack": 2,
     "defense": 3,
-    "description": "Первый раз, когда кенгукошка наносит урон сопернику, положи на неё жетон мороза.",
+    "description": "Первый раз, когда кенгукошка наносит урон сопернику, положи на неё ⚔.",
     "flavor": "",
     "set_code": null,
     "sha256": "b503c57f53a892ecfe6c1ffd13da45d5ec6454fe5ea16c380fc7be60372ac1a4",
@@ -16986,7 +17164,7 @@
           }
         ],
         "mechanic": "kangaroocat_frost_token",
-        "text": "Первый раз, когда кенгукошка наносит урон сопернику, положи на неё жетон мороза."
+        "text": "Первый раз, когда кенгукошка наносит урон сопернику, положи на неё ⚔."
       }
     ]
   },
@@ -19911,6 +20089,9 @@
         "conditions": [
           {
             "kind": "if_payload_zone_matches_self"
+          },
+          {
+            "kind": "if_payload_creature"
           }
         ],
         "mechanic": "phoenix_fire_resurrect_lane",

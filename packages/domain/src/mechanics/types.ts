@@ -322,6 +322,8 @@ export interface TargetFilter {
   excludeSelf?: boolean;
   /** Match land frozen state on landscape asks (Хансон Абадир). */
   frozen?: boolean;
+  /** Match landscape with no creature currently in that slot. */
+  empty?: boolean;
   /** Only creatures that changed lane this turn (docs/MECHANICS-V2.md §H3). */
   movedThisTurn?: boolean;
   /** Only creatures that entered play this turn. */
@@ -391,6 +393,9 @@ export type ConditionSpec =
   | { kind: 'if_discard_count'; min: number; cardType?: CardType }
   | { kind: 'while_discard_count'; min: number }
   | { kind: 'while_hand_at_most'; max: number }
+  | { kind: 'while_hand_at_least'; min: number }
+  | { kind: 'while_rightmost_zone' }
+  | { kind: 'if_attacking_burning_creature' }
   | { kind: 'while_no_duplicate_land_types' }
   | { kind: 'while_discard_contains_self_card_id' }
   | { kind: 'if_payload_target_self_player' }
@@ -740,7 +745,14 @@ type EffectOp =
    * Consume the revealed window (Газы Огрa): one revealed card via ask,
    * destination per `to`; the rest of the window per `rest`.
    */
-  | { op: 'resolve_revealed'; target: TargetRef; to: 'deck_bottom' | 'hand' | 'deck_top'; rest?: 'discard' | 'deck' }
+  | {
+      op: 'resolve_revealed';
+      target: TargetRef;
+      to: 'deck_bottom' | 'hand' | 'deck_top';
+      rest?: 'discard' | 'deck';
+      freePlay?: boolean;
+      keepRestIfHandAtMost?: number;
+    }
   /**
    * Reassign damage counters among the chosen creatures; the total is preserved
    * (Заплатка, Вместе навсегда, docs §H2). `amounts` are indices of `amount` asks.
@@ -803,7 +815,7 @@ type EffectOp =
 
 
   /** Interactive token/damage removal step using a `token_removal` choice. */
-  | { op: 'remove_tokens'; target?: TargetRef; removal: TargetRef }
+  | { op: 'remove_tokens'; target?: TargetRef; removal: TargetRef; onRemoved?: EffectSpec }
   /** Put burn token(s) on target creature(s) or player(s) (Голб / ветвления). */
   | { op: 'burn_creature'; target: TargetRef; amount?: number }
   /** Arm a free play for the current/next turn (Песчаный краб моряк). */

@@ -35,6 +35,7 @@ export interface TargetAsk {
     ready?: boolean;
     flipped?: boolean;
     frozen?: boolean;
+    empty?: boolean;
     undamaged?: boolean;
     zoneToken?: boolean;
     excludeSelf?: boolean;
@@ -185,6 +186,7 @@ function landPassesFilter(view: PlayerView, choice: TargetChoice, filter: Target
   if (filter.ready && land.flipped) return false;
   if (filter.flipped !== undefined && Boolean(land.flipped) !== filter.flipped) return false;
   if (filter.frozen !== undefined && Boolean(land.frozen) !== filter.frozen) return false;
+  if (filter.empty && view.players[choice.player]?.zones[choice.zone]?.creature) return false;
   if (filter.landType && (land.flipped || land.type !== filter.landType)) return false;
   if (filter.zoneToken && land.iceTokens <= 0) return false;
   return true;

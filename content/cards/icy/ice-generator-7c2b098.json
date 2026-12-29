@@ -22,7 +22,10 @@
       "mechanic": "ice_generator_active",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "zoneToken": true
+          }
         },
         {
           "kind": "landscape"

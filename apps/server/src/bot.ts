@@ -1364,6 +1364,7 @@ function pickTargetCandidatesForAsk(
       if (ask.filter?.ready && land.flipped) continue;
       if (ask.filter?.flipped === true && !land.flipped) continue;
       if (ask.filter?.zoneToken && land.iceTokens <= 0) continue;
+      if (ask.filter?.empty && me.zones[z]!.creature) continue;
       if (pickedLandscapes.has(`${view.me}:${z}`)) continue;
       let score = 0;
       if (isSummon) {
@@ -1445,6 +1446,7 @@ function pickTargetCandidatesForAsk(
         if (ask.filter?.landType && land.type !== ask.filter.landType) continue;
         if (ask.filter?.ready && land.flipped) continue;
         if (ask.filter?.flipped === true && !land.flipped) continue;
+        if (ask.filter?.empty && me.zones[z]!.creature) continue;
         if (pickedLandscapes.has(`${view.me}:${z}`)) continue;
         let score = 0;
         if (me.zones[z]!.creature === null) score += 30;
@@ -1466,6 +1468,7 @@ function pickTargetCandidatesForAsk(
         if (ask.filter?.ready && land.flipped) continue;
         if (ask.filter?.flipped === true && !land.flipped) continue;
         if (ask.filter?.zoneToken && land.iceTokens <= 0) continue;
+        if (ask.filter?.empty && p.zones[z]!.creature) continue;
         if (pickedLandscapes.has(`${pid}:${z}`)) continue;
         let score = pid === view.me ? -20 : 10;
         const c = p.zones[z]!.creature;

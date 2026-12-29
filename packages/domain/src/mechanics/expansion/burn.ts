@@ -1,20 +1,24 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer } from '../../damage';
-import { drawCards, discardTopDeck } from '../../draw';
+import { dealToCreature, dealToPlayer, killInstance, resetInstanceState } from '../../damage';
+import { destroyInstanceWithTriggers, processDeaths } from '../../deaths';
+import { drawCards } from '../../draw';
+import { computeEff } from '../../stats';
 import { emit, instance, player } from '../../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
 import type { EffectSource, MechanicHandler } from '../registry';
 import type { TargetChoice, TriggerPayload } from '../types';
+import { enqueueLeavePlay, enqueueTrigger } from '../dispatch';
+import { bumpCounter } from '../effects';
+import { mutedInstanceIds } from '../modifiers';
 import {
   addBonus,
-  bounceToHand,
   burnCreature,
+  burnPlayer,
   discardCardFromHand,
   healCreature,
   sourceZone,
-  totalBurnTokens,
 } from '../primitives';
 
 function totalCreatureBurnTokens(draft: Draft<MatchState>): number {
@@ -88,15 +92,24 @@ export const blindingFlashDraw: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
+): void => {
+  drawCards(draft, ctx, source.player, 5);
+};
+
+/** Сбросить все карты с руки, кроме одной выбранной (Ослепительная вспышка, конец хода). */
+export const keepOneHandCard: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 5);
-  const cardPick = choices?.find(c => c.kind === 'card');
-  if (cardPick && cardPick.kind === 'card') {
-    discardCardFromHand(draft, ctx, source.player, cardPick.instanceId);
-  } else {
-    discardTopDeck(draft, ctx, source.player, 1);
+  const p = player(draft, source.player);
+  if (p.hand.length <= 1) return;
+  const keepPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  const keepId = keepPick && p.hand.includes(keepPick.instanceId) ? keepPick.instanceId : p.hand[0]!;
+  for (const id of [...p.hand]) {
+    if (id !== keepId) discardCardFromHand(draft, ctx, source.player, id);
   }
 };
 
@@ -130,11 +143,63 @@ export const deadlyClashFightToDeath: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    addBonus(draft, ctx, pick.instanceId, 2, 0);
-  } else if (source.instanceId) {
-    addBonus(draft, ctx, source.instanceId, 2, 0);
+  if (!pick || pick.kind !== 'landscape') return;
+  const aId = draft.players[pick.player]?.zones[pick.zone]?.creature;
+  const opp = opponentZoneFor(draft, pick.player, pick.zone);
+  const bId = opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null;
+  if (!aId || !bId) return;
+  const instA = draft.instances[aId];
+  const instB = draft.instances[bId];
+  if (!instA || !instB || instA.location !== 'field' || instB.location !== 'field') return;
+  for (let round = 0; round < 50; round += 1) {
+    if (instA.location !== 'field' || instB.location !== 'field') break;
+    const effA = computeEff(draft, ctx, aId);
+    const effB = computeEff(draft, ctx, bId);
+    const atkA = Math.max(0, effA.attack);
+    const atkB = Math.max(0, effB.attack);
+    if (atkA === 0 && atkB === 0) break;
+    const prevDmgA = instA.damage;
+    const prevShieldA = instA.shield;
+    const prevDmgB = instB.damage;
+    const prevShieldB = instB.shield;
+    if (atkA > 0) {
+      dealToCreature(draft, ctx, bId, atkA, aId, false, true);
+      enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+        instanceId: aId,
+        player: instA.controller,
+        targetInstanceId: bId,
+        amount: atkA,
+        zone: instA.zone,
+      });
+    }
+    if (atkB > 0) {
+      dealToCreature(draft, ctx, aId, atkB, bId, false, true);
+      enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+        instanceId: bId,
+        player: instB.controller,
+        targetInstanceId: aId,
+        amount: atkB,
+        zone: instB.zone,
+      });
+    }
+    const postEffA = computeEff(draft, ctx, aId);
+    const postEffB = computeEff(draft, ctx, bId);
+    const aLethal = draft.lethalExceedsDefense ? instA.damage > postEffA.defense : instA.damage >= postEffA.defense;
+    const bLethal = draft.lethalExceedsDefense ? instB.damage > postEffB.defense : instB.damage >= postEffB.defense;
+    if (aLethal || bLethal) {
+      processDeaths(draft, ctx);
+      break;
+    }
+    if (
+      instA.damage === prevDmgA &&
+      instA.shield === prevShieldA &&
+      instB.damage === prevDmgB &&
+      instB.shield === prevShieldB
+    ) {
+      break;
+    }
   }
+  void source;
 };
 
 /** Подпитай Пламя (feed-the-flame-c231d46): Если под контролем соперника находится 2 горящих существа, положи 3 [+] на выбранное дружественное существо. */
@@ -145,11 +210,18 @@ export const feedTheFlameBuff: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
+  let oppBurning = 0;
+  for (const oppId of opponentsOf(draft, source.player)) {
+    for (const z of draft.players[oppId]!.zones) {
+      if (z.creature && (draft.instances[z.creature]?.burnTokens ?? 0) > 0) {
+        oppBurning += 1;
+      }
+    }
+  }
+  if (oppBurning < 2) return;
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
+    addBonus(draft, ctx, pick.instanceId, 3, 0);
   }
 };
 
@@ -177,19 +249,42 @@ export const fireDanceResurrect: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
-        else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
-      }
-    }
+  const cardPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  const landPick = choices?.find(
+    (c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape' && c.player === source.player,
+  );
+  if (!cardPick || !landPick) return;
+  const p = player(draft, source.player);
+  const dIdx = p.discard.indexOf(cardPick.instanceId);
+  if (dIdx < 0) return;
+  const inst = instance(draft, cardPick.instanceId);
+  const card = ctx.catalog.getCard(inst.cardId);
+  if (!card || card.type !== 'creature') return;
+  p.discard.splice(dIdx, 1);
+  const prevId = p.zones[landPick.zone]!.creature;
+  if (prevId) {
+    const oldInst = instance(draft, prevId);
+    const oldMuted = mutedInstanceIds(draft, ctx).has(prevId);
+    const prevBurns = oldInst.burnTokens ?? 0;
+    const wasFlipped = oldInst.flipped;
+    const prevLinkedLand = oldInst.linkedLand ? { ...oldInst.linkedLand } : undefined;
+    killInstance(draft, ctx, prevId);
+    enqueueLeavePlay(draft, ctx, prevId, oldInst.cardId, source.player, landPick.zone, oldMuted, prevBurns, wasFlipped, prevLinkedLand);
+  }
+  resetInstanceState(inst);
+  inst.location = 'field';
+  inst.controller = source.player;
+  inst.zone = landPick.zone;
+  inst.slot = 'creature';
+  inst.playedTurn = draft.turn;
+  inst.enteredThisTurn = true;
+  p.zones[landPick.zone]!.creature = inst.id;
+  emit(ctx, { type: 'card_played', player: source.player, instanceId: inst.id, cardId: inst.cardId, zone: landPick.zone, slot: 'creature', replacedInstanceId: prevId ?? null });
+  enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: inst.id, cardId: inst.cardId, player: source.player, zone: landPick.zone });
+  const effDef = computeEff(draft, ctx, inst.id).defense;
+  const needed = Math.max(0, effDef - 1 - inst.damage);
+  if (needed > 0) {
+    dealToCreature(draft, ctx, inst.id, needed, source.instanceId, true);
   }
 };
 
@@ -274,26 +369,23 @@ export const flameRunnerStep: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  const instId = (pick && pick.kind === 'creature') ? pick.instanceId : source.instanceId;
+  const instId = source.instanceId;
   if (!instId) return;
   const inst = instance(draft, instId);
-  if (inst.zone !== null) {
-    const p = draft.players[inst.controller]!;
-    for (const dz of [inst.zone - 1, inst.zone + 1]) {
-      if (dz >= 0 && dz < p.zones.length && !p.zones[dz]!.creature) {
-        const fromZ = inst.zone;
-        p.zones[fromZ]!.creature = null;
-        inst.zone = dz;
-        inst.movedThisTurn = true;
-        p.zones[dz]!.creature = inst.id;
-        emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: dz });
-        break;
-      }
-    }
+  if (inst.location !== 'field' || inst.zone === null) return;
+  const p = draft.players[inst.controller]!;
+  const leftZone = inst.zone - 1;
+  if (leftZone >= 0 && !p.zones[leftZone]!.creature) {
+    const fromZ = inst.zone;
+    p.zones[fromZ]!.creature = null;
+    inst.zone = leftZone;
+    inst.movedThisTurn = true;
+    p.zones[leftZone]!.creature = inst.id;
+    emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: leftZone });
+    bumpCounter(draft, 'line_change', inst.controller);
+    enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: inst.controller, zone: leftZone });
+    addBonus(draft, ctx, inst.id, 1, 0);
   }
 };
 
@@ -305,18 +397,28 @@ export const flameWheelRevealBurn: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
+  const p = player(draft, source.player);
+  const topId = p.deck[0];
+  drawCards(draft, ctx, source.player, 1);
+  if (!topId) return;
+  const topInst = draft.instances[topId];
+  if (!topInst) return;
+  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [topInst.cardId] });
+  const cost = ctx.catalog.getCard(topInst.cardId)?.cost ?? 0;
+  if (cost <= 0) return;
   const pick = choices?.[0];
+  let targetId: string | null = null;
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
+    targetId = pick.instanceId;
   } else {
     const sZone = sourceZone(draft, source);
     if (sZone !== null) {
       const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
+      targetId = (opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null) ?? source.instanceId;
     }
+  }
+  if (targetId && draft.instances[targetId]?.location === 'field') {
+    burnCreature(draft, ctx, targetId, cost, source.player);
   }
 };
 
@@ -354,13 +456,11 @@ export const flamingCaptainBurnPlayer: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
-    const burns = totalCreatureBurnTokens(draft);
-    dealToCreature(draft, ctx, pick.instanceId, burns, source.instanceId);
+  if (payload?.targetPlayer) {
+    burnPlayer(draft, ctx, payload.targetPlayer, 1, source.player);
   }
 };
 
@@ -373,18 +473,10 @@ export const flamingDiloBurnByAtk: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
-    }
-  }
+  if (!source.instanceId || !pick || pick.kind !== 'creature') return;
+  const atk = Math.max(0, computeEff(draft, ctx, source.instanceId).attack);
+  if (atk > 0) burnCreature(draft, ctx, pick.instanceId, atk, source.player);
+  addBonus(draft, ctx, source.instanceId, 1, 0);
 };
 
 /** Огнеминго пылающий (flaming-flamingo-ea57ccd): Когда Огнеминго пылающий наносит урон существу, подожги то существо, если оно не горело. */
@@ -393,20 +485,31 @@ export const flamingFlamingoBurnOnHit: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
-    }
+  const tid = payload?.targetInstanceId;
+  if (!tid) return;
+  const inst = draft.instances[tid];
+  if (inst && inst.location === 'field' && (inst.burnTokens ?? 0) === 0) {
+    burnCreature(draft, ctx, tid, 1, source.player);
+  }
+};
+
+/** Огнеминго начальник шлейфа (flamingo-chief-of-the-flume-ac754e0): Когда наносит урон существу, подожги его. */
+export const flamingoChiefBurnOnHit: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+): void => {
+  const tid = payload?.targetInstanceId;
+  if (!tid) return;
+  const inst = draft.instances[tid];
+  if (inst && inst.location === 'field') {
+    burnCreature(draft, ctx, tid, 1, source.player);
   }
 };
 
@@ -434,12 +537,13 @@ export const flamingoAshKeeperBurn: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  }
+  const cardPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  const creaturePick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+  if (!cardPick || !creaturePick) return;
+  const p = player(draft, source.player);
+  if (!p.hand.includes(cardPick.instanceId)) return;
+  discardCardFromHand(draft, ctx, source.player, cardPick.instanceId);
+  burnCreature(draft, ctx, creaturePick.instanceId, 1, source.player);
 };
 
 /** Огнеминго начальник шлейфа (flamingo-chief-of-the-flume-ac754e0): Огнеминго начальник шлейфа стоит на 1 действие меньше за каждый жетон ожога на существах. Когда Огнеминго начальник шлейфа наносит урон существу, подожги его. */
@@ -495,18 +599,12 @@ export const flamingoFireWeaverBurnZone: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
-    }
-  }
+  if (!pick || pick.kind !== 'landscape') return;
+  const ownC = draft.players[pick.player]?.zones[pick.zone]?.creature;
+  if (ownC) burnCreature(draft, ctx, ownC, 1, source.player);
+  const opp = opponentZoneFor(draft, pick.player, pick.zone);
+  const oppC = opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null;
+  if (oppC) burnCreature(draft, ctx, oppC, 1, source.player);
 };
 
 /** Огнеминго жарострел (flamingo-flamethrower-f6c9c8b): Когда огнеминго жарострел атакует горящее существо, ты можешь нанести 2 урона другому существу. Если то другое существо не горит, подожги его. */
@@ -516,19 +614,18 @@ export const flamingoFlamethrowerSplash: MechanicHandler = (
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
+  const defId = payload?.targetInstanceId;
+  if (!defId || (draft.instances[defId]?.burnTokens ?? 0) <= 0) return;
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 2);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 2);
-      }
-    }
+  if (!pick || pick.kind !== 'creature' || pick.instanceId === defId) return;
+  const inst = draft.instances[pick.instanceId];
+  if (!inst || inst.location !== 'field') return;
+  const wasBurning = (inst.burnTokens ?? 0) > 0;
+  dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+  if (!wasBurning && inst.location === 'field') {
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
   }
 };
 
@@ -591,19 +688,23 @@ export const lavaCanalsDamageBurn: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
 ): void => {
-  const burns = totalBurnTokens(draft);
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, burns, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, burns, source.instanceId);
-  } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, burns, source.instanceId);
+  const sZone = sourceZone(draft, source);
+  if (sZone === null) return;
+  const opp = opponentZoneFor(draft, source.player, sZone);
+  const oppC = opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null;
+  if (!oppC) return;
+  let burns = 0;
+  for (const pid of alivePlayerIds(draft)) {
+    const zones = draft.players[pid]!.zones;
+    for (let z = 0; z < zones.length; z += 1) {
+      if (pid === source.player && z === sZone) continue;
+      if (opp && pid === opp.player && z === opp.zone) continue;
+      const cid = zones[z]!.creature;
+      if (cid) burns += draft.instances[cid]?.burnTokens ?? 0;
+    }
   }
+  if (burns > 0) dealToCreature(draft, ctx, oppC, burns, source.instanceId);
 };
 
 /** Лаволамповые угри (lava-lamp-eels-3a2eb11): Сбрось карту >>> Подожги выбранное существо. */
@@ -679,30 +780,59 @@ export const phoenixFireResurrectLane: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
-  } else if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 1, source.instanceId);
-  }
+  if (!source.instanceId || !payload?.instanceId || !payload.player || payload.zone === null || payload.zone === undefined) return;
+  const selfInst = draft.instances[source.instanceId];
+  const deadInst = draft.instances[payload.instanceId];
+  if (!selfInst || selfInst.location !== 'field') return;
+  if (!deadInst || deadInst.location !== 'discard') return;
+  const laneOwner = draft.players[payload.player];
+  if (!laneOwner || laneOwner.eliminated) return;
+  destroyInstanceWithTriggers(draft, ctx, source.instanceId);
+  if (laneOwner.zones[payload.zone]!.creature !== null) return;
+  const cardOwner = draft.players[deadInst.owner ?? payload.player];
+  if (!cardOwner) return;
+  const dIdx = cardOwner.discard.indexOf(deadInst.id);
+  if (dIdx < 0) return;
+  cardOwner.discard.splice(dIdx, 1);
+  resetInstanceState(deadInst);
+  deadInst.location = 'field';
+  deadInst.controller = payload.player;
+  deadInst.zone = payload.zone;
+  deadInst.slot = 'creature';
+  deadInst.playedTurn = draft.turn;
+  deadInst.enteredThisTurn = true;
+  laneOwner.zones[payload.zone]!.creature = deadInst.id;
+  emit(ctx, { type: 'card_played', player: payload.player, instanceId: deadInst.id, cardId: deadInst.cardId, zone: payload.zone, slot: 'creature', replacedInstanceId: null });
+  enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: deadInst.id, cardId: deadInst.cardId, player: payload.player, zone: payload.zone });
 };
 
 /** Талисман Феникса (phoenix-talisman-2c04f31): Когда дружественное существо уничтожается в этот ход, верни его на руку владельца. */
 export const phoenixTalismanRecycle: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  source: EffectSource,
+  _source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    bounceToHand(draft, ctx, pick.instanceId);
-  } else if (source.instanceId) {
-    bounceToHand(draft, ctx, source.instanceId);
-  }
+  const deadId = payload?.instanceId;
+  if (!deadId) return;
+  const inst = draft.instances[deadId];
+  if (!inst || inst.location !== 'discard') return;
+  const ownerId = inst.owner ?? inst.controller;
+  const owner = draft.players[ownerId];
+  if (!owner || owner.eliminated) return;
+  const dIdx = owner.discard.indexOf(deadId);
+  if (dIdx < 0) return;
+  owner.discard.splice(dIdx, 1);
+  inst.location = 'hand';
+  owner.hand.push(deadId);
+  emit(ctx, { type: 'card_returned', player: ownerId, instanceId: deadId, cardId: inst.cardId });
+  bumpCounter(draft, 'returned_to_hand', ownerId);
+  enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: deadId, cardId: inst.cardId, player: ownerId, zone: payload?.zone ?? null });
 };
 
 /** Яростный феникс (raging-phoenix-dac392a): Яростный феникс получает +1 к атаке за каждый жетон ожога на существах. */
@@ -725,21 +855,22 @@ export const relaxingLavawaterfallBurn: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
+  if (payload?.instanceId && payload.instanceId !== source.instanceId) {
+    if (draft.instances[payload.instanceId]?.location === 'field') {
+      burnCreature(draft, ctx, payload.instanceId, 1, source.player);
     }
+    return;
   }
+  const sZone = sourceZone(draft, source);
+  if (sZone === null) return;
+  const ownC = draft.players[source.player]?.zones[sZone]?.creature;
+  if (ownC) burnCreature(draft, ctx, ownC, 1, source.player);
+  const opp = opponentZoneFor(draft, source.player, sZone);
+  const oppC = opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null;
+  if (oppC) burnCreature(draft, ctx, oppC, 1, source.player);
 };
 
 /** Жгучее прозрение (scorching-insight-c3b32ea): Подожги выбранное существо. Если у тебя на руке не больше 1 карты, возьми 3 карты. */
@@ -807,19 +938,11 @@ export const trashBonfireBurnDiscard: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
-    }
-  }
+  const creaturePick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+  const playerPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player');
+  if (!creaturePick || !playerPick) return;
+  const burns = Math.floor((draft.players[playerPick.playerId]?.discard.length ?? 0) / 5);
+  if (burns > 0) burnCreature(draft, ctx, creaturePick.instanceId, burns, source.player);
 };
 
 /** Испытание огнём (trial-by-fire-ce706e7): Раскрой 2 верхние карты твоей колоды. Разыграй 1 карту бесплатно и остальные сбрось. Если у тебя на руке не больше 1 карты, ты можешь взять на руку сброшенную карту. */

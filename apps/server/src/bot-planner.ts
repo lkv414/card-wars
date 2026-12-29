@@ -50,6 +50,7 @@ const POLICY_VALUE_WEIGHT = 70;
 export interface PlanBotOptions {
   policyModel?: LoadedPolicyModel | null;
   policyValueWeight?: number;
+  timeBudgetMs?: number;
 }
 
 function blendPolicyValue(
@@ -1055,7 +1056,8 @@ export function planBotCandidates(
   options?: PlanBotOptions,
 ): Command[] {
   const startMs = performance.now();
-  const deadlineMs = startMs + TIME_BUDGET_MS;
+  const budgetMs = options?.timeBudgetMs ?? TIME_BUDGET_MS;
+  const deadlineMs = startMs + budgetMs;
   const policyModel = options?.policyModel !== undefined ? options.policyModel : getActivePolicyModel();
   const valueWeight = options?.policyValueWeight ?? POLICY_VALUE_WEIGHT;
   const heuristic = decideBotCandidates(view, deps);
@@ -1092,7 +1094,7 @@ export function planBotCandidates(
     if (
       scored.length >= 2 &&
       hasComplexCombatTriggers(masked, botId, deps) &&
-      performance.now() - startMs < TIME_BUDGET_MS * 0.7
+      performance.now() - startMs < budgetMs * 0.7
     ) {
       const checkCount = Math.min(2, scored.length);
       for (let i = 0; i < checkCount; i++) {
@@ -1252,7 +1254,7 @@ export function planBotCandidates(
     // Only invoke expensive full `go_battle` when complex combat triggers exist and time budget allows.
     const useExactTop2 =
       hasComplexCombatTriggers(masked, botId, deps) &&
-      performance.now() - startMs < TIME_BUDGET_MS * 0.7;
+      performance.now() - startMs < budgetMs * 0.7;
 
     if (useExactTop2) {
       let exactBase = baselineScore;

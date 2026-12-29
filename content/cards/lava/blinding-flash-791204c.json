@@ -19,8 +19,32 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "blinding_flash_draw",
-      "text": "Возьми 5 карт. В конце хода сбрось все карты, кроме 1."
+      "effect": {
+        "op": "draw_cards",
+        "count": 5
+      },
+      "text": "Возьми 5 карт."
+    },
+    {
+      "kind": "passive",
+      "trigger": "end_of_turn",
+      "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "while_hand_at_least",
+          "min": 2
+        }
+      ],
+      "targets": [
+        {
+          "kind": "own_hand_card",
+          "label": "Выбери карту, которую оставишь"
+        }
+      ],
+      "mechanic": "keep_one_hand_card",
+      "text": "В конце хода сбрось все карты, кроме 1."
     }
   ]
 }

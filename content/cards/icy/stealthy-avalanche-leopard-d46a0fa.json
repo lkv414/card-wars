@@ -18,12 +18,20 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "start_of_next_turn",
+      "trigger": "end_of_turn",
       "optional": true,
+      "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        }
+      ],
       "mechanic": "stealthy_leopard_freeze",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "frozen": false
+          }
         }
       ],
       "text": "В конце твоего хода, если ты разыграл 2 не ледяные карты, ты можешь заморозить землю."

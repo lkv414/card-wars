@@ -59,7 +59,10 @@ describe('canonical catalog', () => {
   it('every card ability has structured effect or mechanic', () => {
     for (const card of cards) {
       for (const ab of card.abilities ?? []) {
-        expect(Boolean(ab.effect || ab.mechanic), card.id).toBe(true);
+        expect(
+          Boolean(ab.effect || ab.mechanic || (ab.kind === 'passive' && ab.conditions?.length)),
+          card.id,
+        ).toBe(true);
       }
     }
   });

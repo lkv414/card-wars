@@ -128,7 +128,7 @@ if (cardIds.size !== cards.length) fail(`duplicate card ids: ${cards.length - ca
 
 // Validate AbilitySpecs and referenced cardIds across cards & heroes
 function validateAbilitySpec(ownerId, ab) {
-  if (!ab.effect && !ab.mechanic) {
+  if (!ab.effect && !ab.mechanic && !(ab.kind === 'passive' && Array.isArray(ab.conditions) && ab.conditions.length > 0)) {
     fail(`${ab.kind} ability missing both effect and mechanic (${ownerId})`);
   }
   const checkEffect = (eff) => {

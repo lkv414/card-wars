@@ -18,7 +18,15 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "on_cast",
+      "trigger": "on_death",
+      "conditions": [
+        {
+          "kind": "if_payload_ally"
+        },
+        {
+          "kind": "if_payload_creature"
+        }
+      ],
       "mechanic": "phoenix_talisman_recycle",
       "text": "Когда дружественное существо уничтожается в этот ход, верни его на руку владельца."
     }

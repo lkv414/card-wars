@@ -320,6 +320,7 @@ function askFilterPasses(
     if (filter.ready && land.flipped) return false;
     if (filter.flipped !== undefined && Boolean(land.flipped) !== filter.flipped) return false;
     if (filter.frozen !== undefined && Boolean(land.frozen) !== filter.frozen) return false;
+    if (filter.empty && draft.players[choice.player]?.zones[choice.zone]?.creature) return false;
     if (filter.landType && (land.flipped || land.type !== filter.landType)) return false;
     if (filter.zoneToken && land.iceTokens <= 0) return false;
     return true;

@@ -675,7 +675,10 @@
       "mechanic": "grand_prix_replay",
       "targets": [
         {
-          "kind": "own_creature"
+          "kind": "own_creature",
+          "filter": {
+            "enteredThisTurn": true
+          }
         }
       ],
       "text": "Один раз за ход ты можешь вернуть на руку одно из существ, разыгранных тобой в этот ход, затем разыграй его бесплатно и нанеси ему 3 урона."

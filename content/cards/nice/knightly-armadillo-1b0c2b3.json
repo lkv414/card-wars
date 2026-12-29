@@ -20,7 +20,12 @@
       "kind": "passive",
       "trigger": "on_enters_play",
       "mechanic": "knightly_armadillo_replace_play",
-      "text": "Когда рыцарский броненосец заменяет существо, разыграй верхнюю карту твоей колоды бесплатно."
+      "text": "Когда рыцарский броненосец заменяет существо, разыграй верхнюю карту твоей колоды бесплатно.",
+      "conditions": [
+        {
+          "kind": "if_payload_replacing"
+        }
+      ]
     }
   ]
 }

@@ -54,6 +54,20 @@ export function auraContributions(
             out.push({ stat: 'attack', amount: p.hand.length });
           }
           break;
+        case 'corn_chancellor_buff':
+          if (source.instanceId && targetInst.controller === source.player && forInstanceId !== source.instanceId) {
+            const letter = srcInst?.chosenLetter?.trim().toLowerCase();
+            if (letter) {
+              const tName = (ctx.catalog.getCard(targetInst.cardId)?.name ?? '').trim().toLowerCase();
+              if (tName.startsWith(letter)) out.push({ stat: 'attack', amount: 3 });
+            }
+          }
+          break;
+        case 'honey_badger_def_aura':
+          if (source.instanceId === forInstanceId && targetInst.bonusAttack > 0) {
+            out.push({ stat: 'defense', amount: targetInst.bonusAttack });
+          }
+          break;
         case 'cyclops_eye_count_def':
           if (source.instanceId === forInstanceId) {
             let eyes = 0;
@@ -1503,9 +1517,11 @@ export function analyzePlayedCardCostModifier(
       });
     }
   });
-  // Расходуемые скидки следующего розыгрыша (Призрак Джинни, Непустой гроб).
+  // Расходуемые скидки следующего розыгрыша (Призрак Джинни, Непустой гроб, Шпаргалка).
   for (const discount of draft.discounts) {
-    if (discount.player !== playerId || discount.cardType !== card.type) continue;
+    if (discount.player !== playerId) continue;
+    if (discount.cardType && discount.cardType !== card.type) continue;
+    if (discount.nameContains && !card.name.toLowerCase().includes(discount.nameContains.toLowerCase())) continue;
     if (discount.grantedOnTurn !== draft.turn) continue;
     if (discount.amount !== 0) {
       total += discount.amount;
@@ -1542,10 +1558,14 @@ export function playedCardCostModifier(
 export function consumeDiscount(
   draft: MatchState,
   playerId: string,
-  cardType: 'spell' | 'creature' | 'building',
+  card: Pick<CardData, 'type' | 'name'>,
 ): void {
   const index = draft.discounts.findIndex(
-    (d) => d.player === playerId && d.cardType === cardType && d.grantedOnTurn === draft.turn,
+    (d) =>
+      d.player === playerId &&
+      d.grantedOnTurn === draft.turn &&
+      (!d.cardType || d.cardType === card.type) &&
+      (!d.nameContains || card.name.toLowerCase().includes(d.nameContains.toLowerCase())),
   );
   if (index >= 0) draft.discounts.splice(index, 1);
 }
@@ -1903,6 +1923,8 @@ export function countsAsTypes(
   instanceId: string,
 ): string[] {
   const out: string[] = [];
+  const chosen = draft.instances[instanceId]?.chosenLandType;
+  if (chosen) out.push(chosen);
   for (const { source: modSource, effect } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'counts_as') continue;
     if (coversInstance(draft, ctx, modSource, effect.target, instanceId, undefined)) {

@@ -17,7 +17,7 @@ import { endTurn, startTurn } from './turn';
 import { drainTriggers, enqueueLeavePlay, resolvePending, skipPending } from '../mechanics/dispatch';
 import { isMuted } from '../mechanics/modifiers';
 import { resetInstanceState } from '../damage';
-import { triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
+import { triggerCoolConeTax, triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
 import { emit, instance, moveId, player } from '../util';
 import type { Ctx } from '../util';
 import type { AbilitySpec, QueuedAbility } from '../mechanics/types';
@@ -472,6 +472,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
         }
         unfreezeLand(draft, ctx, command.player, command.unfreezeZone);
         triggerIceBoxTax(draft, ctx, command.player);
+        triggerCoolConeTax(draft, ctx, command.player, command.unfreezeZone);
       }
       p.mulliganLocked = true;
       inst.location = 'discard';
@@ -509,6 +510,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
         }
         unfreezeLand(draft, ctx, command.player, command.unfreezeZone);
         triggerIceBoxTax(draft, ctx, command.player);
+        triggerCoolConeTax(draft, ctx, command.player, command.unfreezeZone);
       }
       const prevZone = inst.zone;
       const prevBurns = inst.burnTokens ?? 0;

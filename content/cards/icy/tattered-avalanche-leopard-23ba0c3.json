@@ -22,7 +22,7 @@
       "mechanic": "tattered_leopard_cycle",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "opponent_landscape"
         }
       ],
       "text": "ФЛЮП >>> Каждый игрок берёт и сбрасывает карту за каждую землю с жетоном мороза. Заморозь землю под контролем соперника."

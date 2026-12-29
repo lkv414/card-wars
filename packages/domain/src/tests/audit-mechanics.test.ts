@@ -191,7 +191,7 @@ describe('Audited Mechanics Unit Tests', () => {
     let s = createMatch(deps, makeSetup()).state;
     const cId = 'played-this-turn';
     s = produce(s, (d) => {
-      d.instances[cId] = makeInstance(cId, 'card-c1', P1, 0);
+      d.instances[cId] = makeInstance(cId, 'vanilla-corn', P1, 0);
       d.instances[cId]!.enteredThisTurn = true;
       d.players[P1]!.zones[0]!.creature = cId;
     });
@@ -201,6 +201,11 @@ describe('Audited Mechanics Unit Tests', () => {
     const next = produce(s, (draft) => {
       runMechanic(draft, ctx, 'grand_prix_replay', source, undefined, [
         { kind: 'creature', instanceId: cId },
+      ], undefined, P1);
+      expect(draft.instances[cId]!.location).toBe('hand');
+      expect(ctx.frame.queue[0]?.syntheticAbility?.mechanic).toBe('grand_prix_place_step');
+      runMechanic(draft, ctx, 'grand_prix_place_step', source, { targetInstId: cId }, [
+        { kind: 'landscape', player: P1, zone: 0 },
       ], undefined, P1);
     });
 
@@ -426,8 +431,9 @@ describe('Audited Mechanics Unit Tests', () => {
     });
 
     expect(next.players[P1]!.hand).toContain('weaver-draw');
-    expect(next.players[P2]!.hand).toHaveLength(0);
-    expect(next.players[P2]!.discard).toContain('opp-hand-1');
+    expect(ctx.frame.queue).toHaveLength(1);
+    expect(ctx.frame.queue[0]?.beneficiary).toBe(P2);
+    expect(ctx.frame.queue[0]?.syntheticAbility?.targets?.[0]?.kind).toBe('own_hand_card');
   });
 
   it('hampyre_lifesteal_on_attack: heals source player based on attack power', () => {

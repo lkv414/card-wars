@@ -18,7 +18,7 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "start_of_next_turn",
+      "trigger": "end_of_turn",
       "mechanic": "relay_runners_end_turn",
       "text": "В конце хода, если ты разыграл 2 или более не равнинных существ в этот ход, возьми 1 карту."
     }

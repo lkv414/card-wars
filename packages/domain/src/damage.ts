@@ -39,6 +39,9 @@ export function resetInstanceState(inst: CardInstance): void {
   delete inst.enteredThisTurn;
   delete inst.absorbThisTurn;
   delete inst.linkedLand;
+  delete inst.chosenLandType;
+  delete inst.chosenLetter;
+  delete inst.linkedTargetId;
   inst.controller = inst.owner ?? inst.controller;
 }
 
@@ -140,7 +143,12 @@ export function dealToCreature(
   const targetMechs = muted.has(targetId)
     ? new Set<string>()
     : new Set((targetCard?.abilities ?? []).map((a) => a.mechanic).filter(Boolean));
-  if (targetMechs.has('tectonic_tardigrade_immunity') && fromAttack) {
+  if (
+    targetMechs.has('tectonic_tardigrade_immunity') &&
+    sourceInstanceId !== null &&
+    draft.instances[sourceInstanceId]?.controller !== inst.controller &&
+    ctx.catalog.getCard(draft.instances[sourceInstanceId]?.cardId ?? '')?.type === 'creature'
+  ) {
     const nonLava = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'lava').length;
     if (nonLava >= 2) effective = 0;
   }

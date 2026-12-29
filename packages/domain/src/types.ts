@@ -101,6 +101,12 @@ export interface CardInstance {
   absorbThisTurn?: boolean;
   /** Land linked by on_enters_play flip (Каменный дрифтер / Камнемес) for on_leave_play revert. */
   linkedLand?: { player: PlayerId; zone: number };
+  /** Chosen land type override (e.g. Chameleon). */
+  chosenLandType?: LandType;
+  /** Chosen letter (e.g. Corn Chancellor). */
+  chosenLetter?: string;
+  /** Linked target instance ID (e.g. Corn Fury Totem). */
+  linkedTargetId?: string;
   /** Changed lane during the current turn (docs §H3). */
   movedThisTurn?: boolean;
   /** Entered play during the current turn. */
@@ -132,6 +138,8 @@ export interface PlayerState {
   zones: ZoneState[];
   companion: string | null;
   actions: number;
+  /** Action count delta applied on the player's next turn start (e.g. Dirty Play). */
+  nextTurnActionDelta?: number;
   burnTokens?: number;
   heroCounters?: number;
   heroIceTokens?: number;
@@ -262,7 +270,7 @@ export interface MatchState {
   /** Protected creatures: attacks redirect to face, enemy targeting rejected (Пещера одиночества). */
   protections: Array<{ instanceId: string }>;
   /** Consumable play discounts this turn (docs/MECHANICS-V2.md §3, A10). */
-  discounts: Array<{ player: PlayerId; cardType: 'spell' | 'creature' | 'building'; amount: number; grantedOnTurn: number }>;
+  discounts: Array<{ player: PlayerId; cardType?: 'spell' | 'creature' | 'building'; nameContains?: string; amount: number; grantedOnTurn: number }>;
   /** Spell-play bans armed by damage (Дух ниндзя); activated at the victim's turn start. */
   spellBansArmed: PlayerId[];
   spellBansActive: Array<{ player: PlayerId; turn: number }>;

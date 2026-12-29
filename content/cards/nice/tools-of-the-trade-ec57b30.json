@@ -21,6 +21,17 @@
       "trigger": "on_cast",
       "mechanic": "tools_of_the_trade_effect",
       "text": "Каждое существо под твоим контролем получает +1 к атаке в этом ходу. За каждое уничтоженное существо под контролем соперника в этом ходу, ты восстанавливаешь 2 жизни."
+    },
+    {
+      "kind": "passive",
+      "trigger": "on_death",
+      "conditions": [
+        {
+          "kind": "if_payload_player_opponent"
+        }
+      ],
+      "mechanic": "tools_of_the_trade_on_kill",
+      "text": "За каждое уничтоженное существо под контролем соперника в этом ходу, ты восстанавливаешь 2 жизни."
     }
   ]
 }

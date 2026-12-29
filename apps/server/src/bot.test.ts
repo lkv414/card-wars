@@ -1666,7 +1666,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     ]);
 
     const view = viewFor(deps, state, 'p1');
-    const planned = planBotCandidates(state, 'p1', view, deps);
+    const planned = planBotCandidates(state, 'p1', view, deps, { timeBudgetMs: 1000 });
     expect(planned[0]).toMatchObject({
       type: 'play_card',
       instanceId: racketId,
@@ -1731,7 +1731,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     };
 
     const view = viewFor(deps, state, 'p1');
-    const planned = planBotCandidates(state, 'p1', view, deps);
+    const planned = planBotCandidates(state, 'p1', view, deps, { timeBudgetMs: 1000 });
     expect(planned[0]).toMatchObject({
       type: 'resolve_choice',
       player: 'p1',

@@ -4,7 +4,7 @@ import { rngNext } from '../rng';
 import type { MatchState, PlayerId } from '../types';
 import type { Ctx } from '../util';
 import { clearZoneSlot, emit, instance, player, zoneBuildings } from '../util';
-import { alivePlayerIds, opponentsOf } from '../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
 import { bumpCounter, noteDiscard } from './effects';
 import { isMuted, mutedInstanceIds } from './modifiers';
@@ -129,6 +129,37 @@ export function triggerIceBoxTax(draft: Draft<MatchState>, ctx: Ctx, unfreezerId
           dealToPlayer(draft, ctx, unfreezerId, 1, boxId);
           damageHealPlayer(draft, ctx, oppId, 1);
         }
+      }
+    }
+  }
+}
+
+/** Trigger extra discard tax from facing unmuted buildings (cool_cone_cafe) when unfreezing a land. */
+export function triggerCoolConeTax(draft: Draft<MatchState>, ctx: Ctx, unfreezerId: PlayerId, zone: number): void {
+  const opp = opponentZoneFor(draft, unfreezerId, zone);
+  if (!opp) return;
+  const oppZone = draft.players[opp.player]?.zones[opp.zone];
+  if (!oppZone) return;
+  const muted = mutedInstanceIds(draft, ctx);
+  for (const bid of zoneBuildings(oppZone)) {
+    if (muted.has(bid)) continue;
+    const card = ctx.catalog.getCard(draft.instances[bid]!.cardId);
+    if (card?.abilities?.some((a) => a.mechanic === 'cool_cone_cafe')) {
+      if (draft.players[unfreezerId]!.hand.length > 0) {
+        ctx.frame.queue.push({
+          player: unfreezerId,
+          beneficiary: unfreezerId,
+          instanceId: bid,
+          cardId: null,
+          abilityIndex: 0,
+          syntheticTitle: 'Кафе «холодный рожок»',
+          syntheticAbility: {
+            kind: 'passive',
+            targets: [{ kind: 'own_hand_card', label: 'Кафе «холодный рожок»: сбрось дополнительно 1 карту' }],
+            effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+            text: 'Чтобы убрать жетон мороза с этой земли, соперник сбрасывает дополнительно 1 карту.',
+          },
+        });
       }
     }
   }

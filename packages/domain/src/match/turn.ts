@@ -171,7 +171,8 @@ function startPlayerTurn(
 
   draft.phase = 'main';
   emit(ctx, { type: 'phase_changed', player: pid, phase: 'main' });
-  p.actions = ctx.config.actionsPerTurn;
+  p.actions = Math.max(0, ctx.config.actionsPerTurn + (p.nextTurnActionDelta ?? 0));
+  if (p.nextTurnActionDelta) p.nextTurnActionDelta = 0;
   drainTriggers(draft, ctx);
   afterEffects(draft, ctx);
 }

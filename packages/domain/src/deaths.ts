@@ -1,5 +1,5 @@
 import type { Draft } from 'immer';
-import { killInstance, resetInstanceState } from './damage';
+import { dealToPlayer, killInstance, resetInstanceState } from './damage';
 import { finishMatch } from './finish';
 import { emit, inPlayInstanceIds, instance, player, zoneBuildings } from './util';
 import type { Ctx } from './util';
@@ -58,6 +58,14 @@ export function destroyInstanceWithTriggers(
   const wasFlipped = pre.flipped;
   const prevLinkedLand = pre.linkedLand ? { ...pre.linkedLand } : undefined;
   const wasMuted = muted.has(id);
+  for (const attId of pre.attached ?? []) {
+    const attInst = draft.instances[attId];
+    if (!attInst) continue;
+    const attCard = ctx.catalog.getCard(attInst.cardId);
+    if (attCard?.abilities?.some((a) => a.mechanic === 'will_death_curse')) {
+      dealToPlayer(draft, ctx, prevController, 4, attId);
+    }
+  }
   const inst = killInstance(draft, ctx, id);
   const card = ctx.catalog.getCard(inst.cardId);
   emit(ctx, { type: 'creature_destroyed', instanceId: id, cardId: inst.cardId });

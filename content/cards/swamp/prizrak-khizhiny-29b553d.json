@@ -22,6 +22,9 @@
       "conditions": [
         {
           "kind": "if_payload_zone_matches_self"
+        },
+        {
+          "kind": "if_payload_creature"
         }
       ],
       "mechanic": "hut_ghost_enter_cycle",

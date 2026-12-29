@@ -9,7 +9,7 @@ import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
 import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
-import { triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
+import { triggerCoolConeTax, triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
 import type { TargetChoice } from '../mechanics/types';
@@ -375,7 +375,7 @@ export function handlePlayCard(
     for (const pickId of killPicks) {
       destroyInstanceWithTriggers(draft, ctx, pickId);
     }
-    consumeDiscount(draft, playerId, 'spell');
+    consumeDiscount(draft, playerId, card);
     emit(ctx, { type: 'spell_cast', player: playerId, instanceId, cardId: card.id });
     p.hand.splice(p.hand.indexOf(instanceId), 1);
     inst.location = 'cast';
@@ -484,6 +484,7 @@ export function handlePlayCard(
     }
     unfreezeLand(draft, ctx, playerId, zone);
     triggerIceBoxTax(draft, ctx, playerId);
+    triggerCoolConeTax(draft, ctx, playerId, zone);
     if (validHandUnfreeze) {
       unfreezeInst.location = 'discard';
       moveId(p.hand, p.discard, unfreezeWith);
@@ -628,7 +629,7 @@ export function handlePlayCard(
   }
 
   p.actions -= effectiveCost;
-  consumeDiscount(draft, playerId, card.type === 'creature' ? 'creature' : 'building');
+  consumeDiscount(draft, playerId, card);
   draft.turnPlayedCardIds.push(card.id);
   inst.location = 'field';
   inst.zone = zone;

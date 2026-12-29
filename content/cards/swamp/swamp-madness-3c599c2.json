@@ -22,10 +22,16 @@
       "mechanic": "swamp_madness_all_in_one",
       "targets": [
         {
-          "kind": "opponent_creature"
+          "kind": "creature_or_player",
+          "filter": {
+            "controller": "opponent"
+          }
         },
         {
-          "kind": "own_creature"
+          "kind": "creature_or_player",
+          "filter": {
+            "controller": "own"
+          }
         },
         {
           "kind": "opponent_player"

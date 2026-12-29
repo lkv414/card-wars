@@ -17,7 +17,7 @@ import { ProfileSyncScreen } from './features/profile-sync/ProfileSyncScreen';
 import { StylesGalleryScreen } from './features/styles-gallery/StylesGalleryScreen';
 import { Button, Panel } from './shared/ui';
 import { ToastViewport } from './shared/ui/ToastViewport';
-import { useConnectionStore, useProfileStore } from './stores';
+import { useConnectionStore, useMatchUiStore, useProfileStore } from './stores';
 import { ThemeProvider } from './themes';
 
 const MatchScreenV4 = lazy(() =>
@@ -201,7 +201,13 @@ export function AppV4() {
               setLocation(`/play/${code}`);
             }}
             onStartBots={() => {
+              useMatchUiStore.getState().setTutorialActive(false);
               connectOffline({ nickname, autoAddBot: true });
+              setLocation('/bots');
+            }}
+            onStartTutorial={() => {
+              useMatchUiStore.getState().setTutorialActive(true);
+              connectOffline({ nickname, autoAddBot: true, tutorial: true });
               setLocation('/bots');
             }}
             onResumeOffline={(saved) => {

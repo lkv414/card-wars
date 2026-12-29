@@ -70,8 +70,10 @@ export interface MatchUiStore {
   hoveredCreatureId: string | null;
   combatForecastHover: boolean;
   tomatoMode: boolean;
+  tutorialActive: boolean;
 
   patch: (partial: Partial<MatchUiStore>) => void;
+  setTutorialActive: (active: boolean) => void;
   setCameraSnap: (snap: CameraSnap) => void;
   toggleSidebar: () => void;
   setHandOrder: (order: string[]) => void;
@@ -106,8 +108,10 @@ export const useMatchUiStore = create<MatchUiStore>((set, get) => ({
   hoveredCreatureId: null,
   combatForecastHover: false,
   tomatoMode: false,
+  tutorialActive: false,
 
   patch: (partial) => set(partial),
+  setTutorialActive: (tutorialActive) => set({ tutorialActive }),
 
   setCameraSnap: (snap) => {
     const mode: CameraMode =

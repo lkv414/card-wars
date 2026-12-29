@@ -232,6 +232,41 @@ describe('Room Durable Object', () => {
     expect(sockets.length).toBe(1);
   });
 
+  it('allows joining an active match as a read-only spectator with scrubbed hidden info', async () => {
+    const { ctx } = createMockCtx();
+    const room = new Room(ctx as never, {} as never);
+    const ws1 = await joinPlayer(room, ctx, 'Finn', '9999', true);
+    await room.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'add_bot' } }),
+    );
+    await room.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'ready', ready: true } }),
+    );
+    await room.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({ t: 'lobby_command', command: { type: 'start' } }),
+    );
+
+    const specWs = await joinPlayer(room, ctx, 'Viewer', '9999', false);
+    expect(specWs.lastOf('joined')?.you.spectator).toBe(true);
+    const specSnap = specWs.lastOf('snapshot');
+    expect(specSnap?.view.isSpectator).toBe(true);
+    expect(specSnap?.view.myHand).toEqual([]);
+    expect(specSnap?.view.playableFreeIds).toEqual([]);
+
+    await room.webSocketMessage(
+      specWs as unknown as WebSocket,
+      JSON.stringify({ t: 'command', command: { type: 'go_battle', player: 'p1' } }),
+    );
+    expect(specWs.lastOf('error')?.code).toBe('forbidden_command');
+
+    // Closing spectator socket must not pause or affect the match.
+    await room.webSocketClose(specWs as unknown as WebSocket);
+    expect(ws1.lastOf('snapshot')?.view.status).toBe('running');
+  });
+
   it('protects against superseded tab close and pauses solo-vs-bot without forfeit deadline', async () => {
     const { ctx, store } = createMockCtx();
     const room = new Room(ctx as never, {} as never);

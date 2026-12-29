@@ -6,6 +6,7 @@ import {
   Check,
   Download,
   History,
+  Play,
   RefreshCw,
   Star,
   Trophy,
@@ -14,6 +15,8 @@ import {
 import { soundEngine } from '../../../sound/SoundEngine';
 import { evaluateAchievements } from '../../profile';
 import { useProfileStore } from '../../stores';
+import { loadReplays, type SavedReplay } from '../match/replayStorage';
+import { ReplayViewerDialog } from '../match/ReplayViewerDialog';
 import { CardImage } from '../../shared/media';
 import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
 import {
@@ -60,6 +63,12 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
   const [nickDraft, setNickDraft] = useState(profile.nickname.value);
   const [nickSaved, setNickSaved] = useState(false);
   const [inspected, setInspected] = useState<CardDetailTarget | null>(null);
+  const [replays, setReplays] = useState<SavedReplay[]>([]);
+  const [activeReplay, setActiveReplay] = useState<SavedReplay | null>(null);
+
+  useEffect(() => {
+    void loadReplays().then(setReplays);
+  }, []);
 
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [pairExpiresAt, setPairExpiresAt] = useState<number>(0);
@@ -448,6 +457,7 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
               <div className="flex flex-col gap-1.5">
                 {stats.recentMatches.map((entry) => {
                   const hero = catalog.getHero(entry.heroId);
+                  const replay = replays.find((r) => r.id === entry.id);
                   const dateText = new Date(entry.playedAt).toLocaleString('ru-RU', {
                     day: '2-digit',
                     month: '2-digit',
@@ -486,9 +496,22 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
                           </div>
                         </div>
                       </div>
-                      <span className="shrink-0 text-[10px] font-semibold text-cw-text-muted cw-tabular">
-                        {dateText}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {replay && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 px-2 text-[11px]"
+                            onClick={() => setActiveReplay(replay)}
+                          >
+                            <Play className="h-3 w-3" aria-hidden="true" />
+                            Повтор
+                          </Button>
+                        )}
+                        <span className="text-[10px] font-semibold text-cw-text-muted cw-tabular">
+                          {dateText}
+                        </span>
+                      </div>
                     </div>
                   );
                 })}
@@ -695,6 +718,7 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
       </div>
 
       <CardDetailDialog target={inspected} onClose={() => setInspected(null)} />
+      <ReplayViewerDialog replay={activeReplay} onClose={() => setActiveReplay(null)} />
     </main>
   );
 }

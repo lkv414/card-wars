@@ -22,7 +22,7 @@ let hintTimer: ReturnType<typeof setTimeout> | null = null;
 export interface ConnectionStore {
   mode: TransportMode | null;
   status: 'idle' | 'connecting' | 'lobby' | 'match' | 'closed';
-  you: { playerId: string; token: string; isHost: boolean } | null;
+  you: { playerId: string; token: string; isHost: boolean; spectator?: boolean } | null;
   lobby: LobbyView | null;
   view: PlayerView | null;
   timer: TimerInfo | null;
@@ -31,10 +31,11 @@ export interface ConnectionStore {
   eventsLog: GameEvent[];
   lastEventsSeq: number;
 
-  connectOnline: (code: string, nickname: string, create?: boolean) => void;
+  connectOnline: (code: string, nickname: string, create?: boolean, spectate?: boolean) => void;
   connectOffline: (options: {
     nickname: string;
     autoAddBot?: boolean;
+    tutorial?: boolean;
     code?: string;
     restore?: OfflineMatchAutosave | null;
   }) => void;
@@ -158,8 +159,8 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
     }, 3200);
   },
 
-  connectOnline: (code, nickname, create = false) => {
-    const transport = new WebSocketTransport(code, nickname, create);
+  connectOnline: (code, nickname, create = false, spectate = false) => {
+    const transport = new WebSocketTransport(code, nickname, create, spectate);
     bindTransport(transport, set, get().showHint);
   },
 

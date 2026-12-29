@@ -20,6 +20,7 @@ export interface MainMenuScreenProps {
   onCreateOnline: () => void;
   onJoinOnline: (code: string) => void;
   onStartBots: () => void;
+  onStartTutorial?: () => void;
   onResumeOffline: (saved: OfflineMatchAutosave) => void;
   onOpenDecks: () => void;
   onOpenStyles: () => void;
@@ -30,6 +31,7 @@ export function MainMenuScreen({
   onCreateOnline,
   onJoinOnline,
   onStartBots,
+  onStartTutorial,
   onResumeOffline,
   onOpenDecks,
   onOpenStyles,
@@ -267,7 +269,7 @@ export function MainMenuScreen({
         </Panel>
       </div>
 
-      <RulesDialogV4 open={rulesOpen} onOpenChange={setRulesOpen} />
+      <RulesDialogV4 open={rulesOpen} onOpenChange={setRulesOpen} onStartTutorial={onStartTutorial} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <CardDetailDialog target={inspected} onClose={() => setInspected(null)} />
     </main>

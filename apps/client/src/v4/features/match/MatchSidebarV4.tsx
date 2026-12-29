@@ -48,6 +48,7 @@ export interface MatchSidebarV4Props {
   timer: TimerInfo | null;
   isMyTurn: boolean;
   isMainPhase: boolean;
+  isSpectator?: boolean;
   onGoBattle: () => void;
   onDrawFree: () => void;
   onDrawExtra: () => void;
@@ -70,6 +71,7 @@ export function MatchSidebarV4({
   timer,
   isMyTurn,
   isMainPhase,
+  isSpectator = false,
   onGoBattle,
   onDrawFree,
   onDrawExtra,
@@ -431,7 +433,7 @@ export function MatchSidebarV4({
             })}
           </div>
 
-          {canMulligan && (
+          {!isSpectator && canMulligan && (
             <Button
               variant="secondary"
               size="sm"
@@ -444,7 +446,7 @@ export function MatchSidebarV4({
             </Button>
           )}
 
-          {!isMyTurn && activePid !== view.me && (
+          {!isSpectator && !isMyTurn && activePid !== view.me && (
             <Button
               variant="ghost"
               size="sm"
@@ -487,55 +489,57 @@ export function MatchSidebarV4({
 
         {/* Pinned bottom dock: Primary/Secondary Actions + 5-icon utility rail */}
         <div className="shrink-0 flex flex-col gap-1.5 border-t border-cw-border pt-1.5">
-          <div className="cw-match-actions flex flex-col gap-1.5">
-            <div
-              onMouseEnter={() => patchUi({ combatForecastHover: true })}
-              onMouseLeave={() => patchUi({ combatForecastHover: false })}
-              className="min-w-0"
-            >
-              <Button
-                variant="primary"
-                size="md"
-                fullWidth
-                disabled={!isMainPhase}
-                className="cw-compact-btn"
-                onClick={onGoBattle}
+          {!isSpectator && (
+            <div className="cw-match-actions flex flex-col gap-1.5">
+              <div
+                onMouseEnter={() => patchUi({ combatForecastHover: true })}
+                onMouseLeave={() => patchUi({ combatForecastHover: false })}
+                className="min-w-0"
               >
-                <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                В бой
-              </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  disabled={!isMainPhase}
+                  className="cw-compact-btn"
+                  onClick={onGoBattle}
+                >
+                  <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  В бой
+                </Button>
+              </div>
+              {hasFreeDraw ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  fullWidth
+                  title="Взять бесплатную карту из колоды"
+                  className="cw-compact-btn px-2 border-cw-success text-cw-success"
+                  onClick={onDrawFree}
+                >
+                  <span className="cw-short-hide">Добор (0 ОД)</span>
+                  <span className="hidden [@media(orientation:landscape)_and_(max-height:540px)]:inline">
+                    +1 беспл.
+                  </span>
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  fullWidth
+                  disabled={!canDrawExtra}
+                  title="Добор (−1 ОД)"
+                  className="cw-compact-btn px-2"
+                  onClick={onDrawExtra}
+                >
+                  <span className="cw-short-hide">Добор (−1 ОД)</span>
+                  <span className="hidden [@media(orientation:landscape)_and_(max-height:540px)]:inline">
+                    +1 карта
+                  </span>
+                </Button>
+              )}
             </div>
-            {hasFreeDraw ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                fullWidth
-                title="Взять бесплатную карту из колоды"
-                className="cw-compact-btn px-2 border-cw-success text-cw-success"
-                onClick={onDrawFree}
-              >
-                <span className="cw-short-hide">Добор (0 ОД)</span>
-                <span className="hidden [@media(orientation:landscape)_and_(max-height:540px)]:inline">
-                  +1 беспл.
-                </span>
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                fullWidth
-                disabled={!canDrawExtra}
-                title="Добор (−1 ОД)"
-                className="cw-compact-btn px-2"
-                onClick={onDrawExtra}
-              >
-                <span className="cw-short-hide">Добор (−1 ОД)</span>
-                <span className="hidden [@media(orientation:landscape)_and_(max-height:540px)]:inline">
-                  +1 карта
-                </span>
-              </Button>
-            )}
-          </div>
+          )}
 
           {/* Bottom utility rail — always visible */}
           <div className="grid grid-cols-5 gap-1">
@@ -638,9 +642,9 @@ export function MatchSidebarV4({
 
             <button
               type="button"
-              aria-label="Сдаться"
-              title="Сдаться"
-              onClick={() => setSurrenderOpen(true)}
+              aria-label={isSpectator ? 'Выйти' : 'Сдаться'}
+              title={isSpectator ? 'Выйти' : 'Сдаться'}
+              onClick={() => (isSpectator ? onSurrender() : setSurrenderOpen(true))}
               className="cw-match-rail-btn inline-flex h-8 items-center justify-center rounded-md text-cw-danger hover:bg-cw-danger/15 cursor-pointer"
             >
               <Flag className="h-4 w-4" aria-hidden="true" />

@@ -157,10 +157,22 @@ export class LocalMatchEngine {
     }
   }
 
-  startSession(autoAddBot = false): void {
+  startSession(autoAddBot = false, tutorial = false): void {
     this.emitJoined();
-    if (autoAddBot) {
+    if (autoAddBot || tutorial) {
       this.handleLobbyCommand({ type: 'add_bot' });
+    }
+    if (tutorial) {
+      const botSlot = this.lobby.slots.find((s) => s?.isBot);
+      if (botSlot) {
+        this.handleLobbyCommand({
+          type: 'set_bot_difficulty',
+          player: botSlot.id,
+          difficulty: 'novice',
+        });
+      }
+      this.handleLobbyCommand({ type: 'ready', ready: true });
+      this.handleLobbyCommand({ type: 'start' });
     }
   }
 

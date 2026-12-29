@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Download, Home, RotateCcw, Trophy } from 'lucide-react';
+import { Download, Home, Play, RotateCcw, Trophy } from 'lucide-react';
 import { catalog } from '@card-wars/content';
 import type { PlayerView } from '@card-wars/protocol';
 import { CardImage } from '../../shared/media';
@@ -17,11 +17,13 @@ export function MatchFinishOverlayV4({
   view,
   canRematch,
   onRematch,
+  onOpenReplay,
   onExitToMenu,
 }: {
   view: PlayerView;
   canRematch: boolean;
   onRematch: () => void;
+  onOpenReplay?: () => void;
   onExitToMenu: () => void;
 }) {
   const eventsLog = useConnectionStore((s) => s.eventsLog);
@@ -141,7 +143,13 @@ export function MatchFinishOverlayV4({
               Реванш
             </Button>
           )}
-          <div className="grid grid-cols-2 gap-2">
+          <div className={`grid gap-2 ${onOpenReplay ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {onOpenReplay && (
+              <Button variant="secondary" size="sm" onClick={onOpenReplay}>
+                <Play className="h-4 w-4" aria-hidden="true" />
+                Повтор
+              </Button>
+            )}
             <Button variant="secondary" size="sm" onClick={downloadJournal}>
               <Download className="h-4 w-4" aria-hidden="true" />
               Журнал

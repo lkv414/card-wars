@@ -13,6 +13,7 @@ export class LocalBotWorkerTransport implements MatchTransport {
     private options: {
       nickname: string;
       autoAddBot?: boolean;
+      tutorial?: boolean;
       code?: string;
       restore?: OfflineMatchAutosave | null;
     },
@@ -63,6 +64,7 @@ export class LocalBotWorkerTransport implements MatchTransport {
         t: 'init',
         nickname: this.options.nickname,
         autoAddBot: this.options.autoAddBot,
+        tutorial: this.options.tutorial,
         code: this.options.code,
       });
     }

@@ -266,6 +266,7 @@ export const PlayerViewSchema = z.object({
   journal: z.array(z.string()),
   /** Word chosen at match start by this player, if any (docs §H7). */
   myWord: z.string().nullable().default(null),
+  isSpectator: z.boolean().optional(),
 });
 
 export type AbsorbedCardView = z.infer<typeof AbsorbedCardViewSchema>;
@@ -451,6 +452,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     protocolVersion: z.number(),
     /** «Создать лобби»: сервер откажет, если комната с таким кодом уже существует. */
     create: z.boolean().optional(),
+    /** Join as read-only spectator without taking a player seat. */
+    spectate: z.boolean().optional(),
   }),
   z.object({ t: z.literal('lobby_command'), command: LobbyCommandSchema }),
   z.object({ t: z.literal('command'), command: ClientCommandSchema }),
@@ -595,7 +598,12 @@ export type GameEvent = z.infer<typeof GameEventWireSchema>;
 export const ServerMessageSchema = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('joined'),
-    you: z.object({ playerId: z.string(), token: z.string(), isHost: z.boolean() }),
+    you: z.object({
+      playerId: z.string(),
+      token: z.string(),
+      isHost: z.boolean(),
+      spectator: z.boolean().optional(),
+    }),
     room: LobbyViewSchema,
   }),
   z.object({ t: z.literal('lobby'), room: LobbyViewSchema }),

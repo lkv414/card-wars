@@ -118,6 +118,7 @@ interface WsAttachment {
   playerId: string;
   token: string;
   sandbox?: boolean;
+  spectator?: boolean;
 }
 
 const domainDeps = { config, catalog };
@@ -441,7 +442,15 @@ export class Room extends DurableObject {
     try {
       switch (msg.t) {
         case 'join':
-          await this.handleJoin(ws, state, msg.nickname, msg.token, msg.protocolVersion, msg.create ?? false);
+          await this.handleJoin(
+            ws,
+            state,
+            msg.nickname,
+            msg.token,
+            msg.protocolVersion,
+            msg.create ?? false,
+            msg.spectate ?? false,
+          );
           return;
         case 'lobby_command':
           await this.handleLobbyCommand(state, ws, msg.command);
@@ -487,9 +496,10 @@ export class Room extends DurableObject {
   }
 
   private async handleWebSocketClose(ws: WebSocket): Promise<void> {
-    if (this.attachmentOf(ws)?.sandbox) return;
+    const att = this.attachmentOf(ws);
+    if (att?.sandbox || att?.spectator) return;
     const state = await this.load();
-    const attachment = this.attachmentOf(ws);
+    const attachment = att;
     if (!attachment) return;
     // If another live tab already superseded this socket for the same player, do not mark disconnected.
     if (this.socketsFor(attachment.playerId).some((other) => other !== ws)) return;
@@ -852,6 +862,7 @@ export class Room extends DurableObject {
     token: string | undefined,
     protocolVersion: number,
     create: boolean,
+    spectate = false,
   ): Promise<void> {
     if (protocolVersion !== PROTOCOL_VERSION) {
       this.sendTo(ws, { t: 'error', message: 'Версия протокола устарела — обновите страницу' });
@@ -899,11 +910,21 @@ export class Room extends DurableObject {
       state.soloCleanupAt = null;
       if (session.nickname !== nickname) session.nickname = nickname;
     } else {
-      if (state.phase !== 'lobby') {
+      if (state.phase === 'finished') {
+        this.sendTo(ws, { t: 'error', message: 'Матч уже завершён' });
+        return;
+      }
+      if (spectate || state.phase === 'match') {
+        const specId = `spec-${crypto.randomUUID().slice(0, 6)}`;
+        ws.serializeAttachment({ playerId: specId, token: '', spectator: true } satisfies WsAttachment);
         this.sendTo(ws, {
-          t: 'error',
-          message: state.phase === 'finished' ? 'Матч уже завершён' : 'Матч уже идёт — подключение возможно только по токену',
+          t: 'joined',
+          you: { playerId: specId, token: '', isHost: false, spectator: true },
+          room: this.lobbyViewFor(state, ''),
         });
+        if (state.match) {
+          this.sendSpectatorSnapshotTo(ws, state);
+        }
         return;
       }
       let seat = this.freeSeat(state);
@@ -970,6 +991,14 @@ export class Room extends DurableObject {
     const attachment = this.attachmentOf(ws);
     if (!attachment) {
       this.sendTo(ws, { t: 'error', message: 'Сначала войдите в комнату' });
+      return;
+    }
+    if (attachment.spectator) {
+      this.sendTo(ws, {
+        t: 'error',
+        code: 'forbidden_command',
+        message: 'Наблюдатель не может совершать действия',
+      });
       return;
     }
     const session = this.sessionOf(state, attachment.playerId);
@@ -1359,6 +1388,14 @@ export class Room extends DurableObject {
     const attachment = this.attachmentOf(ws);
     if (!attachment) {
       this.sendTo(ws, { t: 'error', message: 'Сначала войдите в комнату' });
+      return;
+    }
+    if (attachment.spectator) {
+      this.sendTo(ws, {
+        t: 'error',
+        code: 'forbidden_command',
+        message: 'Наблюдатель не может совершать действия',
+      });
       return;
     }
     const session = this.sessionOf(state, attachment.playerId);
@@ -1760,12 +1797,18 @@ export class Room extends DurableObject {
     for (const ws of this.authenticatedSockets()) this.sendTo(ws, message);
   }
 
+  private spectatorSockets(): WebSocket[] {
+    return this.allSockets().filter((ws) => this.attachmentOf(ws)?.spectator === true);
+  }
+
   private broadcastLobbyInfo(state: RoomState): void {
     for (const session of state.sessions) {
       if (session.isBot || !session.connected) continue;
       const message = { t: 'lobby', room: this.lobbyViewFor(state, session.playerId) };
       for (const ws of this.socketsFor(session.playerId)) this.sendTo(ws, message);
     }
+    const specLobby = { t: 'lobby', room: this.lobbyViewFor(state, '') };
+    for (const ws of this.spectatorSockets()) this.sendTo(ws, specLobby);
   }
 
   private timerInfo(state: RoomState, now: number): TimerInfo {
@@ -1821,6 +1864,43 @@ export class Room extends DurableObject {
     });
   }
 
+  private sendSpectatorSnapshotTo(ws: WebSocket, state: RoomState, prevJournalSeq?: number): void {
+    if (!state.match) return;
+    const povId = state.match.order[0];
+    if (!povId) return;
+    const landIds: Record<string, (string | null)[]> = {};
+    for (const s of state.sessions) {
+      if (s.deck?.landIds) landIds[s.playerId] = s.deck.landIds;
+    }
+    const deltaCount = prevJournalSeq !== undefined ? state.journalSeq - prevJournalSeq : -1;
+    const isDelta =
+      prevJournalSeq !== undefined &&
+      deltaCount >= 0 &&
+      deltaCount <= state.journal.length;
+    const journalDelta = isDelta
+      ? (deltaCount === 0 ? [] : state.journal.slice(-deltaCount))
+      : undefined;
+    const view = viewFor(domainDeps, state.match, povId, {
+      journal: isDelta ? [] : state.journal,
+      connected: this.connectedMap(state),
+      landIds,
+    });
+    const scrubbed = {
+      ...view,
+      myHand: [],
+      playableFreeIds: [],
+      pending: view.pending ? { ...view.pending, validTargets: undefined } : null,
+      isSpectator: true,
+    };
+    this.sendTo(ws, {
+      t: 'snapshot',
+      view: scrubbed,
+      timer: this.timerInfo(state, Date.now()),
+      journalSeq: state.journalSeq,
+      ...(journalDelta !== undefined ? { journalDelta } : {}),
+    });
+  }
+
   private broadcastSnapshots(state: RoomState, prevJournalSeq?: number): void {
     if (!state.match) return;
     for (const session of state.sessions) {
@@ -1828,6 +1908,9 @@ export class Room extends DurableObject {
       for (const ws of this.socketsFor(session.playerId)) {
         this.sendSnapshotTo(ws, state, session.playerId, prevJournalSeq);
       }
+    }
+    for (const ws of this.spectatorSockets()) {
+      this.sendSpectatorSnapshotTo(ws, state, prevJournalSeq);
     }
   }
 

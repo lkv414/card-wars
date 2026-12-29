@@ -10,6 +10,7 @@ export interface RulesDialogV4Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultTab?: RulesChapterId;
+  onStartTutorial?: () => void;
 }
 
 interface RulePage {
@@ -308,6 +309,7 @@ export function RulesDialogV4({
   open,
   onOpenChange,
   defaultTab = 'basics',
+  onStartTutorial,
 }: RulesDialogV4Props) {
   const isSpread = useIsSpread();
   const [pageIdx, setPageIdx] = useState(0);
@@ -431,9 +433,23 @@ export function RulesDialogV4({
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-            Закрыть
-          </Button>
+          <div className="flex items-center gap-2">
+            {onStartTutorial && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  onOpenChange(false);
+                  onStartTutorial();
+                }}
+              >
+                Обучение (1 ход)
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+              Закрыть
+            </Button>
+          </div>
         </div>
       }
     >

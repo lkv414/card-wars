@@ -3,7 +3,7 @@ import { LocalMatchEngine, type OfflineMatchAutosave } from './LocalMatchEngine'
 import type { MatchTransportEvent } from './types';
 
 export type WorkerInbound =
-  | { t: 'init'; nickname: string; autoAddBot?: boolean; code?: string }
+  | { t: 'init'; nickname: string; autoAddBot?: boolean; tutorial?: boolean; code?: string }
   | { t: 'restore'; saved: OfflineMatchAutosave }
   | { t: 'command'; command: Command }
   | { t: 'lobby_command'; command: LobbyCommand }
@@ -55,7 +55,8 @@ self.onmessage = (e: MessageEvent<WorkerInbound>) => {
         (saved) => post({ t: 'autosave', saved }),
         msg.code ?? '0000',
       );
-      engine.startSession(msg.autoAddBot);
+      engine.startSession(msg.autoAddBot, msg.tutorial);
+      scheduleBotLoop();
       return;
     }
     case 'restore': {

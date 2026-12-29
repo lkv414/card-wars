@@ -17,9 +17,13 @@ import { LastActionBanner } from './LastActionBanner';
 import { MatchFinishOverlayV4 } from './MatchFinishOverlayV4';
 import { MatchSidebarV4 } from './MatchSidebarV4';
 import { OrientationGateV4 } from './OrientationGateV4';
+import { loadReplayById, type SavedReplay } from './replayStorage';
+import { ReplayViewerDialog } from './ReplayViewerDialog';
 import { BattleSceneV4 } from './scene/BattleSceneV4';
+import { TutorialCoachOverlay } from './TutorialCoachOverlay';
 import { UnoHand2D } from './UnoHand2D';
 import { useMatchController } from './useMatchController';
+import { useMatchReplayRecorder } from './useMatchReplayRecorder';
 import { useMatchStatsTracker } from './useMatchStatsTracker';
 
 class SceneErrorBoundary extends Component<
@@ -91,12 +95,17 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [activeReplay, setActiveReplay] = useState<SavedReplay | null>(null);
 
+  const tutorialActive = useMatchUiStore((s) => s.tutorialActive);
+  const setTutorialActive = useMatchUiStore((s) => s.setTutorialActive);
   const toggleSidebar = useMatchUiStore((s) => s.toggleSidebar);
   const setCameraSnap = useMatchUiStore((s) => s.setCameraSnap);
 
   const controller = useMatchController();
+  const isSpectator = Boolean(you?.spectator || view?.isSpectator);
   useMatchStatsTracker();
+  const latestReplayId = useMatchReplayRecorder();
 
   // Auto-collapse right sidebar on compact mobile landscape viewports
   useEffect(() => {
@@ -174,10 +183,10 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
 
       if (shortcutsOpen) return;
 
-      if (e.code === 'Space' && controller.isMainPhase) {
+      if (!isSpectator && e.code === 'Space' && controller.isMainPhase) {
         e.preventDefault();
         controller.goBattle();
-      } else if (e.code === 'KeyD' && controller.isMainPhase && view) {
+      } else if (!isSpectator && e.code === 'KeyD' && controller.isMainPhase && view) {
         const localPlayer = view.players[view.me];
         if (!localPlayer || localPlayer.deckCount <= 0) return;
         e.preventDefault();
@@ -200,6 +209,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   }, [
     controller,
     discardModalPlayer,
+    isSpectator,
     matchStatus,
     patchUi,
     rulesOpen,
@@ -268,7 +278,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
     : 0;
   const isShortViewport = typeof window !== 'undefined' && window.innerHeight < 560;
   const showHand =
-    (view.status === 'running' || view.status === 'mulligan') && view.myHand.length > 0;
+    !isSpectator && (view.status === 'running' || view.status === 'mulligan') && view.myHand.length > 0;
   const handInsetPx = !showHand ? 0 : handCollapsed ? 36 : isShortViewport ? 122 : 162;
   const me = view.players[view.me];
 
@@ -320,6 +330,18 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         {/* Top minimal floating status & diegetic confirm pills centered over the play area */}
         <LastActionBanner view={view} onInspect={controller.inspectCard} />
         <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">
+          {isSpectator && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cw-primary/60 bg-cw-surface-container/92 px-3.5 py-1 text-xs font-bold text-cw-text shadow-cw-panel backdrop-blur-xs">
+              <span>Режим наблюдателя</span>
+              <button
+                type="button"
+                onClick={onExitToMenu}
+                className="rounded-full bg-cw-secondary px-2 py-0.5 text-[11px] font-bold text-cw-text hover:bg-cw-secondary-hover cursor-pointer"
+              >
+                Выйти
+              </button>
+            </div>
+          )}
           {statusText && (
             <div className="pointer-events-auto flex max-w-[min(90%,560px)] items-center gap-2 rounded-full border border-cw-border/40 bg-cw-surface-container/88 px-3.5 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel backdrop-blur-xs">
               <span className="truncate">{statusText}</span>
@@ -389,6 +411,9 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         </div>
 
         {/* Seamless transparent hand overlay centered under the table */}
+        {tutorialActive && view.status === 'running' && !isSpectator && (
+          <TutorialCoachOverlay view={view} onDismiss={() => setTutorialActive(false)} />
+        )}
         {showHand && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 overflow-visible">
             <UnoHand2D
@@ -414,12 +439,13 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         timer={timer}
         isMyTurn={controller.isMyTurn}
         isMainPhase={controller.isMainPhase}
+        isSpectator={isSpectator}
         onGoBattle={controller.goBattle}
         onDrawFree={controller.drawFree}
         onDrawExtra={controller.drawExtra}
         onMulligan={controller.mulligan}
         onHeroAbility={controller.activateHeroAbility}
-        onSurrender={controller.surrender}
+        onSurrender={isSpectator ? onExitToMenu : controller.surrender}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenRules={() => setRulesOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -490,10 +516,21 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
       {/* Match finish summary */}
       <MatchFinishOverlayV4
         view={view}
-        canRematch={canRematch}
+        canRematch={canRematch && !isSpectator}
         onRematch={controller.rematch}
+        onOpenReplay={
+          latestReplayId
+            ? () => {
+                void loadReplayById(latestReplayId).then((rep) => {
+                  if (rep) setActiveReplay(rep);
+                });
+              }
+            : undefined
+        }
         onExitToMenu={onExitToMenu}
       />
+
+      <ReplayViewerDialog replay={activeReplay} onClose={() => setActiveReplay(null)} />
 
       {/* Floating ghost when dragging a card from the 3D board toward discard */}
       {fieldDragGhost && (() => {

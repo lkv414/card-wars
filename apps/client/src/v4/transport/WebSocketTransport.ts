@@ -56,6 +56,7 @@ export class WebSocketTransport implements MatchTransport {
     private code: string,
     private nickname: string,
     private create = false,
+    private spectate = false,
   ) {}
 
   onEvent(listener: MatchTransportListener): () => void {
@@ -107,6 +108,7 @@ export class WebSocketTransport implements MatchTransport {
         token,
         protocolVersion: PROTOCOL_VERSION,
         ...(this.create ? { create: true } : {}),
+        ...(this.spectate ? { spectate: true } : {}),
       });
       if (this.pingTimer !== null) clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => {

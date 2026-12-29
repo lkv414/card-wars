@@ -126,6 +126,26 @@ function ThemePreviewArt({
           }}
         />
       )}
+      {style === 'candy' && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-45"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(-45deg, rgba(217,70,130,0.12) 0px, rgba(217,70,130,0.12) 14px, transparent 14px, transparent 28px)',
+          }}
+        />
+      )}
+      {style === 'lich' && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-60"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 28% 52%, rgba(92,184,59,0.28) 0%, transparent 56%), radial-gradient(circle at 78% 48%, rgba(132,223,92,0.16) 0%, transparent 52%)',
+          }}
+        />
+      )}
 
       {/* Mini tabletop cards */}
       <div className="absolute left-5 top-1/2 -translate-y-1/2 flex items-center">

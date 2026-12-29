@@ -7,7 +7,12 @@ import {
 } from '../themes/custom-slate/accentColor';
 
 export type Quality = 'low' | 'high';
-export type ThemeId = 'graphite-slate' | 'hologram-ooo' | 'custom-slate';
+export type ThemeId =
+  | 'graphite-slate'
+  | 'hologram-ooo'
+  | 'custom-slate'
+  | 'candy-kingdom'
+  | 'lich-shadow';
 
 const THEME_STORAGE_KEY = 'cw-v4-theme';
 const CUSTOM_ACCENT_STORAGE_KEY = 'cw-v4-custom-accent';
@@ -16,7 +21,15 @@ const CUSTOM_THEME_STORAGE_KEY = 'cw-v4-custom-theme';
 function readInitialTheme(): ThemeId {
   try {
     const val = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null;
-    if (val === 'hologram-ooo' || val === 'graphite-slate' || val === 'custom-slate') return val;
+    if (
+      val === 'hologram-ooo' ||
+      val === 'graphite-slate' ||
+      val === 'custom-slate' ||
+      val === 'candy-kingdom' ||
+      val === 'lich-shadow'
+    ) {
+      return val;
+    }
   } catch {
     // ignore storage errors
   }

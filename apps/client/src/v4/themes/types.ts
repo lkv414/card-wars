@@ -2,9 +2,14 @@ import type { ComponentType } from 'react';
 import type { SoundProfile } from '../../sound/SoundEngine';
 import type { Quality } from '../stores/settingsStore';
 
-export type SceneThemeId = 'graphite-slate' | 'hologram-ooo';
-export type ActiveThemeId = 'graphite-slate' | 'hologram-ooo' | 'custom-slate';
-export type ThemePackId = ActiveThemeId | 'candy-kingdom' | 'lich-shadow';
+export type SceneThemeId = 'graphite-slate' | 'hologram-ooo' | 'candy-kingdom' | 'lich-shadow';
+export type ActiveThemeId =
+  | 'graphite-slate'
+  | 'hologram-ooo'
+  | 'custom-slate'
+  | 'candy-kingdom'
+  | 'lich-shadow';
+export type ThemePackId = ActiveThemeId;
 
 export interface ThemePreviewPalette {
   surface: string;

@@ -71,6 +71,65 @@ function createHoloGridTexture(highQuality: boolean): THREE.CanvasTexture {
   return tex;
 }
 
+function createLichRuneTexture(highQuality: boolean): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#090C0A';
+  ctx.fillRect(0, 0, size, size);
+
+  const step = highQuality ? 128 : 256;
+  ctx.strokeStyle = 'rgba(92, 184, 59, 0.2)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(132, 223, 92, 0.36)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, size - 8, size - 8);
+
+  // Subtle corner rune diamonds
+  ctx.fillStyle = 'rgba(132, 223, 92, 0.45)';
+  for (const [x, y] of [
+    [size / 2, size / 2],
+    [0, 0],
+    [size, 0],
+    [0, size],
+    [size, size],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x, y - 8);
+    ctx.lineTo(x + 8, y);
+    ctx.lineTo(x, y + 8);
+    ctx.lineTo(x - 8, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(30, 30);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createCandyMatTexture(): THREE.CanvasTexture {
+  return createSlateMatTexture('#34202B');
+}
+
 function createSlateMatTexture(baseColor: string): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -212,15 +271,25 @@ export function TableTheme3D({
 }) {
   const matSize = playmatSizeFor(view);
   const isHolo = themeId === 'hologram-ooo';
+  const isLich = themeId === 'lich-shadow';
+  const isCandy = themeId === 'candy-kingdom';
   const matBaseColor = isLightTheme ? '#2D2A27' : '#201E1C';
 
   const holoGridTex = useMemo(
     () => (isHolo ? createHoloGridTexture(quality === 'high') : null),
     [isHolo, quality],
   );
+  const lichRuneTex = useMemo(
+    () => (isLich ? createLichRuneTexture(quality === 'high') : null),
+    [isLich, quality],
+  );
+  const candyMatTex = useMemo(
+    () => (isCandy ? createCandyMatTexture() : null),
+    [isCandy],
+  );
   const slateMatTex = useMemo(
-    () => (!isHolo ? createSlateMatTexture(matBaseColor) : null),
-    [isHolo, matBaseColor],
+    () => (!isHolo && !isLich && !isCandy ? createSlateMatTexture(matBaseColor) : null),
+    [isHolo, isLich, isCandy, matBaseColor],
   );
 
   useEffect(() => {
@@ -228,6 +297,18 @@ export function TableTheme3D({
       holoGridTex?.dispose();
     };
   }, [holoGridTex]);
+
+  useEffect(() => {
+    return () => {
+      lichRuneTex?.dispose();
+    };
+  }, [lichRuneTex]);
+
+  useEffect(() => {
+    return () => {
+      candyMatTex?.dispose();
+    };
+  }, [candyMatTex]);
 
   useEffect(() => {
     return () => {
@@ -265,6 +346,82 @@ export function TableTheme3D({
           <mesh position={[0, -3.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
             <planeGeometry args={[matSize * 0.92, 3]} />
             <meshBasicMaterial color="#5cead9" transparent opacity={0.35} />
+          </mesh>
+        </group>
+      </>
+    );
+  }
+
+  if (isLich) {
+    return (
+      <>
+        <color attach="background" args={['#080B09']} />
+        <fogExp2 attach="fog" args={['#080B09', 0.00055]} />
+
+        <group raycast={NO_RAYCAST}>
+          <hemisphereLight args={['#c6f5b8', '#0c1b10', 0.92]} />
+          <directionalLight position={[180, 620, 260]} intensity={1.1} color="#e8fce2" />
+          <directionalLight position={[-240, 320, -260]} intensity={0.45} color="#5CB83B" />
+
+          {/* Infinite receding obsidian rune grid */}
+          <mesh position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[9000, 9000]} />
+            <meshBasicMaterial map={lichRuneTex} />
+          </mesh>
+
+          {/* Double glowing emerald arena perimeter rings */}
+          <mesh position={[0, -4.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <ringGeometry args={[matSize * 0.56, matSize * 0.576, quality === 'high' ? 64 : 24]} />
+            <meshBasicMaterial color="#5CB83B" transparent opacity={0.58} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh position={[0, -4.6, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <ringGeometry args={[matSize * 0.62, matSize * 0.627, quality === 'high' ? 64 : 24]} />
+            <meshBasicMaterial color="#84DF5C" transparent opacity={0.25} side={THREE.DoubleSide} />
+          </mesh>
+
+          {/* Center emerald divider line */}
+          <mesh position={[0, -3.5, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[matSize * 0.9, 3]} />
+            <meshBasicMaterial color="#84DF5C" transparent opacity={0.42} />
+          </mesh>
+        </group>
+      </>
+    );
+  }
+
+  if (isCandy) {
+    return (
+      <>
+        <color attach="background" args={['#F4E4EC']} />
+        <fog attach="fog" args={['#F4E4EC', 1450, 3150]} />
+
+        <group raycast={NO_RAYCAST}>
+          <hemisphereLight args={['#fff8fc', '#b6849c', 1.0]} />
+          <directionalLight position={[220, 640, 320]} intensity={1.12} color="#fff7fb" />
+          <directionalLight position={[-280, 360, -240]} intensity={0.4} color="#f5d0e2" />
+
+          {/* Frosted pink tabletop slab */}
+          <mesh position={[0, -24, 0]} raycast={NO_RAYCAST}>
+            <boxGeometry args={[matSize + 920, 24, matSize + 920]} />
+            <meshStandardMaterial color="#F0D3E1" roughness={0.88} metalness={0.02} />
+          </mesh>
+
+          {/* Berry icing trim frame */}
+          <mesh position={[0, -10.5, 0]} raycast={NO_RAYCAST}>
+            <boxGeometry args={[matSize + 24, 4, matSize + 24]} />
+            <meshStandardMaterial color="#D680A6" roughness={0.68} metalness={0.08} />
+          </mesh>
+
+          {/* Velvet plum-cocoa recessed playmat */}
+          <mesh position={[0, -4, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[matSize, matSize]} />
+            <meshStandardMaterial map={candyMatTex} roughness={0.96} metalness={0.01} />
+          </mesh>
+
+          {/* Berry-pink center divider line */}
+          <mesh position={[0, -3.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[matSize * 0.88, 3]} />
+            <meshBasicMaterial color="#D94682" transparent opacity={0.55} />
           </mesh>
         </group>
       </>

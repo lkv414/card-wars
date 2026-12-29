@@ -9,6 +9,7 @@ import {
   Flag,
   Flame,
   Heart,
+  Keyboard,
   Layers,
   MessageSquare,
   RotateCcw,
@@ -55,6 +56,7 @@ export interface MatchSidebarV4Props {
   onSurrender: () => void;
   onOpenSettings: () => void;
   onOpenRules: () => void;
+  onOpenShortcuts?: () => void;
   onInspectHero: (heroId: string) => void;
 }
 
@@ -76,6 +78,7 @@ export function MatchSidebarV4({
   onSurrender,
   onOpenSettings,
   onOpenRules,
+  onOpenShortcuts,
   onInspectHero,
 }: MatchSidebarV4Props) {
   const sidebarCollapsed = useMatchUiStore((s) => s.sidebarCollapsed);
@@ -239,14 +242,27 @@ export function MatchSidebarV4({
               </div>
             )}
           </div>
-          <button
-            type="button"
-            aria-label="Свернуть панель"
-            onClick={toggleSidebar}
-            className="inline-flex h-7 w-7 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-md border border-cw-border bg-cw-secondary text-cw-text-secondary hover:text-cw-text cursor-pointer"
-          >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenShortcuts && (
+              <button
+                type="button"
+                aria-label="Горячие клавиши"
+                title="Горячие клавиши (?)"
+                onClick={onOpenShortcuts}
+                className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-cw-border bg-cw-surface-input text-cw-text-muted hover:text-cw-text cursor-pointer"
+              >
+                <Keyboard className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Свернуть панель"
+              onClick={toggleSidebar}
+              className="inline-flex h-7 w-7 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-md border border-cw-border bg-cw-secondary text-cw-text-secondary hover:text-cw-text cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable middle section: camera, hero, players, hurry, journal */}

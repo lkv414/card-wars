@@ -1,11 +1,11 @@
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Check, RotateCcw, X } from 'lucide-react';
+import { Check, Keyboard, RotateCcw, X } from 'lucide-react';
 import { catalog } from '@card-wars/content';
 import type { TargetChoice } from '@card-wars/protocol';
 import { soundEngine } from '../../../sound/SoundEngine';
 import { CardDetailDialog, RulesDialogV4, SettingsDialog } from '../../shared/components';
 import { CardImage } from '../../shared/media';
-import { Button } from '../../shared/ui';
+import { Button, Dialog } from '../../shared/ui';
 import {
   subscribeTransportEvents,
   useConnectionStore,
@@ -13,6 +13,7 @@ import {
 } from '../../stores';
 import { CardRibbonOverlay } from './CardRibbonOverlay';
 import { DiscardViewerDialog } from './DiscardViewerDialog';
+import { LastActionBanner } from './LastActionBanner';
 import { MatchFinishOverlayV4 } from './MatchFinishOverlayV4';
 import { MatchSidebarV4 } from './MatchSidebarV4';
 import { OrientationGateV4 } from './OrientationGateV4';
@@ -89,6 +90,10 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   const [handCollapsed, setHandCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  const toggleSidebar = useMatchUiStore((s) => s.toggleSidebar);
+  const setCameraSnap = useMatchUiStore((s) => s.setCameraSnap);
 
   const controller = useMatchController();
   useMatchStatsTracker();
@@ -120,6 +125,94 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
       soundEngine.setMusicMood('menu');
     };
   }, []);
+
+  // PC keyboard shortcuts for fast match control
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
+        if (zoomedCard) {
+          patchUi({ zoomedCard: null });
+          return;
+        }
+        if (discardModalPlayer) {
+          patchUi({ discardModalPlayer: null });
+          return;
+        }
+        if (tomatoMode) {
+          patchUi({ tomatoMode: false });
+          return;
+        }
+        if (targeting?.mode === 'active' || unfreezeMode) {
+          controller.cancelTargeting();
+          return;
+        }
+        return;
+      }
+
+      if (settingsOpen || rulesOpen || matchStatus !== 'running') return;
+
+      if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      if (shortcutsOpen) return;
+
+      if (e.code === 'Space' && controller.isMainPhase) {
+        e.preventDefault();
+        controller.goBattle();
+      } else if (e.code === 'KeyD' && controller.isMainPhase && view) {
+        const localPlayer = view.players[view.me];
+        if (!localPlayer || localPlayer.deckCount <= 0) return;
+        e.preventDefault();
+        if ((localPlayer.freeDrawsRemaining ?? 0) > 0) controller.drawFree();
+        else if (localPlayer.actions >= 1) controller.drawExtra();
+      } else if (e.code === 'Digit1') {
+        setCameraSnap('follow');
+      } else if (e.code === 'Digit2') {
+        setCameraSnap('self');
+      } else if (e.code === 'Digit3') {
+        setCameraSnap('top');
+      } else if (e.code === 'Tab') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    controller,
+    discardModalPlayer,
+    matchStatus,
+    patchUi,
+    rulesOpen,
+    setCameraSnap,
+    settingsOpen,
+    shortcutsOpen,
+    targeting,
+    toggleSidebar,
+    tomatoMode,
+    unfreezeMode,
+    view,
+    zoomedCard,
+  ]);
 
   // Listen for live emote / tomato transport events
   useEffect(() => {
@@ -225,6 +318,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         </SceneErrorBoundary>
 
         {/* Top minimal floating status & diegetic confirm pills centered over the play area */}
+        <LastActionBanner view={view} onInspect={controller.inspectCard} />
         <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">
           {statusText && (
             <div className="pointer-events-auto flex max-w-[min(90%,560px)] items-center gap-2 rounded-full border border-cw-border/40 bg-cw-surface-container/88 px-3.5 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel backdrop-blur-xs">
@@ -328,6 +422,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         onSurrender={controller.surrender}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenRules={() => setRulesOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onInspectHero={(heroId) => controller.inspectCard({ cardId: heroId, isHero: true })}
       />
 
@@ -358,6 +453,39 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
       {/* Settings & Rules */}
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <RulesDialogV4 open={rulesOpen} onOpenChange={setRulesOpen} defaultTab="gestures" />
+
+      {/* PC Keyboard shortcuts dialog */}
+      <Dialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        title="Горячие клавиши"
+        className="w-[min(92vw,380px)]"
+        footer={
+          <Button variant="primary" size="sm" onClick={() => setShortcutsOpen(false)}>
+            Понятно
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-2 text-xs text-cw-text-secondary">
+          {[
+            ['Space', 'Перейти в бой'],
+            ['D', 'Добрать карту (бесплатно / −1 ОД)'],
+            ['1 / 2 / 3', 'Камера: за ходом / стол / сверху'],
+            ['Tab', 'Свернуть / развернуть панель'],
+            ['Esc', 'Отменить выбор или закрыть окно'],
+            ['ПКМ', 'Увеличить карту или героя'],
+            ['?', 'Открыть / скрыть эту шпаргалку'],
+          ].map(([key, label]) => (
+            <div key={key} className="flex items-center justify-between gap-3 border-b border-cw-border/50 pb-1.5 last:border-b-0 last:pb-0">
+              <span className="inline-flex items-center gap-1 rounded border border-cw-border-strong bg-cw-surface-input px-2 py-0.5 font-mono text-[11px] font-bold text-cw-text">
+                <Keyboard className="h-3 w-3 text-cw-text-muted" aria-hidden="true" />
+                {key}
+              </span>
+              <span className="text-right font-semibold">{label}</span>
+            </div>
+          ))}
+        </div>
+      </Dialog>
 
       {/* Match finish summary */}
       <MatchFinishOverlayV4

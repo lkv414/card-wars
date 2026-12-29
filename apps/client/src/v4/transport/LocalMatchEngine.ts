@@ -9,6 +9,7 @@ import { journalLines, viewFor } from '@card-wars/application';
 import { catalog, deckPresets, officialDecks } from '@card-wars/content';
 import {
   CONFIG,
+  type BotDifficulty,
   type Command,
   type GameEvent,
   type LobbyCommand,
@@ -249,6 +250,7 @@ export class LocalMatchEngine {
           connected: true,
           ready: true,
           isBot: true,
+          botDifficulty: 'master',
           deck: this.buildBotDeck(oppDecks, Date.now() + this.botCounter * 31),
         };
         this.lobby.slots[freeIdx] = botSlot;
@@ -264,6 +266,12 @@ export class LocalMatchEngine {
       case 'set_bot_deck': {
         const slot = this.lobby.slots.find((s) => s?.id === command.player && s.isBot);
         if (slot) slot.deck = structuredClone(command.deck);
+        this.emitLobby();
+        return;
+      }
+      case 'set_bot_difficulty': {
+        const slot = this.lobby.slots.find((s) => s?.id === command.player && s.isBot);
+        if (slot) slot.botDifficulty = command.difficulty;
         this.emitLobby();
         return;
       }
@@ -401,10 +409,23 @@ export class LocalMatchEngine {
       skipCombatForecast: true,
     }) as unknown as PlayerView;
 
+    const difficulty: BotDifficulty =
+      this.lobby.slots.find((s) => s?.id === actor)?.botDifficulty ?? 'master';
     const candidates =
       this.matchState.status === 'mulligan'
         ? decideBotCandidates(botView, deps)
-        : planBotCandidates(this.matchState, actor, botView, deps);
+        : difficulty === 'master'
+          ? planBotCandidates(this.matchState, actor, botView, deps)
+          : (() => {
+              const heuristic = decideBotCandidates(botView, deps);
+              if (difficulty === 'standard' || heuristic.length < 2) return heuristic;
+              const nonEndCount = heuristic.filter((c) => c.type !== 'go_battle').length;
+              const roll = ((this.matchState!.rng.s + this.matchState!.turn * 31 + actor.length) >>> 0) % 10;
+              if (nonEndCount >= 2 && roll < 4) {
+                return [heuristic[1]!, heuristic[0]!, ...heuristic.slice(2)];
+              }
+              return heuristic;
+            })();
 
     const fallbackList = candidates.length > 0 ? candidates : decideBotCandidates(botView, deps);
     for (const candidate of fallbackList) {

@@ -369,12 +369,16 @@ export const LobbyModeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('teams'), variant: z.enum(['neighbors', 'wall']) }),
 ]);
 
+export const BotDifficultySchema = z.enum(['novice', 'standard', 'master']);
+export type BotDifficulty = z.infer<typeof BotDifficultySchema>;
+
 export const LobbySlotSchema = z.object({
   id: z.string(),
   nickname: z.string(),
   connected: z.boolean(),
   ready: z.boolean(),
   isBot: z.boolean(),
+  botDifficulty: BotDifficultySchema.optional(),
   deck: LobbyDeckSchema.nullable(),
 });
 
@@ -408,6 +412,7 @@ export const LobbyCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('add_bot') }),
   z.object({ type: z.literal('remove_bot'), player: z.string() }),
   z.object({ type: z.literal('set_bot_deck'), player: z.string(), deck: LobbyDeckSchema }),
+  z.object({ type: z.literal('set_bot_difficulty'), player: z.string(), difficulty: BotDifficultySchema }),
   z.object({ type: z.literal('kick'), player: z.string() }),
   z.object({ type: z.literal('transfer_host'), player: z.string() }),
   z.object({ type: z.literal('move_player'), player: z.string(), seat: z.number() }),

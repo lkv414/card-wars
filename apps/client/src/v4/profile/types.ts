@@ -20,11 +20,27 @@ export interface MatchCounter {
   won: number;
 }
 
+export interface MatchHistoryEntry {
+  id: string;
+  playedAt: number;
+  mode: 'online' | 'bots';
+  heroId: string;
+  won: boolean;
+  rounds: number;
+  cardsPlayed: number;
+  enemyHeroDamage: number;
+  remainingLives: number;
+}
+
 export interface DeviceStatsBucket {
   online: MatchCounter;
   bots: MatchCounter;
   cardPlays: Record<string, number>;
   heroMatches: Record<string, MatchCounter>;
+  recentMatches?: MatchHistoryEntry[];
+  bestWinStreak?: number;
+  currentWinStreak?: number;
+  clutchedOneHpWins?: number;
 }
 
 /**
@@ -55,6 +71,11 @@ export interface AggregatedStats {
   favoriteHero: { heroId: string; played: number; won: number } | null;
   cardRanking: Array<{ cardId: string; plays: number }>;
   heroRanking: Array<{ heroId: string; played: number; won: number }>;
+  uniqueCardsPlayed: number;
+  uniqueHeroesPlayed: number;
+  bestWinStreak: number;
+  clutchedOneHpWins: number;
+  recentMatches: MatchHistoryEntry[];
 }
 
 export interface RecordMatchStatsInput {
@@ -62,4 +83,9 @@ export interface RecordMatchStatsInput {
   heroId: string;
   won: boolean;
   playedCardIds: string[];
+  matchId?: string;
+  playedAt?: number;
+  rounds?: number;
+  enemyHeroDamage?: number;
+  remainingLives?: number;
 }

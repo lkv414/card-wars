@@ -11,6 +11,7 @@ import {
   ClientMessageSchema,
   PROTOCOL_VERSION,
   SandboxClientMessageSchema,
+  type BotDifficulty,
   type LobbyCommand,
   type LobbyMode,
   type LobbyView,
@@ -52,6 +53,7 @@ interface Session {
   connected: boolean;
   isBot: boolean;
   botDeckManual?: boolean;
+  botDifficulty?: BotDifficulty;
   seat: number;
   ready: boolean;
   deck: DeckSetup | null;
@@ -1067,6 +1069,13 @@ export class Room extends DurableObject {
         target.botDeckManual = true;
         break;
       }
+      case 'set_bot_difficulty': {
+        this.requireHost(state, session);
+        const target = this.sessionOf(state, command.player);
+        if (!target?.isBot) throw new Error('Это не бот');
+        target.botDifficulty = command.difficulty;
+        break;
+      }
       case 'kick': {
         this.requireHost(state, session);
         if (command.player === session.playerId) throw new Error('Нельзя кикнуть себя');
@@ -1204,6 +1213,28 @@ export class Room extends DurableObject {
     }
   }
 
+  private chooseBotCandidates(
+    match: MatchState,
+    botId: string,
+    view: ReturnType<typeof viewFor>,
+    difficulty: BotDifficulty,
+  ) {
+    if (difficulty === 'master') {
+      return planBotCandidates(match, botId, view, { catalog, config });
+    }
+    const heuristic = decideBotCandidates(view, { catalog, config });
+    if (difficulty === 'standard' || heuristic.length < 2) {
+      return heuristic;
+    }
+    // Novice: deterministic gentle imperfection when multiple active plays exist
+    const nonEndCount = heuristic.filter((c) => c.type !== 'go_battle').length;
+    const roll = ((match.rng.s + match.turn * 31 + botId.length) >>> 0) % 10;
+    if (nonEndCount >= 2 && roll < 4) {
+      return [heuristic[1]!, heuristic[0]!, ...heuristic.slice(2)];
+    }
+    return heuristic;
+  }
+
   private addBot(state: RoomState): void {
     this.cleanupLobbySessions(state, Date.now());
     const seat = this.freeSeat(state);
@@ -1216,6 +1247,7 @@ export class Room extends DurableObject {
       connected: true,
       isBot: true,
       botDeckManual: false,
+      botDifficulty: 'master',
       seat,
       ready: true,
       deck: presetDeck(deckPresets[seat % deckPresets.length]!),
@@ -1540,7 +1572,8 @@ export class Room extends DurableObject {
           journal: state.journal,
           connected: this.connectedMap(state),
         });
-        candidates = planBotCandidates(match, botId, view, { catalog, config }) as DomainCommand[];
+        const difficulty = this.sessionOf(state, botId)?.botDifficulty ?? 'master';
+        candidates = this.chooseBotCandidates(match, botId, view, difficulty) as DomainCommand[];
         fallback = { type: 'time_expired', player: botId };
       } else {
         const wordBot = state.sessions.find((s) => {
@@ -1564,7 +1597,7 @@ export class Room extends DurableObject {
               journal: state.journal,
               connected: this.connectedMap(state),
             });
-            candidates = planBotCandidates(match, pid, view, { catalog, config }) as DomainCommand[];
+            candidates = this.chooseBotCandidates(match, pid, view, session.botDifficulty ?? 'master') as DomainCommand[];
             fallback = { type: 'go_battle', player: pid };
             break;
           }
@@ -1624,6 +1657,7 @@ export class Room extends DurableObject {
         connected: s.connected,
         ready: s.isBot || s.ready,
         isBot: s.isBot,
+        ...(s.isBot ? { botDifficulty: s.botDifficulty ?? 'master' } : {}),
         deck:
           showDeck && s.deck
             ? {

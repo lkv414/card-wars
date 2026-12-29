@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useConnectionStore, useProfileStore } from '../../stores';
+import { computeMatchSummaryStats } from './matchSummaryStats';
 
 /**
  * Tracks cards played by the local player throughout a match and records one
@@ -54,11 +55,17 @@ export function useMatchStatsTracker(): void {
         const myHeroId = view.players[view.me]?.heroId;
         if (myHeroId) {
           const won = Boolean(view.winners?.includes(view.me));
+          const summary = computeMatchSummaryStats(eventsLog, view.me);
           useProfileStore.getState().recordMatch({
             mode: mode === 'online' ? 'online' : 'bots',
             heroId: myHeroId,
             won,
             playedCardIds: playedRef.current,
+            matchId: matchKey,
+            playedAt: Date.now(),
+            rounds: view.round,
+            enemyHeroDamage: summary.enemyHeroDamage,
+            remainingLives: view.players[view.me]?.lives ?? 0,
           });
         }
       }

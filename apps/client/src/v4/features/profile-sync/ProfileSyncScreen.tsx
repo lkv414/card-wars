@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { catalog } from '@card-wars/content';
+import { cards as catalogCards, catalog } from '@card-wars/content';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
   Check,
   Download,
+  History,
   RefreshCw,
   Star,
+  Trophy,
   Upload,
 } from 'lucide-react';
 import { soundEngine } from '../../../sound/SoundEngine';
+import { evaluateAchievements } from '../../profile';
 import { useProfileStore } from '../../stores';
 import { CardImage } from '../../shared/media';
 import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
@@ -156,6 +159,13 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
 
   const favCard = stats.favoriteCard ? catalog.getCard(stats.favoriteCard.cardId) : undefined;
   const favHero = stats.favoriteHero ? catalog.getHero(stats.favoriteHero.heroId) : undefined;
+  const playableCatalogTotal = catalogCards.filter((c) => c.type !== 'companion').length;
+  const catalogPct =
+    playableCatalogTotal > 0
+      ? Math.min(100, Math.round((stats.uniqueCardsPlayed / playableCatalogTotal) * 100))
+      : 0;
+  const achievements = evaluateAchievements(profile, stats);
+  const unlockedCount = achievements.filter((a) => a.unlocked).length;
   const msLeft = pairCode ? Math.max(0, pairExpiresAt - nowMs) : 0;
 
   const syncLabel = !isOnline
@@ -274,15 +284,41 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
             </div>
           </button>
         </div>
+
+        {/* Catalog discovery progress + best streak */}
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-cw-border">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span className="text-cw-text-secondary cw-tabular">
+              Открыто карт каталога: {stats.uniqueCardsPlayed} / {playableCatalogTotal} ({catalogPct}%)
+            </span>
+            <span className="rounded bg-cw-surface-input px-2 py-0.5 text-[11px] text-cw-text-muted cw-tabular">
+              Лучшая серия: {stats.bestWinStreak}
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-cw-surface-input">
+            <div
+              className="h-full bg-cw-primary transition-[width] duration-300"
+              style={{ width: `${catalogPct}%` }}
+            />
+          </div>
+        </div>
       </Panel>
 
       {/* Scrollable full breakdown */}
-      <Panel padding="md" className="flex flex-col gap-3 min-h-[220px] flex-1 shrink-0">
+      <Panel padding="md" className="flex flex-col gap-3 min-h-[240px] flex-1 shrink-0">
         <Tabs defaultValue="cards" className="flex flex-col gap-3 flex-1 min-h-0">
-          <TabsList className="w-fit">
+          <TabsList className="flex-wrap w-fit">
             <TabsTrigger value="cards">Карты ({stats.cardRanking.length})</TabsTrigger>
             <TabsTrigger value="heroes">Герои ({stats.heroRanking.length})</TabsTrigger>
             <TabsTrigger value="favorites">Избранные ({favoriteIds.length})</TabsTrigger>
+            <TabsTrigger value="history">
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              История ({stats.recentMatches.length})
+            </TabsTrigger>
+            <TabsTrigger value="achievements">
+              <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+              Достижения ({unlockedCount}/{achievements.length})
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="cards" className="cw-scroll pr-1">
@@ -401,6 +437,105 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
                 })}
               </div>
             )}
+          </TabsContent>
+
+          <TabsContent value="history" className="cw-scroll pr-1">
+            {stats.recentMatches.length === 0 ? (
+              <p className="text-sm text-cw-text-muted m-0 py-6">
+                История последних матчей появится после завершённой партии.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {stats.recentMatches.map((entry) => {
+                  const hero = catalog.getHero(entry.heroId);
+                  const dateText = new Date(entry.playedAt).toLocaleString('ru-RU', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2.5 rounded-md bg-cw-surface-input px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CardImage
+                          src={hero?.image}
+                          alt={hero?.name ?? entry.heroId}
+                          quality="thumb"
+                          className="h-10 w-7 shrink-0 rounded-sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded-sm px-1.5 py-0.5 text-[10px] font-bold ${
+                                entry.won
+                                  ? 'bg-cw-success/20 text-cw-success'
+                                  : 'bg-cw-danger/20 text-cw-danger'
+                              }`}
+                            >
+                              {entry.won ? 'Победа' : 'Поражение'}
+                            </span>
+                            <span className="text-xs font-bold text-cw-text truncate">
+                              {hero?.name ?? entry.heroId}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-cw-text-muted cw-tabular truncate">
+                            {entry.mode === 'online' ? 'Онлайн' : 'Боты'} · Раундов: {entry.rounds} · Карт: {entry.cardsPlayed} · Урон: {entry.enemyHeroDamage}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-[10px] font-semibold text-cw-text-muted cw-tabular">
+                        {dateText}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="achievements" className="cw-scroll pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {achievements.map((ach) => {
+                const pct = ach.target > 0 ? Math.round((ach.progress / ach.target) * 100) : 0;
+                return (
+                  <div
+                    key={ach.id}
+                    className={`flex flex-col gap-1.5 rounded-md border p-2.5 ${
+                      ach.unlocked
+                        ? 'border-cw-primary/60 bg-cw-primary/10'
+                        : 'border-cw-border bg-cw-surface-input'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-cw-text truncate">{ach.title}</div>
+                        <div className="text-[11px] text-cw-text-muted leading-snug">
+                          {ach.description}
+                        </div>
+                      </div>
+                      {ach.unlocked ? (
+                        <Check className="h-4 w-4 shrink-0 text-cw-success" aria-hidden="true" />
+                      ) : (
+                        <span className="shrink-0 text-[10px] font-bold text-cw-text-muted cw-tabular">
+                          {ach.progress}/{ach.target}
+                        </span>
+                      )}
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-cw-surface-container">
+                      <div
+                        className={`h-full transition-[width] duration-300 ${
+                          ach.unlocked ? 'bg-cw-success' : 'bg-cw-primary'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </TabsContent>
         </Tabs>
       </Panel>

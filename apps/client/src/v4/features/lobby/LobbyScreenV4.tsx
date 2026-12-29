@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CONFIG, type LobbyMode, type LobbySlot } from '@card-wars/protocol';
+import { CONFIG, type BotDifficulty, type LobbyMode, type LobbySlot } from '@card-wars/protocol';
 import { catalog, heroes, type LandType } from '@card-wars/content';
+
+const BOT_DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
+  novice: 'Новичок',
+  standard: 'Стандарт',
+  master: 'Мастер',
+};
 import { ArrowLeft, Bot, Check, Copy, Edit3, Eye, Layers, Plus, Swords, Trash2 } from 'lucide-react';
 import {
   OFFICIAL_SAVED_DECKS,
@@ -237,6 +243,11 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
               <span className="text-[11px] lg:text-xs font-semibold text-cw-text-secondary truncate">
                 {hideEnemy ? 'Состав скрыт' : hero?.name ?? 'Герой не выбран'}
               </span>
+              {slot.isBot && !isHost && (
+                <span className="shrink-0 rounded-sm bg-cw-surface-input px-1 py-0.5 text-[9px] font-bold text-cw-text-muted">
+                  {BOT_DIFFICULTY_LABELS[slot.botDifficulty ?? 'master']}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1 flex-nowrap overflow-hidden h-4 lg:h-5">
@@ -275,6 +286,25 @@ export function LobbyScreenV4({ onLeave }: LobbyScreenV4Props) {
         )}
 
         <div className="flex h-6 lg:h-7 shrink-0 items-center justify-end gap-1 overflow-hidden">
+          {isHost && slot.isBot && (
+            <select
+              aria-label={`Сложность бота ${slot.nickname}`}
+              value={slot.botDifficulty ?? 'master'}
+              onChange={(e) => {
+                soundEngine.playButtonClick();
+                sendLobbyCommand({
+                  type: 'set_bot_difficulty',
+                  player: slot.id,
+                  difficulty: e.target.value as BotDifficulty,
+                });
+              }}
+              className="mr-auto h-6 lg:h-7 rounded-sm border border-cw-border bg-cw-surface-input px-1 text-[10px] lg:text-[11px] font-bold text-cw-text"
+            >
+              <option value="novice">Новичок</option>
+              <option value="standard">Стандарт</option>
+              <option value="master">Мастер</option>
+            </select>
+          )}
           {isHost && slot.isBot && (
             <Button
               variant="ghost"

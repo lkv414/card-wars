@@ -151,6 +151,16 @@ describe('Room Durable Object', () => {
       JSON.stringify({ t: 'lobby_command', command: { type: 'add_bot' } }),
     );
     const botId = ws1.lastOf('lobby')!.room.slots.find((s) => s !== null && s.isBot)!.id;
+    await room.webSocketMessage(
+      ws1 as unknown as WebSocket,
+      JSON.stringify({
+        t: 'lobby_command',
+        command: { type: 'set_bot_difficulty', player: botId, difficulty: 'novice' },
+      }),
+    );
+    expect(
+      ws1.lastOf('lobby')!.room.slots.find((s) => s?.id === botId)?.botDifficulty,
+    ).toBe('novice');
     const preset = deckPresets[1] ?? deckPresets[0]!;
     await room.webSocketMessage(
       ws1 as unknown as WebSocket,

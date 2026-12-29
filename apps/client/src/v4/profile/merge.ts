@@ -3,12 +3,36 @@ import type {
   AggregatedStats,
   DeviceStatsBucket,
   MatchCounter,
+  MatchHistoryEntry,
   ProfileDocument,
   RecordMatchStatsInput,
   SyncedChest,
   SyncedDeck,
   SyncedValue,
 } from './types';
+
+const MAX_BUCKET_HISTORY = 15;
+const MAX_AGGREGATED_HISTORY = 12;
+
+function mergeHistoryLists(
+  a: readonly MatchHistoryEntry[] | undefined,
+  b: readonly MatchHistoryEntry[] | undefined,
+  limit: number,
+): MatchHistoryEntry[] {
+  const byId = new Map<string, MatchHistoryEntry>();
+  for (const list of [a ?? [], b ?? []]) {
+    for (const entry of list) {
+      if (!entry?.id) continue;
+      const prev = byId.get(entry.id);
+      if (!prev || entry.playedAt > prev.playedAt) {
+        byId.set(entry.id, entry);
+      }
+    }
+  }
+  return [...byId.values()]
+    .sort((x, y) => y.playedAt - x.playedAt || y.id.localeCompare(x.id))
+    .slice(0, limit);
+}
 
 export function createDeviceId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -23,6 +47,10 @@ export function createEmptyStatsBucket(): DeviceStatsBucket {
     bots: { played: 0, won: 0 },
     cardPlays: {},
     heroMatches: {},
+    recentMatches: [],
+    bestWinStreak: 0,
+    currentWinStreak: 0,
+    clutchedOneHpWins: 0,
   };
 }
 
@@ -121,11 +149,24 @@ function mergeStatsBucket(a: DeviceStatsBucket | undefined, b: DeviceStatsBucket
     heroMatches[hid] = maxCounter(a.heroMatches[hid], b.heroMatches[hid]);
   }
 
+  const latestA = a.recentMatches?.[0]?.playedAt ?? 0;
+  const latestB = b.recentMatches?.[0]?.playedAt ?? 0;
+  const currentWinStreak =
+    latestB > latestA
+      ? (b.currentWinStreak ?? 0)
+      : latestA > latestB
+        ? (a.currentWinStreak ?? 0)
+        : Math.max(a.currentWinStreak ?? 0, b.currentWinStreak ?? 0);
+
   return {
     online: maxCounter(a.online, b.online),
     bots: maxCounter(a.bots, b.bots),
     cardPlays,
     heroMatches,
+    recentMatches: mergeHistoryLists(a.recentMatches, b.recentMatches, MAX_BUCKET_HISTORY),
+    bestWinStreak: Math.max(a.bestWinStreak ?? 0, b.bestWinStreak ?? 0),
+    currentWinStreak,
+    clutchedOneHpWins: Math.max(a.clutchedOneHpWins ?? 0, b.clutchedOneHpWins ?? 0),
   };
 }
 
@@ -165,12 +206,18 @@ export function aggregateStats(statsByDevice: Record<string, DeviceStatsBucket>)
   const bots: MatchCounter = { played: 0, won: 0 };
   const cardTotals = new Map<string, number>();
   const heroTotals = new Map<string, MatchCounter>();
+  let bestWinStreak = 0;
+  let clutchedOneHpWins = 0;
+  let recentMatches: MatchHistoryEntry[] = [];
 
   for (const bucket of Object.values(statsByDevice)) {
     online.played += bucket.online.played;
     online.won += bucket.online.won;
     bots.played += bucket.bots.played;
     bots.won += bucket.bots.won;
+    bestWinStreak = Math.max(bestWinStreak, bucket.bestWinStreak ?? 0);
+    clutchedOneHpWins += bucket.clutchedOneHpWins ?? 0;
+    recentMatches = mergeHistoryLists(recentMatches, bucket.recentMatches, MAX_AGGREGATED_HISTORY);
 
     for (const [cardId, count] of Object.entries(bucket.cardPlays)) {
       if (count > 0) {
@@ -208,6 +255,11 @@ export function aggregateStats(statsByDevice: Record<string, DeviceStatsBucket>)
     favoriteHero: heroRanking[0] ?? null,
     cardRanking,
     heroRanking,
+    uniqueCardsPlayed: cardRanking.length,
+    uniqueHeroesPlayed: heroRanking.length,
+    bestWinStreak,
+    clutchedOneHpWins,
+    recentMatches,
   };
 }
 
@@ -221,6 +273,25 @@ export function recordMatchStats(doc: ProfileDocument, input: RecordMatchStatsIn
   }
 
   const prevHero = bucket.heroMatches[input.heroId] ?? { played: 0, won: 0 };
+  const nextStreak = input.won ? (bucket.currentWinStreak ?? 0) + 1 : 0;
+  const bestWinStreak = Math.max(bucket.bestWinStreak ?? 0, nextStreak);
+  const clutchedOneHpWins =
+    (bucket.clutchedOneHpWins ?? 0) + (input.won && input.remainingLives === 1 ? 1 : 0);
+  const playedAt = input.playedAt ?? Date.now();
+  const entryId =
+    input.matchId ?? `${doc.deviceId}-${playedAt.toString(36)}-${(bucket.online.played + bucket.bots.played + 1).toString(36)}`;
+  const historyEntry: MatchHistoryEntry = {
+    id: entryId,
+    playedAt,
+    mode: input.mode,
+    heroId: input.heroId,
+    won: input.won,
+    rounds: Math.max(0, input.rounds ?? 0),
+    cardsPlayed: input.playedCardIds.filter(Boolean).length,
+    enemyHeroDamage: Math.max(0, input.enemyHeroDamage ?? 0),
+    remainingLives: Math.max(0, input.remainingLives ?? 0),
+  };
+
   const nextBucket: DeviceStatsBucket = {
     ...bucket,
     [input.mode]: {
@@ -235,6 +306,10 @@ export function recordMatchStats(doc: ProfileDocument, input: RecordMatchStatsIn
         won: prevHero.won + (input.won ? 1 : 0),
       },
     },
+    recentMatches: mergeHistoryLists([historyEntry], bucket.recentMatches, MAX_BUCKET_HISTORY),
+    currentWinStreak: nextStreak,
+    bestWinStreak,
+    clutchedOneHpWins,
   };
 
   return {

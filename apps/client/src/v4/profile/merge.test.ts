@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateAchievements } from './achievements';
 import {
   activeChestsOf,
   activeDecksOf,
@@ -116,5 +117,58 @@ describe('profile CRDT merge & stats', () => {
     const merged = mergeProfiles(phoneDoc, pcDoc);
     expect(activeDecksOf(merged).some((d) => d.id === starterId)).toBe(false);
     expect(merged.decks[starterId]?.deletedAt).toBe(500);
+  });
+
+  it('merges recent match history, win streaks, 1-HP wins, and evaluates achievements', () => {
+    let pc = createDefaultProfile('pc-1', 100);
+    pc = recordMatchStats(pc, {
+      mode: 'online',
+      heroId: 'hero-bmo',
+      won: true,
+      playedCardIds: ['c1', 'c2'],
+      matchId: 'm1',
+      playedAt: 1000,
+      rounds: 5,
+      enemyHeroDamage: 25,
+      remainingLives: 1,
+    });
+    pc = recordMatchStats(pc, {
+      mode: 'bots',
+      heroId: 'hero-bmo',
+      won: true,
+      playedCardIds: ['c3'],
+      matchId: 'm2',
+      playedAt: 2000,
+      rounds: 4,
+      enemyHeroDamage: 25,
+      remainingLives: 12,
+    });
+
+    const phone = recordMatchStats(createDefaultProfile('phone-1', 100), {
+      mode: 'bots',
+      heroId: 'hero-jake',
+      won: true,
+      playedCardIds: ['c4'],
+      matchId: 'm3',
+      playedAt: 3000,
+      rounds: 6,
+      enemyHeroDamage: 25,
+      remainingLives: 8,
+    });
+
+    const merged = mergeProfiles(pc, phone);
+    const agg = aggregateStats(merged.statsByDevice);
+    expect(agg.bestWinStreak).toBe(2);
+    expect(agg.clutchedOneHpWins).toBe(1);
+    expect(agg.uniqueCardsPlayed).toBe(4);
+    expect(agg.uniqueHeroesPlayed).toBe(2);
+    expect(agg.recentMatches.map((m) => m.id)).toEqual(['m3', 'm2', 'm1']);
+
+    const achs = evaluateAchievements(merged, agg);
+    expect(achs.find((a) => a.id === 'first-win')?.unlocked).toBe(true);
+    expect(achs.find((a) => a.id === 'online-win')?.unlocked).toBe(true);
+    expect(achs.find((a) => a.id === 'clutch-1hp')?.unlocked).toBe(true);
+    expect(achs.find((a) => a.id === 'win-streak-3')?.unlocked).toBe(false);
+    expect(achs.find((a) => a.id === 'veteran-10')?.progress).toBe(3);
   });
 });

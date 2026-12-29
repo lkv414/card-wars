@@ -34,6 +34,7 @@ export function enqueueLeavePlay(
   burnTokens = 0,
   wasFlipped = false,
   linkedLand?: { player: PlayerId; zone: number },
+  replacedByInstanceId?: string,
 ): void {
   const card = ctx.catalog.getCard(cardId);
   const abilityIndex = !wasMuted
@@ -47,12 +48,12 @@ export function enqueueLeavePlay(
       abilityIndex,
       trigger: 'on_leave_play',
       beneficiary: playerId,
-      payload: { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped, linkedLand },
+      payload: { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped, linkedLand, replacedByInstanceId },
     });
   }
   // Реакции ДРУГИХ источников (docs §H10): уходящая карта уже вне игры, живой
   // скан её не видит — собственной способности дубля нет.
-  enqueueTrigger(draft, ctx, 'on_leave_play', { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped, linkedLand });
+  enqueueTrigger(draft, ctx, 'on_leave_play', { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped, linkedLand, replacedByInstanceId });
 }
 
 /** Which player answers a volunteered ability (default: the source controller). */
@@ -128,7 +129,8 @@ export function enqueueTrigger(
       !ability.conditions?.some((c) =>
         c.kind === 'if_payload_other' ||
         c.kind === 'if_payload_player_self' ||
-        c.kind === 'if_payload_targeted_self')
+        c.kind === 'if_payload_targeted_self' ||
+        (trigger === 'on_creature_attacks' && c.kind === 'if_payload_player_opponent'))
     ) {
       return;
     }

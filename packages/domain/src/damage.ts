@@ -42,6 +42,34 @@ export function resetInstanceState(inst: CardInstance): void {
   inst.controller = inst.owner ?? inst.controller;
 }
 
+/** Effective max lives including live passive max-HP bonuses (e.g. fountain_of_fortitude_max_hp). */
+export function effectiveMaxLives(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): number {
+  const targetP = player(draft, playerId);
+  const team = teamOf(draft, playerId);
+  let max = team ? team.maxLives : targetP.maxLives;
+  const muted = mutedInstanceIds(draft, ctx);
+  const owners = team ? team.playerIds : [playerId];
+  for (const pid of owners) {
+    const p = draft.players[pid];
+    if (!p || p.eliminated) continue;
+    for (const z of p.zones) {
+      const ids = [z.creature, ...zoneBuildings(z)].filter((x): x is string => Boolean(x));
+      for (const cid of ids) {
+        if (muted.has(cid)) continue;
+        const card = ctx.catalog.getCard(draft.instances[cid]!.cardId);
+        if (card?.abilities?.some((a) => a.mechanic === 'fountain_of_fortitude_max_hp')) {
+          max += 5;
+        }
+      }
+    }
+  }
+  return max;
+}
+
 /** Heal a player/team up to their max; returns the amount actually restored. */
 export function healPlayer(
   draft: Draft<MatchState>,
@@ -54,7 +82,7 @@ export function healPlayer(
   if (targetP.eliminated) return 0;
   const team = teamOf(draft, targetId);
   if (team?.eliminated) return 0;
-  const max = team ? team.maxLives : targetP.maxLives;
+  const max = effectiveMaxLives(draft, ctx, targetId);
   const current = team ? team.lives : targetP.lives;
   const healed = Math.min(amount, max - current);
   if (healed <= 0) return 0;
@@ -190,6 +218,30 @@ export function dealToPlayer(
   if (team?.eliminated) return;
   // Батутный домик: intercept player damage onto own building (supports multi-building zones).
   const muted = mutedInstanceIds(draft, ctx);
+  // First-time combat damage halving (nat_guard_halve_combat_damage).
+  if (draft.phase === 'combat') {
+    const ngKey = `nat_guard_used:${team?.id ?? targetId}`;
+    if ((draft.turnCounters[ngKey] ?? 0) === 0) {
+      const owners = team ? team.playerIds : [targetId];
+      const hasNatGuard = owners.some((pid) => {
+        const p = draft.players[pid];
+        if (!p || p.eliminated) return false;
+        return p.zones.some((z) => {
+          const ids = [z.creature, ...zoneBuildings(z)].filter((x): x is string => Boolean(x));
+          return ids.some(
+            (cid) =>
+              !muted.has(cid) &&
+              ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'nat_guard_halve_combat_damage'),
+          );
+        });
+      });
+      if (hasNatGuard) {
+        draft.turnCounters[ngKey] = 1;
+        amount = Math.floor(amount / 2);
+        if (amount <= 0) return;
+      }
+    }
+  }
   for (const z of targetP.zones) {
     for (const bid of zoneBuildings(z)) {
       if (muted.has(bid)) continue;

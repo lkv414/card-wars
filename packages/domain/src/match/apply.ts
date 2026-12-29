@@ -147,6 +147,9 @@ function cloneMatchState(state: MatchState): MatchState {
   if (state.rainbowHandCardIds) {
     out.rainbowHandCardIds = state.rainbowHandCardIds.map((r) => ({ ...r }));
   }
+  if (state.combatTargetOverride) {
+    out.combatTargetOverride = { ...state.combatTargetOverride };
+  }
   return out;
 }
 

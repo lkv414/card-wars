@@ -59,6 +59,8 @@ export interface TriggerPayload {
   wasFlipped?: boolean;
   /** on_leave_play: land remembered on the instance before resetInstanceState. */
   linkedLand?: { player: PlayerId; zone: number };
+  /** on_leave_play: instance that replaced this card in its zone. */
+  replacedByInstanceId?: string;
   /** on_companion_event: the wrapped partner event (docs §H16). */
   companionEvent?: Trigger;
 }
@@ -320,6 +322,8 @@ export interface TargetFilter {
   negate?: boolean;
   /** Exclude the source instance itself from target picks (Галантный броненосец). */
   excludeSelf?: boolean;
+  /** Exclude specific instance IDs from target picks. */
+  excludeIds?: string[];
   /** Match land frozen state on landscape asks (Хансон Абадир). */
   frozen?: boolean;
   /** Match landscape with no creature currently in that slot. */

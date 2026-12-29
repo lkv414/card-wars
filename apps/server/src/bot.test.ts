@@ -1166,7 +1166,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     const [blockerId] = setHand(state, 'p1', ['davy-bones-42de7e8']);
 
     const view = viewFor(deps, state, 'p1');
-    const planned = planBotCandidates(state, 'p1', view, deps);
+    const planned = planBotCandidates(state, 'p1', view, deps, { timeBudgetMs: 1000 });
     expect(planned[0]?.type).toBe('play_card');
     if (planned[0] && planned[0].type === 'play_card') {
       expect(planned[0].instanceId).toBe(blockerId);
@@ -1338,7 +1338,7 @@ describe('продвинутый бот и планировщик (bot-planner)'
     setHand(state, 'p2', ['cool-baby-4b8e6d3', 'cool-baby-4b8e6d3']);
 
     const view = viewFor(deps, state, 'p1');
-    const planned = planBotCandidates(state, 'p1', view, deps);
+    const planned = planBotCandidates(state, 'p1', view, deps, { timeBudgetMs: 1000 });
     expect(planned[0]?.type).toBe('play_card');
     if (planned[0] && planned[0].type === 'play_card') {
       expect(planned[0].instanceId).toBe(ringId);

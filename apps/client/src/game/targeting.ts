@@ -39,6 +39,7 @@ export interface TargetAsk {
     undamaged?: boolean;
     zoneToken?: boolean;
     excludeSelf?: boolean;
+    excludeIds?: string[];
     landType?: string;
     /** Тип и стоимость карты (выбор из сброса). */
     cardType?: string;
@@ -236,6 +237,7 @@ export function validTargets(
     if (candidate.kind !== 'creature') return true;
     const instanceId = candidate.instanceId;
     if (askFilter.excludeSelf && sourceInstanceId && instanceId === sourceInstanceId) return false;
+    if (askFilter.excludeIds && askFilter.excludeIds.includes(instanceId)) return false;
     if (askFilter.flipped !== undefined && findFlipped(view, instanceId) !== askFilter.flipped) return false;
     if (askFilter.zoneToken) {
       let onToken = false;

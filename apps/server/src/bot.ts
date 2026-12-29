@@ -752,6 +752,7 @@ function cardPassesAskFilter(
   if (filter.ready && card.flipped) return false;
   if (filter.flipped === true && !card.flipped) return false;
   if (filter.undamaged === true && card.damage > 0) return false;
+  if (filter.excludeIds && filter.excludeIds.includes(card.instanceId)) return false;
   const meta = cardOf(deps, card.cardId);
   // Domain checks card.landType (and counts_as modifiers), NOT the underlying land tile.
   if (filter.landType && meta?.landType !== filter.landType) return false;

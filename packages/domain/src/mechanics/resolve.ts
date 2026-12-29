@@ -327,6 +327,7 @@ function askFilterPasses(
   }
   if (choice.kind !== 'creature' && choice.kind !== 'card') return true;
   if (filter.excludeSelf && source.instanceId && choice.instanceId === source.instanceId) return false;
+  if (filter.excludeIds && filter.excludeIds.includes(choice.instanceId)) return false;
   const inst = instance(draft, choice.instanceId);
   if (filter.ready && inst.flipped) return false;
   if (filter.flipped === true && !inst.flipped) return false;

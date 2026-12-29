@@ -345,6 +345,27 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
         if (defender.eliminated) continue;
         defenderInstanceId = defender.zones[target.zone]?.creature ?? null;
 
+        let overrideFace = false;
+        const override = draft.combatTargetOverride?.[attackerInstanceId];
+        if (override) {
+          delete draft.combatTargetOverride![attackerInstanceId];
+          if (override.kind === 'player') {
+            const oP = draft.players[override.playerId];
+            if (oP && !oP.eliminated) {
+              target = { player: override.playerId, zone: target.zone };
+              defender = oP;
+              overrideFace = true;
+            }
+          } else if (override.kind === 'creature') {
+            const oInst = draft.instances[override.instanceId];
+            if (oInst && oInst.location === 'field') {
+              defenderInstanceId = override.instanceId;
+              defender = player(draft, oInst.controller);
+              target = { player: oInst.controller, zone: oInst.zone ?? target.zone };
+            }
+          }
+        }
+
         // Attacker replacement (Пирог Дудец, cake_card_33): resolve substitute AFTER on_creature_attacks!
         let strikeId = attackerInstanceId;
         if (defenderInstanceId) {
@@ -366,7 +387,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
           : null;
         const attackerLand = attackerLandObj && !attackerLandObj.flipped ? attackerLandObj.type : null;
         let attackPowerMod = attackPower;
-        let faceDamage = false;
+        let faceDamage = overrideFace;
         for (const mod of attackMods(draft, ctx, strikeId)) {
           if (mod.vs === 'ownZone' && mod.landType && attackerLand !== mod.landType) continue;
           if (mod.vs === 'defenderZone' && mod.landType) {

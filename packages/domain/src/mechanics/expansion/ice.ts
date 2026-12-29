@@ -1,8 +1,8 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer } from '../../damage';
+import { dealToCreature, dealToPlayer, effectiveMaxLives } from '../../damage';
 import { drawCards } from '../../draw';
 import { emit, instance, player } from '../../util';
-import { alivePlayerIds, opponentsOf, opponentZoneFor, teamOf } from '../../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
 import type { EffectSource, MechanicHandler } from '../registry';
@@ -288,8 +288,7 @@ export const heartPotionChoice: MechanicHandler = (
     const targetP = draft.players[pick.playerId];
     if (!targetP || targetP.eliminated) return;
     healPlayer(draft, ctx, pick.playerId, 5);
-    const team = teamOf(draft, pick.playerId);
-    const fullHp = team ? team.lives >= team.maxLives : targetP.lives >= ctx.config.startingLives;
+    const fullHp = targetP.lives >= effectiveMaxLives(draft, ctx, pick.playerId);
     if (fullHp) drawCards(draft, ctx, source.player, 1);
   }
 };

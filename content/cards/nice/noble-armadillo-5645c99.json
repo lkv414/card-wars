@@ -20,7 +20,13 @@
       "kind": "passive",
       "trigger": "on_creature_attacks",
       "mechanic": "noble_armadillo_taunt",
-      "text": "Грохот Когда существо под контролем соперника атакует, ты можешь выбрать его целью атаки благородного броненосца."
+      "text": "Грохот Когда существо под контролем соперника атакует, ты можешь выбрать его целью атаки благородного броненосца.",
+      "optional": true,
+      "conditions": [
+        {
+          "kind": "if_payload_player_opponent"
+        }
+      ]
     }
   ]
 }

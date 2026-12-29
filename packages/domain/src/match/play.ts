@@ -661,7 +661,7 @@ export function handlePlayCard(
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, zone, replaced: Boolean(replaced) });
   enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone, replaced: Boolean(replaced) });
   if (replaced) {
-    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, replacedWasMuted, replacedBurns, replacedWasFlipped, replacedLinkedLand);
+    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, replacedWasMuted, replacedBurns, replacedWasFlipped, replacedLinkedLand, inst.id);
   }
   afterEffects(draft, ctx);
 }

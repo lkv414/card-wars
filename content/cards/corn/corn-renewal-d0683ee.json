@@ -21,10 +21,10 @@
       "trigger": "on_cast",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "own_creature"
         },
         {
-          "kind": "own_creature"
+          "kind": "any_creature"
         }
       ],
       "text": "Нанеси урон выбранному существу, равный количеству урона на одном из твоих существ.",

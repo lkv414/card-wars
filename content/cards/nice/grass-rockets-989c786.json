@@ -18,9 +18,17 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "on_cast",
+      "trigger": "on_damage_dealt",
       "mechanic": "grass_rockets_lifesteal",
-      "text": "Когда дружественные существа наносят урон в этом ходу, сними с них урон, равный нанесённому урону."
+      "text": "Когда дружественные существа наносят урон в этом ходу, сними с них урон, равный нанесённому урону.",
+      "conditions": [
+        {
+          "kind": "if_payload_ally"
+        },
+        {
+          "kind": "if_payload_creature"
+        }
+      ]
     }
   ]
 }

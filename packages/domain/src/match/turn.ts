@@ -302,6 +302,7 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
   draft.armedCombatSaves = (draft.armedCombatSaves ?? []).filter((a) => a.expiresTurn > draft.turn);
   draft.rainbowHandCardIds = (draft.rainbowHandCardIds ?? []).filter((a) => a.expiresTurn > draft.turn);
   delete draft.combatAttackOrder;
+  delete draft.combatTargetOverride;
   draft.combatCursor = null;
   draft.startTurnCursor = null;
 

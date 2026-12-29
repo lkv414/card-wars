@@ -18,39 +18,20 @@
   "abilities": [
     {
       "kind": "passive",
+      "trigger": "on_leave_play",
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "this_creature"
+          "kind": "each_creature_yours"
+        },
+        "filter": {
+          "exactCost": 1
         },
         "stat": "attack",
-        "amount": {
-          "kind": "per_lands",
-          "where": "own",
-          "landType": "corn",
-          "amount": 1
-        },
-        "duration": "aura"
+        "amount": 1,
+        "duration": "permanent"
       },
-      "text": "Кукурузные рыцари получают +1 к атаке за каждое Кукурузное поле под твоим контролем."
-    },
-    {
-      "kind": "passive",
-      "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "this_creature"
-        },
-        "stat": "defense",
-        "amount": {
-          "kind": "per_lands",
-          "where": "own",
-          "landType": "corn",
-          "amount": 2
-        },
-        "duration": "aura"
-      },
-      "text": "Кукурузные рыцари получают +2 к защите за каждое Кукурузное поле под твоим контролем."
+      "text": "Когда жучий всадник выходит из игры, положи 1 на существ под твоим контролем за 1 действие."
     }
   ]
 }

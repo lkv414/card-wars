@@ -22,25 +22,38 @@
         {
           "op": "remove_token",
           "target": {
-            "kind": "this_lane_land"
+            "kind": "choice",
+            "index": 0
           }
         },
         {
           "op": "deal_damage",
           "target": {
             "kind": "choice",
-            "index": 0
+            "index": 1
           },
           "amount": 3
         }
       ],
       "targets": [
         {
+          "kind": "lane_landscape",
+          "filter": {
+            "zoneToken": true
+          }
+        },
+        {
           "kind": "opponent_player"
         }
       ],
       "text": "Сбрось жетон мороза в этой зоне и ФЛЮП >>> Нанеси 3 урона выбранному сопернику.",
-      "cost": 0
+      "cost": 0,
+      "conditions": [
+        {
+          "kind": "while_lane_ice_token",
+          "min": 1
+        }
+      ]
     }
   ]
 }

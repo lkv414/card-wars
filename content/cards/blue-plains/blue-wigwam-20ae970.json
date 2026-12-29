@@ -18,17 +18,29 @@
   "abilities": [
     {
       "kind": "active",
-      "mechanic": "move_lane_creature_to_adjacent",
       "targets": [
         {
-          "kind": "lane_creature"
-        },
-        {
-          "kind": "own_landscape"
+          "kind": "adjacent_creature"
         }
       ],
       "text": "ФЛЮП >>> Перемести существо из соседней зоны в эту (если она пустая).",
-      "cost": 0
+      "cost": 0,
+      "conditions": [
+        {
+          "kind": "while_zone_has_no_creature"
+        }
+      ],
+      "effect": {
+        "op": "move_creature",
+        "target": {
+          "kind": "choice",
+          "index": 0
+        },
+        "destination": {
+          "kind": "this_lane_land"
+        },
+        "side": "own"
+      }
     }
   ]
 }

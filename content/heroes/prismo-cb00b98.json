@@ -23,8 +23,7 @@
     },
     "conditions": [
       {
-        "kind": "while_distinct_lands",
-        "min": 4
+        "kind": "while_no_duplicate_land_types"
       }
     ],
     "text": "Если у тебя нет земель одного типа, твои существа получают +1 к защите."

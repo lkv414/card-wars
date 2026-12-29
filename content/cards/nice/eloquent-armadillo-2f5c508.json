@@ -19,8 +19,21 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
-      "mechanic": "eloquent_armadillo_replace_buff",
-      "text": "Когда красноречивый броненосец заменяет существо, положи на него 4."
+      "text": "Когда красноречивый броненосец заменяет существо, положи на него 4.",
+      "conditions": [
+        {
+          "kind": "if_payload_replacing"
+        }
+      ],
+      "effect": {
+        "op": "stat_buff",
+        "target": {
+          "kind": "this_creature"
+        },
+        "stat": "attack",
+        "amount": 1,
+        "duration": "permanent"
+      }
     }
   ]
 }

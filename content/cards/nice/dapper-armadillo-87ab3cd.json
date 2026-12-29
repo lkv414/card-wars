@@ -23,7 +23,10 @@
       "mechanic": "dapper_armadillo_heal_draw",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "any_creature",
+          "filter": {
+            "excludeSelf": true
+          }
         }
       ],
       "text": "Когда галантный броненосец входит в игру, ты можешь снять 3 урона с другого существа. Если на том существе всё ещё есть урон, возьми 1 карту."

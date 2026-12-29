@@ -31,7 +31,7 @@
         },
         "match": {
           "type": "creature",
-          "maxCost": 1
+          "exactCost": 1
         }
       },
       "targets": [
@@ -39,7 +39,7 @@
           "kind": "own_discard_card",
           "filter": {
             "cardType": "creature",
-            "maxCost": 1
+            "exactCost": 1
           }
         },
         {

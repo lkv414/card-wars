@@ -1,7 +1,7 @@
 import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer, killInstance } from '../../damage';
 import { drawCards, discardTopDeck } from '../../draw';
-import { emit, instance, player } from '../../util';
+import { addBuildingToZone, clearZoneSlot, emit, instance, player, zoneBuildings } from '../../util';
 import { opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
@@ -802,21 +802,23 @@ export const partyIslandShift: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  const instId = (pick && pick.kind === 'creature') ? pick.instanceId : source.instanceId;
+  const sZone = sourceZone(draft, source);
+  const instId = (pick && pick.kind === 'creature')
+    ? pick.instanceId
+    : (sZone !== null ? draft.players[source.player]?.zones[sZone]?.creature ?? null : null);
   if (!instId) return;
   const inst = instance(draft, instId);
-  if (inst.zone !== null) {
-    const p = draft.players[inst.controller]!;
-    for (const dz of [inst.zone - 1, inst.zone + 1]) {
-      if (dz >= 0 && dz < p.zones.length && !p.zones[dz]!.creature) {
-        const fromZ = inst.zone;
-        p.zones[fromZ]!.creature = null;
-        inst.zone = dz;
-        inst.movedThisTurn = true;
-        p.zones[dz]!.creature = inst.id;
-        emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: dz });
-        break;
-      }
+  if (inst.slot !== 'creature' || inst.zone === null) return;
+  const p = draft.players[inst.controller]!;
+  for (const dz of [inst.zone - 1, inst.zone + 1]) {
+    if (dz >= 0 && dz < p.zones.length && !p.zones[dz]!.creature) {
+      const fromZ = inst.zone;
+      p.zones[fromZ]!.creature = null;
+      inst.zone = dz;
+      inst.movedThisTurn = true;
+      p.zones[dz]!.creature = inst.id;
+      emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: dz });
+      break;
     }
   }
 };
@@ -1074,18 +1076,18 @@ export const shiftPotionBuilding: MechanicHandler = (
   const instId = (pick && pick.kind === 'creature') ? pick.instanceId : source.instanceId;
   if (!instId) return;
   const inst = instance(draft, instId);
-  if (inst.zone !== null) {
-    const p = draft.players[inst.controller]!;
-    for (const dz of [inst.zone - 1, inst.zone + 1]) {
-      if (dz >= 0 && dz < p.zones.length && !p.zones[dz]!.creature) {
-        const fromZ = inst.zone;
-        p.zones[fromZ]!.creature = null;
-        inst.zone = dz;
-        inst.movedThisTurn = true;
-        p.zones[dz]!.creature = inst.id;
-        emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: dz });
-        break;
-      }
+  inst.flipped = false;
+  if (inst.slot !== 'building' || inst.zone === null) return;
+  const p = draft.players[inst.controller]!;
+  for (const dz of [inst.zone - 1, inst.zone + 1]) {
+    if (dz >= 0 && dz < p.zones.length && zoneBuildings(p.zones[dz]!).length === 0) {
+      const fromZ = inst.zone;
+      clearZoneSlot(p.zones[fromZ]!, 'building', inst.id);
+      addBuildingToZone(p.zones[dz]!, inst.id);
+      inst.zone = dz;
+      inst.movedThisTurn = true;
+      emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: dz });
+      break;
     }
   }
 };
@@ -1292,21 +1294,23 @@ export const wanderingWorkshopBuffMove: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  const instId = (pick && pick.kind === 'creature') ? pick.instanceId : source.instanceId;
-  if (!instId) return;
-  const inst = instance(draft, instId);
-  if (inst.zone !== null) {
-    const p = draft.players[inst.controller]!;
-    for (const dz of [inst.zone - 1, inst.zone + 1]) {
-      if (dz >= 0 && dz < p.zones.length && !p.zones[dz]!.creature) {
-        const fromZ = inst.zone;
-        p.zones[fromZ]!.creature = null;
-        inst.zone = dz;
-        inst.movedThisTurn = true;
-        p.zones[dz]!.creature = inst.id;
-        emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: dz });
-        break;
-      }
+  if (pick && pick.kind === 'creature') {
+    addBonus(draft, ctx, pick.instanceId, 1, 0);
+  }
+  const wsId = source.instanceId;
+  if (!wsId) return;
+  const ws = instance(draft, wsId);
+  if (ws.slot !== 'building' || ws.zone === null) return;
+  const p = draft.players[ws.controller]!;
+  for (const dz of [ws.zone - 1, ws.zone + 1]) {
+    if (dz >= 0 && dz < p.zones.length && zoneBuildings(p.zones[dz]!).length === 0) {
+      const fromZ = ws.zone;
+      clearZoneSlot(p.zones[fromZ]!, 'building', ws.id);
+      addBuildingToZone(p.zones[dz]!, ws.id);
+      ws.zone = dz;
+      ws.movedThisTurn = true;
+      emit(ctx, { type: 'card_moved', player: ws.controller, instanceId: ws.id, fromZone: fromZ, toZone: dz });
+      break;
     }
   }
 };

@@ -22,7 +22,7 @@
       "conditions": [
         {
           "kind": "while_distinct_lands",
-          "count": 3
+          "min": 3
         }
       ],
       "effect": {

@@ -18,11 +18,6 @@
   "abilities": [
     {
       "kind": "passive",
-      "conditions": [
-        {
-          "kind": "while_opponents_hand_empty"
-        }
-      ],
       "mechanic": "sludge_of_liberty_discount",
       "text": "Грязекагинава свободы стоит на 2 действия меньше, если у тебя нет других карт на руке."
     }

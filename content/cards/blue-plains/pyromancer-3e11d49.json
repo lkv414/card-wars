@@ -25,7 +25,7 @@
           "kind": "choice",
           "index": 0
         },
-        "amount": 3
+        "amount": 2
       },
       "text": "Каждый раз, когда Пиромансер помещается на землю, нанеси 3 урона выбранному существу в этой зоны.",
       "targets": [
@@ -35,9 +35,10 @@
       ],
       "conditions": [
         {
-          "kind": "if_payload_player_self"
+          "kind": "if_payload_instance_self"
         }
-      ]
+      ],
+      "optional": true
     },
     {
       "kind": "passive",
@@ -48,7 +49,7 @@
           "kind": "choice",
           "index": 0
         },
-        "amount": 3
+        "amount": 2
       },
       "text": "Каждый раз, когда Пиромансер помещается на землю, нанеси 3 урона выбранному существу в этой зоны.",
       "targets": [
@@ -58,9 +59,10 @@
       ],
       "conditions": [
         {
-          "kind": "if_payload_player_self"
+          "kind": "if_payload_instance_self"
         }
-      ]
+      ],
+      "optional": true
     },
     {
       "kind": "active",
@@ -79,9 +81,10 @@
       "cost": 1,
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "own_landscape"
         }
-      ]
+      ],
+      "maxUsesPerTurn": 99
     }
   ]
 }

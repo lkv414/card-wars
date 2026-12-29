@@ -19,8 +19,18 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "cyclone_damage_not_cost_1",
-      "text": "Нанеси 4 урона всем существам не за 1 действие."
+      "text": "Нанеси 4 урона всем существам не за 1 действие.",
+      "effect": {
+        "op": "deal_damage",
+        "target": {
+          "kind": "each_creature"
+        },
+        "amount": 4,
+        "filter": {
+          "exactCost": 1,
+          "negate": true
+        }
+      }
     }
   ]
 }

@@ -4,7 +4,7 @@ import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { emit, instance, player } from '../util';
 import { computeEff } from '../stats';
-import { opponentsOf, teammatesOf } from '../zones';
+import { opponentsOf } from '../zones';
 import { pickRandom } from '../rng';
 import type { Ctx } from '../util';
 import type { MatchState } from '../types';
@@ -52,7 +52,12 @@ function moveToEmptyZone(
 export const startTurnMoveOrDiscard: MechanicHandler = (draft, ctx, source, params) => {
   if (!source.instanceId) return;
   const wantOpponent = params?.fallback === 'opponent_land';
-  if (moveToEmptyZone(draft, ctx, source, !wantOpponent)) return;
+  if (wantOpponent) {
+    if (moveToEmptyZone(draft, ctx, source, true)) return;
+    moveToEmptyZone(draft, ctx, source, false);
+    return;
+  }
+  if (moveToEmptyZone(draft, ctx, source, true)) return;
   destroyInstanceWithTriggers(draft, ctx, source.instanceId);
 };
 
@@ -108,12 +113,10 @@ export const discardMinCostOrDamage: MechanicHandler = (draft, ctx, source, para
     dealToPlayer(draft, ctx, pick.playerId, amount, source.instanceId);
     return;
   }
-  for (const pid of [pick.playerId, ...teammatesOf(draft, pick.playerId)]) {
-    const p = draft.players[pid]!;
-    for (const zone of p.zones) {
-      if (!zone.creature) continue;
-      dealToCreature(draft, ctx, zone.creature, amount, source.instanceId);
-    }
+  const p = draft.players[pick.playerId]!;
+  for (const zone of p.zones) {
+    if (!zone.creature) continue;
+    dealToCreature(draft, ctx, zone.creature, amount, source.instanceId);
   }
 };
 

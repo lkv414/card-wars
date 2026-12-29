@@ -349,7 +349,7 @@ export const highFiveHealOrDamageAndPass: MechanicHandler = (
   const targetPick = choices?.[0];
   const modePick = choices?.[1];
   if (targetPick && targetPick.kind === 'creature') {
-    if (modePick && modePick.kind === 'option' && modePick.option === 'damage') {
+    if (modePick && ((modePick.kind === 'mode' && modePick.mode === 'damage') || (modePick.kind === 'option' && modePick.option === 'damage'))) {
       dealToCreature(draft, ctx, targetPick.instanceId, 1, source.instanceId);
     } else {
       healUnit(draft, ctx, targetPick.instanceId, 1);
@@ -501,8 +501,6 @@ export const damageAllCreaturesOnAdjacentLanes: MechanicHandler = (
   const me = draft.players[source.player]!;
   for (const z of [sZone - 1, sZone + 1]) {
     if (z < 0 || z >= me.zones.length) continue;
-    const ownC = me.zones[z]!.creature;
-    if (ownC) dealToCreature(draft, ctx, ownC, amount, source.instanceId);
     const opp = opponentZoneFor(draft, source.player, z);
     if (opp && !draft.players[opp.player]?.eliminated) {
       const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
@@ -666,12 +664,18 @@ export const freezeAndOptionalRedistributeTokens: MechanicHandler = (
 export const pillowFortTwinHealOrDamage: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  _source: EffectSource,
+  source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  for (const pick of choices ?? []) {
-    if (pick.kind === 'creature') healUnit(draft, ctx, pick.instanceId, 2);
+  const list = choices ?? [];
+  for (let i = 0; i < list.length; i++) {
+    const pick = list[i];
+    if (pick?.kind !== 'creature') continue;
+    const next = list[i + 1];
+    const isDamage = next?.kind === 'mode' ? next.mode === 'damage' : next?.kind === 'option' && next.option === 'damage';
+    if (isDamage) dealToCreature(draft, ctx, pick.instanceId, 2, source.instanceId);
+    else healUnit(draft, ctx, pick.instanceId, 2);
   }
 };
 
@@ -702,14 +706,16 @@ export const bombHealOrDamageIfFourDamage: MechanicHandler = (
   source: EffectSource,
   params: Record<string, unknown> | undefined,
 ): void => {
-  const amount = (params?.amount as number | undefined) ?? 4;
+  const targetDmg = (params?.amount as number | undefined) ?? 4;
   const sZone = sourceZone(draft, source);
   if (sZone === null) return;
   const cId = draft.players[source.player]?.zones[sZone]?.creature;
   if (!cId) return;
   const inst = instance(draft, cId);
-  if (inst.damage === 4) {
-    healUnit(draft, ctx, cId, amount);
+  if (inst.damage < targetDmg) {
+    dealToCreature(draft, ctx, cId, targetDmg - inst.damage, source.instanceId);
+  } else if (inst.damage > targetDmg) {
+    healUnit(draft, ctx, cId, inst.damage - targetDmg);
   }
 };
 

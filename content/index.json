@@ -577,7 +577,7 @@
         "conditions": [
           {
             "kind": "while_distinct_lands",
-            "count": 3
+            "min": 3
           }
         ],
         "effect": {
@@ -616,17 +616,29 @@
     "abilities": [
       {
         "kind": "active",
-        "mechanic": "move_lane_creature_to_adjacent",
         "targets": [
           {
-            "kind": "lane_creature"
-          },
-          {
-            "kind": "own_landscape"
+            "kind": "adjacent_creature"
           }
         ],
         "text": "ФЛЮП >>> Перемести существо из соседней зоны в эту (если она пустая).",
-        "cost": 0
+        "cost": 0,
+        "conditions": [
+          {
+            "kind": "while_zone_has_no_creature"
+          }
+        ],
+        "effect": {
+          "op": "move_creature",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "destination": {
+            "kind": "this_lane_land"
+          },
+          "side": "own"
+        }
       }
     ]
   },
@@ -725,7 +737,7 @@
           "amount": {
             "kind": "per_counter",
             "counter": "spell_cast",
-            "scope": "all",
+            "scope": "own",
             "amount": -1
           }
         },
@@ -762,7 +774,7 @@
           "amount": {
             "kind": "per_played_name",
             "matchers": [
-              "пес",
+              "пёс",
               "щенок"
             ],
             "amount": 2
@@ -912,18 +924,25 @@
           {
             "op": "ready_creature",
             "target": {
-              "kind": "this_lane_own_creature"
+              "kind": "choice",
+              "index": 0
             }
           },
           {
             "op": "deal_damage",
             "target": {
-              "kind": "this_lane_own_creature"
+              "kind": "choice",
+              "index": 0
             },
             "amount": 1
           }
         ],
-        "text": "ФЛЮП >>> Верни существо в подготовленное положение в этой зоне, затем нанеси ему 1 урон."
+        "text": "ФЛЮП >>> Верни существо в подготовленное положение в этой зоне, затем нанеси ему 1 урон.",
+        "targets": [
+          {
+            "kind": "lane_creature"
+          }
+        ]
       }
     ]
   },
@@ -1181,41 +1200,35 @@
     "abilities": [
       {
         "kind": "passive",
-        "conditions": [
+        "trigger": "on_cast",
+        "effect": [
           {
-            "kind": "while_no_other_creatures",
-            "scope": "own"
+            "op": "move_creature",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
+            "destination": {
+              "kind": "choice",
+              "index": 1
+            },
+            "side": "own"
           },
           {
-            "kind": "while_lives_at_most",
-            "max": 15
+            "op": "draw_cards",
+            "count": 1
           }
         ],
-        "text": "Сыграй только, если под твоим контролем не более 1 существа и у тебя не более 15 жизней.",
-        "mechanic": "play_restriction"
-      },
-      {
-        "kind": "passive",
-        "trigger": "on_cast",
-        "effect": {
-          "op": "move_creature",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "destination": {
-            "kind": "choice",
-            "index": 1
-          },
-          "side": "own"
-        },
         "text": "Перемести выбранное существо на выбранную зону под твоим контролем.",
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "own_creature"
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "landType": "blue"
+            }
           }
         ]
       }
@@ -1258,7 +1271,7 @@
             "kind": "own_creature"
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ],
         "text": "ФЛЮП >>> Перемести существо под твоим контролем в пустую зону.",
@@ -1294,7 +1307,15 @@
           },
           "amount": 2
         },
-        "text": "ФЛЮП >>> Если ты разыграл 2 или более не равнинных карт в этот ход, нанеси 2 урона каждому существу под контролем соперника."
+        "text": "ФЛЮП >>> Если ты разыграл 2 или более не равнинных карт в этот ход, нанеси 2 урона каждому существу под контролем соперника.",
+        "conditions": [
+          {
+            "kind": "while_counter_at_least",
+            "counter": "card_played_non_blue",
+            "scope": "own",
+            "min": 2
+          }
+        ]
       }
     ]
   },
@@ -1412,14 +1433,14 @@
             "kind": "choice",
             "index": 1
           },
-          "side": "own"
+          "side": "any"
         },
         "targets": [
           {
             "kind": "any_creature"
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ],
         "text": "Перемести выбранное существо на выбранную пустую землю под твоим контролем."
@@ -1548,7 +1569,7 @@
         },
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ],
         "text": "В начале твоего хода ты можешь переместить геоманта на пустую землю под твоим контролем."
@@ -1867,11 +1888,9 @@
           "stat": "attack",
           "amount": 3,
           "duration": "this_turn",
-          "conditions": [
-            {
-              "kind": "while_target_moved_this_turn"
-            }
-          ]
+          "filter": {
+            "movedThisTurn": true
+          }
         },
         "text": "ФЛЮП >>> Если твоё существо в этой зоне переместилось с другой зоны в этот ход, оно получает +3 к атаке в этом ходу.",
         "cost": 0
@@ -1935,10 +1954,19 @@
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "each_creature_yours"
+            "kind": "this_creature"
           },
           "stat": "attack",
-          "amount": 2,
+          "amount": {
+            "kind": "per_target",
+            "target": {
+              "kind": "each_creature_yours"
+            },
+            "amount": 2,
+            "filter": {
+              "flipped": true
+            }
+          },
           "duration": "aura",
           "filter": {
             "flipped": true
@@ -1982,10 +2010,11 @@
       {
         "kind": "passive",
         "effect": {
-          "op": "grant_protection",
+          "op": "suppress",
           "target": {
-            "kind": "this_lane_creature"
-          }
+            "kind": "this_lane_own_creature"
+          },
+          "spells": true
         },
         "text": "Твое существо на этой земле не может быть поврежден заклинанием противника."
       }
@@ -2019,7 +2048,10 @@
             "rainbow",
             "swamp",
             "blue",
-            "sand"
+            "sand",
+            "good",
+            "ice",
+            "lava"
           ]
         },
         "text": "Верни в подготовленное положение 1 существо под твоим контролем каждого типа."
@@ -2428,7 +2460,7 @@
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "each_own_creature_moved_this_turn"
+            "kind": "each_creature_moved_this_turn"
           },
           "stat": "attack",
           "amount": 3,
@@ -2754,7 +2786,7 @@
             "kind": "choice",
             "index": 0
           },
-          "amount": 3
+          "amount": 2
         },
         "text": "Каждый раз, когда Пиромансер помещается на землю, нанеси 3 урона выбранному существу в этой зоны.",
         "targets": [
@@ -2764,9 +2796,10 @@
         ],
         "conditions": [
           {
-            "kind": "if_payload_player_self"
+            "kind": "if_payload_instance_self"
           }
-        ]
+        ],
+        "optional": true
       },
       {
         "kind": "passive",
@@ -2777,7 +2810,7 @@
             "kind": "choice",
             "index": 0
           },
-          "amount": 3
+          "amount": 2
         },
         "text": "Каждый раз, когда Пиромансер помещается на землю, нанеси 3 урона выбранному существу в этой зоны.",
         "targets": [
@@ -2787,9 +2820,10 @@
         ],
         "conditions": [
           {
-            "kind": "if_payload_player_self"
+            "kind": "if_payload_instance_self"
           }
-        ]
+        ],
+        "optional": true
       },
       {
         "kind": "active",
@@ -2808,9 +2842,10 @@
         "cost": 1,
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
-        ]
+        ],
+        "maxUsesPerTurn": 99
       }
     ]
   },
@@ -2937,7 +2972,7 @@
           "amount": {
             "kind": "per_counter",
             "counter": "line_change",
-            "scope": "own",
+            "scope": "all",
             "amount": 1
           },
           "duration": "aura"
@@ -3042,10 +3077,27 @@
         },
         "targets": [
           {
-            "kind": "own_creature"
+            "kind": "own_creature",
+            "filter": {
+              "flipped": true
+            }
           }
         ],
-        "text": "Когда ты разыгрываешь второе заклинание каждый ход, можешь вернуть в подготовленное положение существо под твоим контролем."
+        "text": "Когда ты разыгрываешь второе заклинание каждый ход, можешь вернуть в подготовленное положение существо под твоим контролем.",
+        "conditions": [
+          {
+            "kind": "while_counter_at_least",
+            "counter": "spell_cast",
+            "scope": "own",
+            "min": 2
+          },
+          {
+            "kind": "while_counter_at_most",
+            "counter": "spell_cast",
+            "scope": "own",
+            "max": 2
+          }
+        ]
       }
     ]
   },
@@ -3291,7 +3343,7 @@
         "effect": {
           "op": "grant_discount",
           "cardType": "spell",
-          "amount": 2
+          "amount": -2
         },
         "text": "ФЛЮП >>> Стоимость следующего заклинания, которое ты сыграешь в этом ходу, уменьшается на 2 действия."
       }
@@ -3992,7 +4044,7 @@
         "effect": {
           "op": "grant_discount",
           "cardType": "creature",
-          "amount": 1
+          "amount": -1
         },
         "text": "Поглощение ФЛЮП >>> Следующее существо, которое ты разыграешь в этом ходу, стоит на 1 действие меньше."
       }
@@ -4154,9 +4206,6 @@
           {
             "kind": "while_phase",
             "phase": "combat"
-          },
-          {
-            "kind": "while_own_turn"
           }
         ],
         "mechanic": "self_rescue_on_death",
@@ -4334,39 +4383,20 @@
     "abilities": [
       {
         "kind": "passive",
+        "trigger": "on_leave_play",
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_creature"
+            "kind": "each_creature_yours"
+          },
+          "filter": {
+            "exactCost": 1
           },
           "stat": "attack",
-          "amount": {
-            "kind": "per_lands",
-            "where": "own",
-            "landType": "corn",
-            "amount": 1
-          },
-          "duration": "aura"
+          "amount": 1,
+          "duration": "permanent"
         },
-        "text": "Кукурузные рыцари получают +1 к атаке за каждое Кукурузное поле под твоим контролем."
-      },
-      {
-        "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "defense",
-          "amount": {
-            "kind": "per_lands",
-            "where": "own",
-            "landType": "corn",
-            "amount": 2
-          },
-          "duration": "aura"
-        },
-        "text": "Кукурузные рыцари получают +2 к защите за каждое Кукурузное поле под твоим контролем."
+        "text": "Когда жучий всадник выходит из игры, положи 1 на существ под твоим контролем за 1 действие."
       }
     ]
   },
@@ -4593,15 +4623,16 @@
         "kind": "passive",
         "trigger": "on_cast",
         "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "stat": "attack",
-          "amount": 2,
+          "op": "grant_modifier",
           "duration": "this_turn",
-          "filter": {
-            "zoneLandType": "swamp"
+          "modifier": {
+            "op": "attack_mod",
+            "target": {
+              "kind": "each_creature_yours"
+            },
+            "vs": "defenderZone",
+            "landType": "good",
+            "atkBonus": 2
           }
         },
         "text": "Каждое существо под твоим контролем получает +2 к атаке в этот ход, пока атакует существо на доброй земле."
@@ -5313,7 +5344,6 @@
               "kind": "each_creature_yours"
             },
             "amount": 1,
-            "excludeSelf": true,
             "filter": {
               "flipped": true
             }
@@ -5379,7 +5409,6 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "corn_renewal_damage",
         "targets": [
           {
             "kind": "any_creature"
@@ -5388,7 +5417,21 @@
             "kind": "own_creature"
           }
         ],
-        "text": "Нанеси урон выбранному существу, равный количеству урона на одном из твоих существ."
+        "text": "Нанеси урон выбранному существу, равный количеству урона на одном из твоих существ.",
+        "effect": {
+          "op": "deal_damage",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "amount": {
+            "kind": "target_damage",
+            "target": {
+              "kind": "choice",
+              "index": 1
+            }
+          }
+        }
       }
     ]
   },
@@ -6224,7 +6267,6 @@
               "ice",
               "sand",
               "swamp",
-              "rainbow",
               "lava"
             ],
             "label": "Новый тип земли до начала твоего следующего хода"
@@ -6316,6 +6358,17 @@
     "abilities": [
       {
         "kind": "passive",
+        "mechanic": "play_restriction",
+        "conditions": [
+          {
+            "kind": "while_no_land_type_played",
+            "landType": "corn"
+          }
+        ],
+        "text": "Разыграй только если не играл кукурузные карты в этом ходу."
+      },
+      {
+        "kind": "passive",
         "trigger": "on_cast",
         "effect": {
           "op": "deal_damage",
@@ -6325,12 +6378,6 @@
           },
           "amount": 5
         },
-        "conditions": [
-          {
-            "kind": "while_no_land_type_played",
-            "landType": "corn"
-          }
-        ],
         "targets": [
           {
             "kind": "any_creature"
@@ -6655,6 +6702,20 @@
           }
         ],
         "text": "Нанеси 2 урона сопернику. Если в твоём сбросе есть бесконечные пироги, ты можешь разыграть эту карту бесплатно."
+      },
+      {
+        "kind": "passive",
+        "conditions": [
+          {
+            "kind": "while_discard_contains_self_card_id"
+          }
+        ],
+        "effect": {
+          "op": "cost_mod",
+          "self": true,
+          "amount": -1
+        },
+        "text": "Если в твоём сбросе есть бесконечные пироги, ты можешь разыграть эту карту бесплатно."
       }
     ]
   },
@@ -6716,7 +6777,10 @@
           },
           "stat": "attack",
           "amount": 1,
-          "duration": "aura"
+          "duration": "aura",
+          "filter": {
+            "exactCost": 1
+          }
         },
         "text": "Существа под твоим контролем за 1 действие в этой зоне получают +1 к атаке."
       },
@@ -6729,7 +6793,10 @@
           },
           "stat": "defense",
           "amount": 1,
-          "duration": "aura"
+          "duration": "aura",
+          "filter": {
+            "exactCost": 1
+          }
         },
         "text": "Существа под твоим контролем за 1 действие в этой зоне получают +1 к защите."
       }
@@ -6959,7 +7026,7 @@
             }
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ]
       }
@@ -8056,7 +8123,7 @@
           "target": {
             "kind": "this_creature"
           },
-          "scope": "all"
+          "scope": "own"
         },
         "text": "Ты можешь разыгрывать существ, где лежит жетон мороза."
       }
@@ -8219,6 +8286,9 @@
           },
           {
             "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_to_player"
           }
         ],
         "effect": {
@@ -8255,7 +8325,8 @@
         "trigger": "start_of_battle_phase",
         "conditions": [
           {
-            "kind": "while_lane_ice_token"
+            "kind": "while_lane_ice_token",
+            "min": 1
           }
         ],
         "mechanic": "damage_each_creature_of_player",
@@ -8292,10 +8363,30 @@
         "mechanic": "clawed_avalanche_leopard",
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "opponent_landscape"
           }
         ],
         "text": "Когда когтистый лавинопард входит в игру, заморозь выбранную землю под контролем соперника. Когда с любой земли сбрасывают жетон мороза, сними весь урон с когтистого лавинопарда."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_ice_token_removed",
+        "conditions": [
+          {
+            "kind": "if_payload_other"
+          }
+        ],
+        "effect": {
+          "op": "heal",
+          "target": {
+            "kind": "this_creature"
+          },
+          "amount": {
+            "kind": "per_damage",
+            "amount": 1
+          }
+        },
+        "text": "Когда с любой земли сбрасывают жетон мороза, сними весь урон с когтистого лавинопарда."
       }
     ]
   },
@@ -8418,7 +8509,7 @@
           "target": {
             "kind": "this_creature"
           },
-          "scope": "all"
+          "scope": "team"
         },
         "text": "Пока ты или твой напарник контролируете существо на земле с жетоном мороза, ваша команда может разыгрывать существ на земли с жетонами мороза."
       }
@@ -8447,6 +8538,27 @@
         "trigger": "on_enters_play",
         "mechanic": "crowned_avalanche_leopard",
         "text": "Когда коронованный лавинопард входит в игру, заморозь обе земли в этой зоне. Когда коронованный лавинопард выходит из игры, ты можешь сбросить жетон мороза с выбранной земли под твоим контролем."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_leave_play",
+        "optional": true,
+        "targets": [
+          {
+            "kind": "own_landscape",
+            "filter": {
+              "zoneToken": true
+            }
+          }
+        ],
+        "effect": {
+          "op": "remove_token",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          }
+        },
+        "text": "Когда коронованный лавинопард выходит из игры, ты можешь сбросить жетон мороза с выбранной земли под твоим контролем."
       }
     ]
   },
@@ -8474,6 +8586,9 @@
         "conditions": [
           {
             "kind": "if_payload_zone_matches_self"
+          },
+          {
+            "kind": "if_payload_other"
           }
         ],
         "effect": {
@@ -8597,7 +8712,12 @@
           "op": "draw_cards",
           "count": 1
         },
-        "text": "Каждый раз, когда земля замораживается, возьми 1 карту."
+        "text": "Каждый раз, когда земля замораживается, возьми 1 карту.",
+        "conditions": [
+          {
+            "kind": "if_payload_other"
+          }
+        ]
       }
     ]
   },
@@ -8642,7 +8762,10 @@
         ],
         "targets": [
           {
-            "kind": "revealed_card"
+            "kind": "revealed_card",
+            "filter": {
+              "cardType": "creature"
+            }
           }
         ],
         "text": "ФЛЮП >>> Раскрой карты с верха своей колоды, пока не раскроешь существо. Перемешай все остальные открытые карты обратно в колоду и положи это существо наверх колоды."
@@ -8670,19 +8793,43 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "effect": {
-          "op": "destroy",
-          "target": {
-            "kind": "choice",
-            "index": 0
+        "effect": [
+          {
+            "op": "burn_creature",
+            "target": {
+              "kind": "choice",
+              "index": 0
+            },
+            "amount": 1
+          },
+          {
+            "op": "stat_buff",
+            "target": {
+              "kind": "choice",
+              "index": 1
+            },
+            "stat": "attack",
+            "amount": 1,
+            "duration": "permanent"
+          },
+          {
+            "op": "freeze_land",
+            "target": {
+              "kind": "choice",
+              "index": 2
+            },
+            "frozen": true
           }
-        },
+        ],
         "targets": [
           {
-            "kind": "any_creature",
-            "filter": {
-              "zoneToken": true
-            }
+            "kind": "any_creature"
+          },
+          {
+            "kind": "any_creature"
+          },
+          {
+            "kind": "landscape"
           }
         ],
         "text": "Подожги выбранное существо. Положи ⚔ на другое существо. Заморозь землю."
@@ -8859,7 +9006,12 @@
             "kind": "any_creature"
           }
         ],
-        "text": "Когда другой игрок сбрасывает карту из руки, ты можешь нанести 2 урона выбранному существу."
+        "text": "Когда другой игрок сбрасывает карту из руки, ты можешь нанести 2 урона выбранному существу.",
+        "conditions": [
+          {
+            "kind": "if_payload_player_opponent"
+          }
+        ]
       }
     ]
   },
@@ -9031,6 +9183,9 @@
         "conditions": [
           {
             "kind": "if_payload_instance_self"
+          },
+          {
+            "kind": "if_payload_targets_creature"
           }
         ],
         "effect": {
@@ -9081,7 +9236,10 @@
         "text": "Уничтожь выбранное существо на земле с жетоном мороза.",
         "targets": [
           {
-            "kind": "opponent_building"
+            "kind": "any_creature",
+            "filter": {
+              "zoneToken": true
+            }
           }
         ]
       }
@@ -9118,7 +9276,7 @@
         },
         "targets": [
           {
-            "kind": "opponent_creature",
+            "kind": "any_creature",
             "filter": {
               "zoneToken": true
             }
@@ -9941,7 +10099,10 @@
         },
         "targets": [
           {
-            "kind": "landscape"
+            "kind": "landscape",
+            "filter": {
+              "zoneToken": true
+            }
           },
           {
             "kind": "landscape"
@@ -10043,25 +10204,38 @@
           {
             "op": "remove_token",
             "target": {
-              "kind": "this_lane_land"
+              "kind": "choice",
+              "index": 0
             }
           },
           {
             "op": "deal_damage",
             "target": {
               "kind": "choice",
-              "index": 0
+              "index": 1
             },
             "amount": 3
           }
         ],
         "targets": [
           {
+            "kind": "lane_landscape",
+            "filter": {
+              "zoneToken": true
+            }
+          },
+          {
             "kind": "opponent_player"
           }
         ],
         "text": "Сбрось жетон мороза в этой зоне и ФЛЮП >>> Нанеси 3 урона выбранному сопернику.",
-        "cost": 0
+        "cost": 0,
+        "conditions": [
+          {
+            "kind": "while_lane_ice_token",
+            "min": 1
+          }
+        ]
       }
     ]
   },
@@ -10256,7 +10430,13 @@
             "kind": "any_creature"
           }
         ],
-        "text": "Сбрось жетон мороза с земли, на которой находится снежкомёт >>> Нанеси 3 урона выбранному существу."
+        "text": "Сбрось жетон мороза с земли, на которой находится снежкомёт >>> Нанеси 3 урона выбранному существу.",
+        "maxUsesPerTurn": 99,
+        "conditions": [
+          {
+            "kind": "while_zone_ice_token"
+          }
+        ]
       }
     ]
   },
@@ -10352,6 +10532,23 @@
         "kind": "passive",
         "mechanic": "spiked_colossus_sacrifice",
         "text": "Стоимость Шипастого Колосса уменьшается на 1 действие за каждую землю с жетоном мороза под контролем выбранного игрока. В конце твоего хода уничтожь одно существо под твоим контролем."
+      },
+      {
+        "kind": "passive",
+        "trigger": "end_of_turn",
+        "targets": [
+          {
+            "kind": "own_creature"
+          }
+        ],
+        "effect": {
+          "op": "destroy",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          }
+        },
+        "text": "В конце твоего хода уничтожь одно существо под твоим контролем."
       }
     ]
   },
@@ -10507,23 +10704,14 @@
     "abilities": [
       {
         "kind": "active",
-        "effect": [
-          {
-            "op": "freeze_land",
-            "target": {
-              "kind": "choice",
-              "index": 0
-            },
-            "frozen": true
+        "effect": {
+          "op": "freeze_land",
+          "target": {
+            "kind": "choice",
+            "index": 0
           },
-          {
-            "op": "freeze_creature",
-            "target": {
-              "kind": "choice_zone_creature",
-              "index": 0
-            }
-          }
-        ],
+          "frozen": true
+        },
         "targets": [
           {
             "kind": "landscape"
@@ -10634,13 +10822,24 @@
         "kind": "passive",
         "trigger": "on_cast",
         "effect": {
-          "op": "freeze_land",
+          "op": "opponent_discards",
           "target": {
-            "kind": "each_opponent_land"
+            "kind": "choice",
+            "index": 0
           },
-          "frozen": true
+          "count": {
+            "kind": "per_lands",
+            "where": "choice",
+            "token": true,
+            "amount": 1
+          }
         },
-        "text": "Выбранный игрок сбрасывает 1 карту с руки за каждую землю с жетоном мороза под его контролем."
+        "text": "Выбранный игрок сбрасывает 1 карту с руки за каждую землю с жетоном мороза под его контролем.",
+        "targets": [
+          {
+            "kind": "any_player"
+          }
+        ]
       }
     ]
   },
@@ -10747,7 +10946,6 @@
       {
         "kind": "active",
         "cost": 0,
-        "oncePerTurn": true,
         "additionalCost": {
           "discardFromHand": 1
         },
@@ -10757,7 +10955,8 @@
           }
         ],
         "mechanic": "blacksmith_discard_buff",
-        "text": "Сбрось карту >>> Положи на выбранное дружественное существо столько ⚔, сколько стоила сброшенная карта.\n(Лимит: Один раз за ход.)"
+        "text": "Сбрось карту >>> Положи на выбранное дружественное существо столько ⚔, сколько стоила сброшенная карта.\n(Лимит: Один раз за ход.)",
+        "maxUsesPerTurn": 1
       }
     ]
   },
@@ -10817,7 +11016,8 @@
           "duration": "aura",
           "filter": {
             "landType": "lava"
-          }
+          },
+          "excludeSelf": true
         },
         "text": "Твои другие лавовые существа получают +1 к атаке."
       }
@@ -11063,7 +11263,15 @@
             "kind": "any_creature"
           }
         ],
-        "text": "Когда горящее существо под контролем соперника покидает игру, ты можешь поджечь выбранное существо один раз за каждый жетон ожога на покинувшем игру существе."
+        "text": "Когда горящее существо под контролем соперника покидает игру, ты можешь поджечь выбранное существо один раз за каждый жетон ожога на покинувшем игру существе.",
+        "conditions": [
+          {
+            "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_player_opponent"
+          }
+        ]
       }
     ]
   },
@@ -11212,9 +11420,6 @@
         },
         "mechanic": "flaming_dilo_burn_by_atk",
         "targets": [
-          {
-            "kind": "own_hand_card"
-          },
           {
             "kind": "any_creature"
           }
@@ -11390,7 +11595,14 @@
           "op": "draw_cards",
           "count": 1
         },
-        "text": "Первый раз, когда ты поджигаешь существо в каждом ходу, возьми 1 карту."
+        "text": "Первый раз, когда ты поджигаешь существо в каждом ходу, возьми 1 карту.",
+        "trigger": "on_burn",
+        "oncePerTurn": true,
+        "conditions": [
+          {
+            "kind": "if_payload_creature"
+          }
+        ]
       }
     ]
   },
@@ -11552,7 +11764,7 @@
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_lane_creature"
+            "kind": "this_lane_creatures"
           },
           "stat": "attack",
           "amount": 2,
@@ -11684,8 +11896,23 @@
     "abilities": [
       {
         "kind": "passive",
-        "mechanic": "hot_jumpers_shield_on_burn",
-        "text": "Когда ты поджигаешь существо, положи ♆ на горячих прыгунов."
+        "text": "Когда ты поджигаешь существо, положи ♆ на горячих прыгунов.",
+        "trigger": "on_burn",
+        "conditions": [
+          {
+            "kind": "if_payload_player_self"
+          },
+          {
+            "kind": "if_payload_creature"
+          }
+        ],
+        "effect": {
+          "op": "gain_shield",
+          "target": {
+            "kind": "this_creature"
+          },
+          "amount": 1
+        }
       }
     ]
   },
@@ -11833,9 +12060,6 @@
         },
         "mechanic": "lava_eels_burn",
         "targets": [
-          {
-            "kind": "own_hand_card"
-          },
           {
             "kind": "any_creature"
           }
@@ -12302,15 +12526,11 @@
       {
         "kind": "active",
         "cost": 0,
-        "oncePerTurn": true,
         "additionalCost": {
           "discardFromHand": 1
         },
         "mechanic": "trash_bonfire_burn_discard",
         "targets": [
-          {
-            "kind": "own_hand_card"
-          },
           {
             "kind": "any_creature"
           },
@@ -12318,7 +12538,8 @@
             "kind": "any_player"
           }
         ],
-        "text": "Сбрось 1 карту >>> Подожги выбранное существо один раз за каждые 5 карт в сбросе выбранного игрока. (Лимит: Один раз за ход.)"
+        "text": "Сбрось 1 карту >>> Подожги выбранное существо один раз за каждые 5 карт в сбросе выбранного игрока. (Лимит: Один раз за ход.)",
+        "maxUsesPerTurn": 1
       }
     ]
   },
@@ -12611,6 +12832,12 @@
         "conditions": [
           {
             "kind": "if_payload_killer_self"
+          },
+          {
+            "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_player_opponent"
           }
         ],
         "effect": [
@@ -12923,12 +13150,27 @@
     "abilities": [
       {
         "kind": "active",
-        "mechanic": "heal_or_damage_lane",
         "params": {
           "amount": 1
         },
         "text": "ФЛЮП >>> Сними 1 урон с твоего существа в этой зоне или нанеси 1 урон твоему существу в этой зоне.",
-        "cost": 0
+        "cost": 0,
+        "targets": [
+          {
+            "kind": "heal_or_damage"
+          }
+        ],
+        "effect": {
+          "op": "heal_or_damage",
+          "target": {
+            "kind": "this_lane_own_creature"
+          },
+          "mode": {
+            "kind": "choice",
+            "index": 0
+          },
+          "amount": 1
+        }
       }
     ]
   },
@@ -13217,7 +13459,10 @@
         "mechanic": "dapper_armadillo_heal_draw",
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "any_creature",
+            "filter": {
+              "excludeSelf": true
+            }
           }
         ],
         "text": "Когда галантный броненосец входит в игру, ты можешь снять 3 урона с другого существа. Если на том существе всё ещё есть урон, возьми 1 карту."
@@ -13337,8 +13582,21 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "mechanic": "eloquent_armadillo_replace_buff",
-        "text": "Когда красноречивый броненосец заменяет существо, положи на него 4."
+        "text": "Когда красноречивый броненосец заменяет существо, положи на него 4.",
+        "conditions": [
+          {
+            "kind": "if_payload_replacing"
+          }
+        ],
+        "effect": {
+          "op": "stat_buff",
+          "target": {
+            "kind": "this_creature"
+          },
+          "stat": "attack",
+          "amount": 1,
+          "duration": "permanent"
+        }
       }
     ]
   },
@@ -13506,11 +13764,10 @@
             "amount": 1
           },
           {
-            "op": "heal",
+            "op": "unflip",
             "target": {
               "kind": "this_creature"
             },
-            "amount": 1,
             "conditions": [
               {
                 "kind": "while_damage_at_least",
@@ -13520,10 +13777,11 @@
             ]
           },
           {
-            "op": "unflip",
+            "op": "heal",
             "target": {
               "kind": "this_creature"
             },
+            "amount": 1,
             "conditions": [
               {
                 "kind": "while_damage_at_least",
@@ -13847,7 +14105,7 @@
         ],
         "targets": [
           {
-            "kind": "opponent_creature"
+            "kind": "opponent_player"
           }
         ],
         "text": "Каждый раз, когда сердечный слонёнок становится целью заклинания соперника, нанеси 2 урона выбранному сопернику."
@@ -13926,16 +14184,27 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "on_death",
+        "trigger": "on_damage_dealt",
         "effect": {
           "op": "heal",
           "target": {
-            "kind": "each_creature_yours"
+            "kind": "self_player"
           },
-          "amount": 1
+          "amount": {
+            "kind": "payload_damage"
+          }
         },
         "text": "Когда существо под твоим контролем в этой зоне, наносит урон жизням соперника, ты восстанавливаешь столько жизней, сколько оно нанесло урона.",
         "conditions": [
+          {
+            "kind": "if_payload_player_self"
+          },
+          {
+            "kind": "if_payload_to_player"
+          },
+          {
+            "kind": "if_payload_opponent_target"
+          },
           {
             "kind": "if_payload_zone_matches_self"
           }
@@ -14282,7 +14551,8 @@
         "conditions": [
           {
             "kind": "if_discard_count",
-            "min": 3
+            "min": 3,
+            "cardType": "spell"
           }
         ],
         "effect": {
@@ -14617,15 +14887,16 @@
         "kind": "passive",
         "trigger": "on_cast",
         "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "each_creature_yours"
-          },
-          "stat": "attack",
-          "amount": 2,
+          "op": "grant_modifier",
           "duration": "this_turn",
-          "filter": {
-            "undamaged": true
+          "modifier": {
+            "op": "attack_mod",
+            "target": {
+              "kind": "each_creature_yours"
+            },
+            "vs": "defenderZone",
+            "landType": "corn",
+            "atkBonus": 2
           }
         },
         "text": "Каждое существо под твоим контролем получает +2 к атаке в этот ход, пока атакует существо на кукурузном поле."
@@ -14708,7 +14979,8 @@
             "duration": "this_turn"
           }
         ],
-        "text": "Нанеси 3 урона штопаному щенку >>> штопаный щенок получает +2 к атаке в этот ход."
+        "text": "Нанеси 3 урона штопаному щенку >>> штопаный щенок получает +2 к атаке в этот ход.",
+        "maxUsesPerTurn": 99
       }
     ]
   },
@@ -14776,7 +15048,7 @@
         "effect": {
           "op": "grant_discount",
           "cardType": "spell",
-          "amount": 99
+          "amount": -99
         },
         "text": "Грохот ФЛЮП >>> Следующее твоё заклинание бесплатное."
       }
@@ -14904,18 +15176,12 @@
             "target": {
               "kind": "each_creature_yours"
             },
-            "filter": {
-              "landType": "good"
-            },
             "stat": "attack",
             "amount": 1,
             "duration": "until_battle_phase"
           },
           {
-            "op": "lane_strike_all",
-            "filter": {
-              "landType": "good"
-            }
+            "op": "lane_strike_all"
           }
         ],
         "text": "Дружественные существа получают +1 к атаке до начала фазы атаки. Затем каждое существо наносит урон, равный своей атаке, существу под контролем соперника в своей зоне."
@@ -15053,7 +15319,8 @@
           "target": {
             "kind": "each_creature"
           },
-          "amount": 8
+          "amount": 8,
+          "excludeSelf": true
         },
         "text": "Грохот Когда учтивый броненосец входит в игру, нанеси 8 урона каждому другому существу (включая твоих)."
       }
@@ -15361,23 +15628,23 @@
         "trigger": "on_creature_attacks",
         "conditions": [
           {
-            "kind": "while_counter_at_most",
-            "counter": "creature_attack",
-            "max": 0
+            "kind": "if_payload_ally"
+          },
+          {
+            "kind": "if_payload_targets_creature"
           }
         ],
         "effect": {
-          "op": "grant_modifier",
-          "duration": "this_turn",
-          "modifier": {
-            "op": "attack_mod",
-            "target": {
-              "kind": "triggering_instance"
-            },
-            "amount": 1
-          }
+          "op": "stat_buff",
+          "target": {
+            "kind": "triggering_instance"
+          },
+          "stat": "attack",
+          "amount": 1,
+          "duration": "this_turn"
         },
-        "text": "Первое существо, которое атакует другое существо в ход твоей команды, получает +1 к атаке в этот ход."
+        "text": "Первое существо, которое атакует другое существо в ход твоей команды, получает +1 к атаке в этот ход.",
+        "oncePerTurn": true
       }
     ]
   },
@@ -15542,7 +15809,7 @@
         },
         "targets": [
           {
-            "kind": "lane_building"
+            "kind": "lane_opponent_building"
           }
         ],
         "text": "В начале твоего хода, если количество урона, нанесённого сшитой белке, равно 4 или больше, уничтожь выбранное строение под контролем соперника в этой зоне."
@@ -16099,7 +16366,7 @@
           },
           {
             "op": "resolve_revealed",
-            "to": "deck_bottom",
+            "to": "hand",
             "rest": "discard",
             "target": {
               "kind": "choice",
@@ -16174,7 +16441,10 @@
         },
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "flipped": true
+            }
           }
         ],
         "text": "ФЛЮП >>> Переверни лицевой стороной вверх выбранную перевёрнутую землю под твоим контролем.",
@@ -16328,7 +16598,7 @@
             "kind": "any_discard_card"
           },
           {
-            "kind": "own_creature"
+            "kind": "any_creature"
           }
         ],
         "text": "Удали из игры 1 карту из сброса любого игрока. Сними Х урона с выбранного существа, где Х - стоимость удалённой карты."
@@ -17233,8 +17503,14 @@
             "kind": "each_creature_yours"
           },
           "stat": "attack",
-          "amount": 2,
-          "duration": "this_turn"
+          "amount": {
+            "kind": "per_distinct_lands",
+            "amount": 1
+          },
+          "duration": "this_turn",
+          "filter": {
+            "landType": "corn"
+          }
         },
         "text": "В этот ход каждое твоё кукурузное существо получает +1 к атаке за каждый уникальный тип земель под твоим контролем."
       }
@@ -17828,14 +18104,14 @@
               "kind": "choice",
               "index": 1
             },
-            "maxCost": 1
+            "exactCost": 1
           }
         ],
         "targets": [
           {
             "kind": "own_hand_card",
             "filter": {
-              "maxCost": 1
+              "exactCost": 1
             }
           },
           {
@@ -17973,7 +18249,12 @@
           },
           "amount": 1
         },
-        "text": "После атаки сними 1 урон с Лампира."
+        "text": "После атаки сними 1 урон с Лампира.",
+        "conditions": [
+          {
+            "kind": "while_own_turn"
+          }
+        ]
       }
     ]
   },
@@ -19114,7 +19395,7 @@
           {
             "op": "destroy",
             "target": {
-              "kind": "this_creature"
+              "kind": "this_card"
             }
           },
           {
@@ -19596,6 +19877,9 @@
           },
           {
             "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_creature"
           }
         ],
         "text": "Когда песчаное существо входит в игру под твоим контролем, персиковый джинн получает +1 к атаке в этот ход."
@@ -19949,7 +20233,12 @@
             }
           }
         ],
-        "cost": 0
+        "cost": 0,
+        "conditions": [
+          {
+            "kind": "while_zone_has_no_creature"
+          }
+        ]
       }
     ]
   },
@@ -20069,7 +20358,7 @@
         "additionalCost": {
           "discardFromHand": 1
         },
-        "oncePerTurn": true
+        "maxUsesPerTurn": 1
       }
     ]
   },
@@ -20673,7 +20962,7 @@
         "effect": {
           "op": "heal",
           "target": {
-            "kind": "this_lane_creature"
+            "kind": "this_lane_creatures"
           },
           "amount": 3
         },
@@ -20975,7 +21264,7 @@
             "kind": "own_creature"
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ]
       }
@@ -21339,15 +21628,6 @@
           }
         },
         "text": "Стоит на 1 действие меньше за каждое другое существо в игре под твоим контролем."
-      },
-      {
-        "kind": "active",
-        "mechanic": "min_max_def_damage",
-        "params": {
-          "min": 2,
-          "max": 1
-        },
-        "text": "ФЛЮП >>> Пирошмяк: нанеси 2 урона существу, у которого осталось меньше всего к защите и ещё 1 - тому, у которого больше всего."
       }
     ]
   },
@@ -21800,7 +22080,7 @@
           "amount": {
             "kind": "team_companion_cost"
           },
-          "duration": "permanent"
+          "duration": "this_turn"
         },
         "text": "ФЛЮП >>> Выбранное существо получает +Х к атаке в этот ход, где Х - общая стоимость карт командной работы под контролем твоей команды.",
         "cost": 0
@@ -21916,8 +22196,18 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "cyclone_damage_not_cost_1",
-        "text": "Нанеси 4 урона всем существам не за 1 действие."
+        "text": "Нанеси 4 урона всем существам не за 1 действие.",
+        "effect": {
+          "op": "deal_damage",
+          "target": {
+            "kind": "each_creature"
+          },
+          "amount": 4,
+          "filter": {
+            "exactCost": 1,
+            "negate": true
+          }
+        }
       }
     ]
   },
@@ -22175,7 +22465,7 @@
           },
           "amount": {
             "kind": "per_lands",
-            "where": "adjacent",
+            "where": "adjacent_own",
             "amount": 1,
             "landType": "corn"
           }
@@ -22333,6 +22623,9 @@
           },
           {
             "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_creature"
           }
         ],
         "effect": {
@@ -22494,6 +22787,9 @@
           },
           {
             "kind": "if_payload_player_opponent"
+          },
+          {
+            "kind": "if_payload_creature"
           }
         ],
         "effect": [
@@ -22572,6 +22868,9 @@
           },
           {
             "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_creature"
           }
         ],
         "effect": {
@@ -22584,7 +22883,10 @@
         },
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "any_creature",
+            "filter": {
+              "excludeSelf": true
+            }
           }
         ],
         "text": "Каждый раз, когда другое существо входит в игру во время твоего хода, ты должен снять 1 урон с другого существа."
@@ -23165,13 +23467,20 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "punch_potion_damage",
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "creature_or_player"
           }
         ],
-        "text": "Нанеси 3 урона выбранному существу или игроку."
+        "text": "Нанеси 3 урона выбранному существу или игроку.",
+        "effect": {
+          "op": "deal_damage",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "amount": 3
+        }
       }
     ]
   },
@@ -23196,7 +23505,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "bounce_and_replay_free",
+        "mechanic": "return_cost_actions",
         "targets": [
           {
             "kind": "own_creature"
@@ -23328,6 +23637,9 @@
           },
           {
             "kind": "if_payload_creature"
+          },
+          {
+            "kind": "if_payload_other"
           }
         ]
       }
@@ -23633,6 +23945,12 @@
           {
             "kind": "while_on_land_type",
             "landType": "good"
+          },
+          {
+            "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_player_opponent"
           }
         ]
       }
@@ -23866,12 +24184,16 @@
             "landType": "sand"
           },
           {
-            "kind": "if_payload_player_self"
+            "kind": "if_payload_other"
           },
           {
-            "kind": "if_payload_other"
+            "kind": "if_payload_creature"
+          },
+          {
+            "kind": "while_own_turn"
           }
-        ]
+        ],
+        "oncePerTurn": true
       }
     ]
   },
@@ -23901,8 +24223,7 @@
             "kind": "if_payload_player_self"
           },
           {
-            "kind": "if_payload_land_type",
-            "landType": "sand"
+            "kind": "if_payload_creature"
           }
         ],
         "effect": {
@@ -24039,6 +24360,9 @@
           },
           {
             "kind": "while_own_turn"
+          },
+          {
+            "kind": "if_payload_creature"
           }
         ],
         "effect": {
@@ -24123,6 +24447,12 @@
           },
           {
             "kind": "if_payload_player_self"
+          },
+          {
+            "kind": "if_payload_creature"
+          },
+          {
+            "kind": "while_own_turn"
           }
         ]
       }
@@ -24192,6 +24522,12 @@
           },
           {
             "kind": "if_payload_player_opponent"
+          },
+          {
+            "kind": "if_payload_other"
+          },
+          {
+            "kind": "if_payload_target_self_player"
           }
         ],
         "effect": {
@@ -24334,6 +24670,13 @@
           {
             "kind": "if_payload_land_type",
             "landType": "sand"
+          },
+          {
+            "kind": "if_payload_creature"
+          },
+          {
+            "kind": "if_payload_cost",
+            "min": 1
           }
         ],
         "effect": {
@@ -24481,7 +24824,7 @@
           "amount": {
             "kind": "per_counter",
             "counter": "creature_entered",
-            "scope": "all",
+            "scope": "own",
             "amount": -1
           }
         },
@@ -24555,7 +24898,7 @@
         },
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "opponent_player"
           }
         ],
         "text": "В начале твоего хода нанеси 1 урон выбранному сопернику за каждые 5 карт в твоём сбросе."
@@ -24592,7 +24935,8 @@
         "text": "Сбрось карту >>> Сними 1 урон с лысого приседуна. (Используй сколько угодно раз за твой ход.)",
         "additionalCost": {
           "discardFromHand": 1
-        }
+        },
+        "maxUsesPerTurn": 99
       }
     ]
   },
@@ -24719,7 +25063,8 @@
           "amount": {
             "kind": "per_discard",
             "every": 5,
-            "amount": -1
+            "amount": -1,
+            "where": "opponent"
           }
         },
         "text": "Барон кургана стоит на 1 действие меньше за каждые 5 карт в сбросе соперника."
@@ -25209,9 +25554,6 @@
     "abilities": [
       {
         "kind": "active",
-        "additionalCost": {
-          "discardFromHand": 1
-        },
         "mechanic": "dig_play_companion",
         "params": {
           "count": 3
@@ -25361,7 +25703,7 @@
           },
           "stat": "attack",
           "amount": 1,
-          "duration": "next_turn"
+          "duration": "this_turn"
         },
         "text": "Каждый раз когда соперник сбрасывает карту, твоё существо в этой зоне получает +1 к атаке до конца хода."
       }
@@ -25438,7 +25780,8 @@
           "amount": {
             "kind": "per_discard",
             "every": 5,
-            "amount": 2
+            "amount": 2,
+            "where": "opponent"
           },
           "duration": "aura"
         },
@@ -25540,7 +25883,7 @@
         },
         "targets": [
           {
-            "kind": "lane_creature"
+            "kind": "lane_opponent_creature"
           }
         ],
         "text": "Уничтожьте существо под твоим контролем и ФЛЮП >>> Уничтожьте выбранное существо под контролем соперника в этой зоне.",
@@ -25843,27 +26186,40 @@
     "abilities": [
       {
         "kind": "active",
-        "additionalCost": {
-          "discardFromHand": 1
-        },
         "conditions": [
           {
             "kind": "while_own_turn"
           }
         ],
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
+        "effect": [
+          {
+            "op": "discard_chosen",
+            "card": {
+              "kind": "choice",
+              "index": 0
+            },
+            "from": "own_hand"
           },
-          "stat": "attack",
-          "amount": {
-            "kind": "chosen_card_cost",
-            "index": 0
-          },
-          "duration": "permanent"
-        },
-        "text": "Сбрось карту >>> Геокрок получает +Х к атаке в этом ходу, где Х - стоимость сброшенной карты. (Используй только 1 раз за твой ход.)"
+          {
+            "op": "stat_buff",
+            "target": {
+              "kind": "this_creature"
+            },
+            "stat": "attack",
+            "amount": {
+              "kind": "chosen_card_cost",
+              "index": 0
+            },
+            "duration": "this_turn"
+          }
+        ],
+        "text": "Сбрось карту >>> Геокрок получает +Х к атаке в этом ходу, где Х - стоимость сброшенной карты. (Используй только 1 раз за твой ход.)",
+        "maxUsesPerTurn": 1,
+        "targets": [
+          {
+            "kind": "own_hand_card"
+          }
+        ]
       }
     ]
   },
@@ -26419,7 +26775,7 @@
           },
           "match": {
             "type": "creature",
-            "maxCost": 1
+            "exactCost": 1
           }
         },
         "targets": [
@@ -26427,7 +26783,7 @@
             "kind": "own_discard_card",
             "filter": {
               "cardType": "creature",
-              "maxCost": 1
+              "exactCost": 1
             }
           },
           {
@@ -26725,7 +27081,8 @@
         "effect": {
           "op": "deal_damage",
           "target": {
-            "kind": "each_opponent_player"
+            "kind": "choice",
+            "index": 0
           },
           "amount": 3
         },
@@ -26735,7 +27092,12 @@
             "min": 3
           }
         ],
-        "text": "Если ты контролируешь 3 или более уникальных типов земель, когда Оранжевый Слайм входит в игру, нанеси 3 урона сопернику."
+        "text": "Если ты контролируешь 3 или более уникальных типов земель, когда Оранжевый Слайм входит в игру, нанеси 3 урона сопернику.",
+        "targets": [
+          {
+            "kind": "opponent_player"
+          }
+        ]
       }
     ]
   },
@@ -26844,7 +27206,6 @@
       {
         "kind": "active",
         "cost": 0,
-        "oncePerTurn": true,
         "additionalCost": {
           "discardFromHand": 1
         },
@@ -26855,7 +27216,8 @@
           },
           "amount": 1
         },
-        "text": "Сбрось карту >>> Нанеси 1 урон каждому существу под контролем соперника. (Используй только 1 раз за твой ход.)"
+        "text": "Сбрось карту >>> Нанеси 1 урон каждому существу под контролем соперника. (Используй только 1 раз за твой ход.)",
+        "maxUsesPerTurn": 1
       }
     ]
   },
@@ -27066,7 +27428,7 @@
             }
           },
           {
-            "kind": "landscape"
+            "kind": "own_landscape"
           }
         ]
       }
@@ -27103,7 +27465,7 @@
         },
         "targets": [
           {
-            "kind": "opponent_player"
+            "kind": "any_player"
           }
         ],
         "text": "Когда робомерзость выходит из игры, выбранный игрок сбрасывает карту."
@@ -27130,7 +27492,7 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "start_of_next_turn",
+        "trigger": "end_of_turn",
         "mechanic": "rock_mermaid_mill_player",
         "targets": [
           {
@@ -27267,7 +27629,7 @@
         "additionalCost": {
           "discardFromHand": 1
         },
-        "oncePerTurn": true
+        "maxUsesPerTurn": 1
       }
     ]
   },
@@ -27331,7 +27693,7 @@
         "text": "ФЛЮП >>> Сбрось 3 верхние карты твоей колоды. За каждое заклинание, сброшенное таким образом, выбранный игрок сбрасывает карту.",
         "targets": [
           {
-            "kind": "opponent_player"
+            "kind": "any_player"
           }
         ],
         "mechanic": "mill_spell_discard",
@@ -27388,11 +27750,6 @@
     "abilities": [
       {
         "kind": "passive",
-        "conditions": [
-          {
-            "kind": "while_opponents_hand_empty"
-          }
-        ],
         "mechanic": "sludge_of_liberty_discount",
         "text": "Грязекагинава свободы стоит на 2 действия меньше, если у тебя нет других карт на руке."
       }
@@ -27479,7 +27836,7 @@
         "cost": 1,
         "targets": [
           {
-            "kind": "opponent_creature"
+            "kind": "lane_opponent_creature"
           }
         ],
         "mechanic": "borrow_creature",
@@ -27571,11 +27928,6 @@
               "kind": "this_creature"
             },
             "amount": 2
-          }
-        ],
-        "targets": [
-          {
-            "kind": "own_creature"
           }
         ],
         "text": "Уничтожь существо под твоим контролем >>> Положи 2 на болотного удава и сними с него 2 урона."
@@ -27959,7 +28311,8 @@
         "additionalCost": {
           "discardFromHand": 1
         },
-        "oncePerTurn": true
+        "maxUsesPerTurn": 1,
+        "cost": 0
       }
     ]
   },
@@ -28278,8 +28631,12 @@
             "duration": "permanent"
           },
           {
-            "op": "discard_from_hand",
-            "count": 1
+            "op": "discard_chosen",
+            "card": {
+              "kind": "choice",
+              "index": 1
+            },
+            "from": "own_hand"
           }
         ],
         "targets": [
@@ -28350,7 +28707,7 @@
     "image": "/content/cards/swamp/utopic-junk-yard-a140cdd.webp",
     "abilities": [
       {
-        "kind": "active",
+        "kind": "passive",
         "effect": {
           "op": "stat_buff",
           "target": {
@@ -28358,13 +28715,16 @@
           },
           "stat": "attack",
           "amount": 1,
-          "duration": "this_turn"
+          "duration": "permanent"
         },
         "text": "Первый раз за ход, когда другой игрок сбрасывает карту с руки, положи 1 на дружественное существо в этой зоне.",
-        "additionalCost": {
-          "discardFromHand": 1
-        },
-        "maxUsesPerTurn": 99
+        "trigger": "on_card_discarded",
+        "oncePerTurn": true,
+        "conditions": [
+          {
+            "kind": "if_payload_player_opponent"
+          }
+        ]
       }
     ]
   },
@@ -28399,7 +28759,7 @@
         "text": "Сбрось карту >>> Нанеси 1 урон другому существу в этой зоне. (Используй сколько угодно раз за твой ход.)",
         "targets": [
           {
-            "kind": "lane_creature"
+            "kind": "lane_opponent_creature"
           }
         ],
         "additionalCost": {
@@ -28623,7 +28983,7 @@
       "mechanic": "adult_finn_unleash",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "creature_or_player"
         }
       ],
       "text": "Один раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."
@@ -28821,9 +29181,12 @@
       "effect": {
         "op": "heal",
         "target": {
-          "kind": "payload_zone_own_creatures"
+          "kind": "each_creature_yours"
         },
-        "amount": 2
+        "amount": 2,
+        "filter": {
+          "zoneBuilding": true
+        }
       },
       "conditions": [
         {
@@ -29017,7 +29380,10 @@
       "mechanic": "darren_flip_land",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "flipped": false
+          }
         }
       ],
       "text": "Сбрось 2 карты или 1 карту с тыквой >>> Переверни выбранную землю лицевой стороной вниз, до начала твоего следующего хода.\n(Не больше 1 раза за ход.)",
@@ -29212,6 +29578,7 @@
       "conditions": [
         {
           "kind": "while_distinct_lands",
+          "min": 1,
           "max": 1
         }
       ],
@@ -29530,7 +29897,10 @@
       "oncePerTurn": true,
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "frozen": false
+          }
         }
       ]
     }
@@ -29682,7 +30052,13 @@
       ],
       "conditions": [
         {
-          "kind": "if_payload_other"
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_to_player"
+        },
+        {
+          "kind": "if_payload_opponent_target"
         }
       ],
       "text": "Один раз за ход когда существо под твоим контролем наносит урон противнику, ты можешь нанести 1 урон выбранному существу в одной из своих зон."
@@ -29873,6 +30249,9 @@
         },
         {
           "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_creature"
         }
       ],
       "text": "В первый раз за ход, когда ты заменяешь существо, возьми карту."
@@ -30001,6 +30380,14 @@
       "targets": [
         {
           "kind": "creature_or_player"
+        }
+      ],
+      "conditions": [
+        {
+          "kind": "while_own_turn"
+        },
+        {
+          "kind": "if_payload_player_self"
         }
       ]
     }
@@ -30191,6 +30578,11 @@
         {
           "kind": "opponent_creature"
         }
+      ],
+      "conditions": [
+        {
+          "kind": "if_payload_creature"
+        }
       ]
     }
   },
@@ -30216,7 +30608,13 @@
         }
       ],
       "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу.",
-      "oncePerTurn": true
+      "oncePerTurn": true,
+      "conditions": [
+        {
+          "kind": "while_hand_at_most",
+          "max": 1
+        }
+      ]
     }
   },
   {
@@ -30332,8 +30730,7 @@
       },
       "conditions": [
         {
-          "kind": "while_distinct_lands",
-          "min": 4
+          "kind": "while_no_duplicate_land_types"
         }
       ],
       "text": "Если у тебя нет земель одного типа, твои существа получают +1 к защите."
@@ -30416,7 +30813,12 @@
       "kind": "passive",
       "trigger": "on_ice_token_removed",
       "mechanic": "simon_petrikov_ice_draw",
-      "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту."
+      "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту.",
+      "conditions": [
+        {
+          "kind": "if_payload_other"
+        }
+      ]
     }
   },
   {
@@ -30551,7 +30953,7 @@
       "kind": "active",
       "oncePerTurn": true,
       "additionalCost": {
-        "discardFromHandName": "Пирог"
+        "discardFromHandName": "Пирог|Пироклоп|Пиропад"
       },
       "effect": {
         "op": "gain_actions",

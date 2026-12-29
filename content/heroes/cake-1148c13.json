@@ -16,9 +16,12 @@
     "effect": {
       "op": "heal",
       "target": {
-        "kind": "payload_zone_own_creatures"
+        "kind": "each_creature_yours"
       },
-      "amount": 2
+      "amount": 2,
+      "filter": {
+        "zoneBuilding": true
+      }
     },
     "conditions": [
       {

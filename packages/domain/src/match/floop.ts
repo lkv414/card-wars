@@ -8,7 +8,7 @@ import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrific
 import type { MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { isFirstRoundRestricted } from './turn';
-import { runAbilityDirect } from '../mechanics/dispatch';
+import { enqueueTrigger, runAbilityDirect } from '../mechanics/dispatch';
 import { noteDiscard } from '../mechanics/effects';
 import { activeSuppressionDetails, collectGrantedActives, conditionsHold } from '../mechanics/modifiers';
 import { hasLegalChoice, validateChoices } from '../mechanics/resolve';
@@ -211,6 +211,7 @@ export function handleFloop(
     const nextLives = currentLives(draft, playerId) - ability.additionalCost.payLife;
     setLives(draft, playerId, nextLives);
     emit(ctx, { type: 'lives_changed', player: playerId, delta: -ability.additionalCost.payLife, lives: nextLives });
+    enqueueTrigger(draft, ctx, 'on_lives_changed', { player: playerId, amount: -ability.additionalCost.payLife });
   }
   for (const pickId of handPicks) {
     const pickInst = instance(draft, pickId);

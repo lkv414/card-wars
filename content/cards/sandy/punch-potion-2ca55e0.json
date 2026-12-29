@@ -19,13 +19,20 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "punch_potion_damage",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "creature_or_player"
         }
       ],
-      "text": "Нанеси 3 урона выбранному существу или игроку."
+      "text": "Нанеси 3 урона выбранному существу или игроку.",
+      "effect": {
+        "op": "deal_damage",
+        "target": {
+          "kind": "choice",
+          "index": 0
+        },
+        "amount": 3
+      }
     }
   ]
 }

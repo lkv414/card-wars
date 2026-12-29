@@ -17,7 +17,7 @@
   "image": "/content/cards/swamp/utopic-junk-yard-a140cdd.webp",
   "abilities": [
     {
-      "kind": "active",
+      "kind": "passive",
       "effect": {
         "op": "stat_buff",
         "target": {
@@ -25,13 +25,16 @@
         },
         "stat": "attack",
         "amount": 1,
-        "duration": "this_turn"
+        "duration": "permanent"
       },
       "text": "Первый раз за ход, когда другой игрок сбрасывает карту с руки, положи 1 на дружественное существо в этой зоне.",
-      "additionalCost": {
-        "discardFromHand": 1
-      },
-      "maxUsesPerTurn": 99
+      "trigger": "on_card_discarded",
+      "oncePerTurn": true,
+      "conditions": [
+        {
+          "kind": "if_payload_player_opponent"
+        }
+      ]
     }
   ]
 }

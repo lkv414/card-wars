@@ -17,7 +17,7 @@
     "mechanic": "adult_finn_unleash",
     "targets": [
       {
-        "kind": "any_creature"
+        "kind": "creature_or_player"
       }
     ],
     "text": "Один раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."

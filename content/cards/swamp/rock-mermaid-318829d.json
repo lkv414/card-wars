@@ -18,7 +18,7 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "start_of_next_turn",
+      "trigger": "end_of_turn",
       "mechanic": "rock_mermaid_mill_player",
       "targets": [
         {

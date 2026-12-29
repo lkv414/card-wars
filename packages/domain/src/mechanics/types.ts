@@ -57,6 +57,8 @@ export interface TriggerPayload {
   burnTokens?: number;
   /** on_leave_play / on_death: whether the card was flipped when it left play. */
   wasFlipped?: boolean;
+  /** on_leave_play: land remembered on the instance before resetInstanceState. */
+  linkedLand?: { player: PlayerId; zone: number };
   /** on_companion_event: the wrapped partner event (docs §H16). */
   companionEvent?: Trigger;
 }
@@ -79,8 +81,11 @@ export type TargetAskKind =
   | 'own_hand_card'
   | 'own_building'
   | 'lane_building'
+  | 'lane_opponent_building'
   /** Own-side land, any type (Бигфут) — combine with filter.landType (Червь шелухи). */
   | 'own_landscape'
+  /** Opponent-side land, any type (Когтистый лавинопард). */
+  | 'opponent_landscape'
   /** One adjacent own creature (Защищенный зебрарог). */
   | 'adjacent_creature'
   /** One creature on an adjacent lane, either side (Пляжная мумия). */
@@ -181,6 +186,8 @@ export type TargetChoice =
 export type TargetRef =
   | { kind: 'choice'; index: number }
   | { kind: 'this_creature' }
+  /** The activating/triggering instance itself regardless of slot (creature or building). */
+  | { kind: 'this_card' }
   /** Every creature of the player chosen by choice[0] (Вафля). */
   | { kind: 'each_creature_of_choice_player' }
   /** Own lands adjacent to the source's zone (Банши: «соседняя земля»). */
@@ -311,6 +318,10 @@ export interface TargetFilter {
   zoneBuilding?: boolean;
   /** Invert the match (Капитан Тако: не на кукурузной земле). */
   negate?: boolean;
+  /** Exclude the source instance itself from target picks (Галантный броненосец). */
+  excludeSelf?: boolean;
+  /** Match land frozen state on landscape asks (Хансон Абадир). */
+  frozen?: boolean;
   /** Only creatures that changed lane this turn (docs/MECHANICS-V2.md §H3). */
   movedThisTurn?: boolean;
   /** Only creatures that entered play this turn. */
@@ -320,7 +331,7 @@ export interface TargetFilter {
 /** Dynamic stat amounts (docs/MECHANICS-V2.md §3). */
 export type StatAmount =
   | number
-  | { kind: 'per_discard'; every: number; amount: number }
+  | { kind: 'per_discard'; every: number; amount: number; where?: 'own' | 'opponent' }
   | { kind: 'per_damage'; amount: number }
   /** «за каждый различный тип земли под твоим контролем». */
   | { kind: 'per_distinct_lands'; amount: number }
@@ -329,7 +340,7 @@ export type StatAmount =
   /** Lands by scope; filters: only empty zones (Пескозавр рекс), only face-down (Смещатель земли). */
   | {
       kind: 'per_lands';
-      where: 'own' | 'all' | 'adjacent' | 'choice';
+      where: 'own' | 'all' | 'adjacent' | 'adjacent_own' | 'choice';
       landType?: LandType;
       empty?: boolean;
       flipped?: boolean;
@@ -377,8 +388,12 @@ export type StatAmount =
  * the context instance (self / aura target) via the scan.
  */
 export type ConditionSpec =
-  | { kind: 'if_discard_count'; min: number }
+  | { kind: 'if_discard_count'; min: number; cardType?: CardType }
   | { kind: 'while_discard_count'; min: number }
+  | { kind: 'while_hand_at_most'; max: number }
+  | { kind: 'while_no_duplicate_land_types' }
+  | { kind: 'while_discard_contains_self_card_id' }
+  | { kind: 'if_payload_target_self_player' }
   | { kind: 'while_undamaged'; scope: 'self' | 'target' }
   | { kind: 'while_damage_exactly'; amount: number; scope: 'self' | 'target' }
   | { kind: 'while_damage_at_least'; amount: number; scope: 'self' | 'target' }
@@ -519,6 +534,8 @@ export type ConditionSpec =
 export interface AdditionalCost {
   /** Discard n cards from own hand (Бимо: «Сбрось карту с руки >>> …»). */
   discardFromHand?: number;
+  /** Restrict discarded hand cards to this land type (Золотой шакал). */
+  landType?: LandType;
   /** Floop (apply) n own ready creatures (Вырубка леса: «примени существо»). */
   floopOwnCreature?: number;
   /** Destroy this very card as the cost (Зеленая сирена: «Уничтожь сирену >>> …»). */
@@ -545,8 +562,8 @@ export interface AdditionalCost {
  * whole ability; effect-level ones gate only this step.
  */
 type EffectOp =
-  | { op: 'deal_damage'; target: TargetRef; amount: StatAmount; pierce?: boolean; filter?: TargetFilter }
-  | { op: 'heal'; target: TargetRef; amount: StatAmount }
+  | { op: 'deal_damage'; target: TargetRef; amount: StatAmount; pierce?: boolean; filter?: TargetFilter; excludeSelf?: boolean }
+  | { op: 'heal'; target: TargetRef; amount: StatAmount; filter?: TargetFilter }
   | { op: 'draw_cards'; count: StatAmount; target?: TargetRef }
   | { op: 'discard_top_deck'; count: StatAmount }
   | { op: 'opponent_discards'; target: TargetRef; count: StatAmount }
@@ -558,6 +575,8 @@ type EffectOp =
       duration: 'permanent' | 'aura' | 'this_turn' | 'next_turn' | 'until_battle_phase';
       /** Aura target filter (Фея Шепард: только милые существа). */
       filter?: TargetFilter;
+      /** Skip the source instance itself in aura/buff scans (Мило-топка). */
+      excludeSelf?: boolean;
       /** Defense floor for the affected creature (Угнетающая пирамида: не ниже 1). */
       floorDefense?: number;
       /** Attack floor: «минимум 0» у дебаффов (Затопление, Аванпост попугаев). */
@@ -695,6 +714,7 @@ type EffectOp =
       /** The hand card to play (ask own_hand_card). */
       target?: TargetRef;
       maxCost?: number;
+      exactCost?: number;
       match?: { type?: import('../types').CardType };
       destination?: TargetRef;
     }
@@ -709,7 +729,7 @@ type EffectOp =
       /** The discard card to play (ask own_discard_card / any_discard_card). */
       target?: TargetRef;
       /** Restrict the pick (Лунный урожай — только строение). */
-      match?: { type?: import('../types').CardType; maxCost?: number; cardIds?: string[] };
+      match?: { type?: import('../types').CardType; maxCost?: number; exactCost?: number; cardIds?: string[] };
       /** Whose discard pile the card is taken from. */
       from?: 'own' | 'any';
       destination?: TargetRef;
@@ -773,7 +793,7 @@ type EffectOp =
   /** Rule aura: opponents of the source cannot play cards costing ≤ maxCost (Няш-мяш, docs §H15). */
   | { op: 'restrict_play'; who: 'opponents'; maxCost: number }
   /** Rule aura: creatures may be played onto frozen lands (Ледяная база / monika_card_24, docs §H16). */
-  | { op: 'allow_frozen_play'; target: TargetRef; scope: 'own_lane' | 'all' }
+  | { op: 'allow_frozen_play'; target: TargetRef; scope: 'own_lane' | 'own' | 'team' | 'all' }
   /** Rule aura: player damage at or below the threshold goes to the covered creature (Мило-страж, docs §H16). */
   | { op: 'guard_player'; target: TargetRef; threshold: number }
   /** Rule aura: creature hits against the covered unit cap at max (Подушка боли, docs §H16). */

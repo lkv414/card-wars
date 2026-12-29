@@ -2171,6 +2171,60 @@ function evaluateFloopScore(
   return value - (ability.cost ?? 0) * 6;
 }
 
+function activeConditionsPassInView(
+  view: PlayerView,
+  zone: number | null,
+  conditions: AbilitySpec['conditions'],
+): boolean {
+  if (!conditions || conditions.length === 0) return true;
+  const me = view.players[view.me]!;
+  for (const cond of conditions) {
+    switch (cond.kind) {
+      case 'while_zone_has_no_creature':
+        if (zone === null || Boolean(me.zones[zone]?.creature)) return false;
+        break;
+      case 'while_zone_has_creature':
+        if (zone === null || !me.zones[zone]?.creature) return false;
+        break;
+      case 'while_zone_has_building':
+        if (zone === null || zoneBuildings(me.zones[zone]!).length === 0) return false;
+        break;
+      case 'while_lane_empty_opponent': {
+        if (zone === null) return false;
+        const opp = opponentZoneForView(view, view.me, zone);
+        if (opp && view.players[opp.player]?.zones[opp.zone]?.creature) return false;
+        break;
+      }
+      case 'while_zone_ice_token':
+        if (zone === null || (me.lands[zone]?.iceTokens ?? 0) < 1) return false;
+        break;
+      case 'while_lane_ice_token': {
+        if (zone === null) return false;
+        let tokens = me.lands[zone]?.iceTokens ?? 0;
+        const opp = opponentZoneForView(view, view.me, zone);
+        if (opp) tokens += view.players[opp.player]?.lands[opp.zone]?.iceTokens ?? 0;
+        if (tokens < (cond.min ?? 1)) return false;
+        break;
+      }
+      case 'while_no_tokens_in_play': {
+        let total = 0;
+        for (const p of Object.values(view.players)) {
+          if (p.eliminated) continue;
+          for (const l of p.lands) total += l.iceTokens ?? 0;
+        }
+        if (total > 0) return false;
+        break;
+      }
+      case 'while_own_turn':
+        if (!view.activePlayers.includes(view.me)) return false;
+        break;
+      default:
+        return false;
+    }
+  }
+  return true;
+}
+
 function floopCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
   const me = view.players[view.me]!;
   if (isFirstRoundFloopForbidden(view)) return [];
@@ -2180,7 +2234,7 @@ function floopCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
     if (card.flipped || card.canFloop === false) return;
     const meta = cardOf(deps, card.cardId);
     const active = meta?.abilities?.find((a) => a.kind === 'active');
-    if (!active || active.conditions?.length) return;
+    if (!active || !activeConditionsPassInView(view, zone, active.conditions)) return;
     const cost = active.cost ?? 0;
     if (cost > me.actions) return;
 
@@ -2230,7 +2284,7 @@ function heroAbilityCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[]
   if (active.oncePerTurn && me.heroAbilityUsesThisTurn > 0) return [];
   if (active.oncePerGame && me.heroOncePerGameUsed) return [];
   if (active.maxUsesPerTurn !== undefined && me.heroAbilityUsesThisTurn >= active.maxUsesPerTurn) return [];
-  if (active.conditions?.length) return [];
+  if (!activeConditionsPassInView(view, null, active.conditions)) return [];
 
   const cost = active.cost ?? 0;
   if (cost > me.actions) return [];

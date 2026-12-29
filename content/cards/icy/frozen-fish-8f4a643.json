@@ -23,6 +23,9 @@
       "conditions": [
         {
           "kind": "if_payload_instance_self"
+        },
+        {
+          "kind": "if_payload_targets_creature"
         }
       ],
       "effect": {

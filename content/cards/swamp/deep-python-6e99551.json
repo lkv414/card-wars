@@ -27,7 +27,8 @@
         "amount": {
           "kind": "per_discard",
           "every": 5,
-          "amount": 2
+          "amount": 2,
+          "where": "opponent"
         },
         "duration": "aura"
       },

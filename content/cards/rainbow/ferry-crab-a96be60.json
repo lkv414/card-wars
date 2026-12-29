@@ -31,14 +31,14 @@
             "kind": "choice",
             "index": 1
           },
-          "maxCost": 1
+          "exactCost": 1
         }
       ],
       "targets": [
         {
           "kind": "own_hand_card",
           "filter": {
-            "maxCost": 1
+            "exactCost": 1
           }
         },
         {

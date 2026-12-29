@@ -26,6 +26,9 @@
         },
         {
           "kind": "while_own_turn"
+        },
+        {
+          "kind": "if_payload_creature"
         }
       ],
       "effect": {

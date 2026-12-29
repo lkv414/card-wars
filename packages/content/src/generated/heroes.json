@@ -43,7 +43,7 @@
       "mechanic": "adult_finn_unleash",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "creature_or_player"
         }
       ],
       "text": "Один раз за ход: Убери все ⚔ у Взрослого Финна и нанеси выбранной цели столько урона, сколько жетонов было убрано."
@@ -185,9 +185,12 @@
       "effect": {
         "op": "heal",
         "target": {
-          "kind": "payload_zone_own_creatures"
+          "kind": "each_creature_yours"
         },
-        "amount": 2
+        "amount": 2,
+        "filter": {
+          "zoneBuilding": true
+        }
       },
       "conditions": [
         {
@@ -346,7 +349,10 @@
       "mechanic": "darren_flip_land",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "flipped": false
+          }
         }
       ],
       "text": "Сбрось 2 карты или 1 карту с тыквой >>> Переверни выбранную землю лицевой стороной вниз, до начала твоего следующего хода.\n(Не больше 1 раза за ход.)",
@@ -499,6 +505,7 @@
       "conditions": [
         {
           "kind": "while_distinct_lands",
+          "min": 1,
           "max": 1
         }
       ],
@@ -733,7 +740,10 @@
       "oncePerTurn": true,
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "frozen": false
+          }
         }
       ]
     }
@@ -850,7 +860,13 @@
       ],
       "conditions": [
         {
-          "kind": "if_payload_other"
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_to_player"
+        },
+        {
+          "kind": "if_payload_opponent_target"
         }
       ],
       "text": "Один раз за ход когда существо под твоим контролем наносит урон противнику, ты можешь нанести 1 урон выбранному существу в одной из своих зон."
@@ -992,6 +1008,9 @@
         },
         {
           "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_creature"
         }
       ],
       "text": "В первый раз за ход, когда ты заменяешь существо, возьми карту."
@@ -1092,6 +1111,14 @@
       "targets": [
         {
           "kind": "creature_or_player"
+        }
+      ],
+      "conditions": [
+        {
+          "kind": "while_own_turn"
+        },
+        {
+          "kind": "if_payload_player_self"
         }
       ]
     }
@@ -1226,6 +1253,11 @@
         {
           "kind": "opponent_creature"
         }
+      ],
+      "conditions": [
+        {
+          "kind": "if_payload_creature"
+        }
       ]
     }
   },
@@ -1244,7 +1276,13 @@
         }
       ],
       "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу.",
-      "oncePerTurn": true
+      "oncePerTurn": true,
+      "conditions": [
+        {
+          "kind": "while_hand_at_most",
+          "max": 1
+        }
+      ]
     }
   },
   {
@@ -1332,8 +1370,7 @@
       },
       "conditions": [
         {
-          "kind": "while_distinct_lands",
-          "min": 4
+          "kind": "while_no_duplicate_land_types"
         }
       ],
       "text": "Если у тебя нет земель одного типа, твои существа получают +1 к защите."
@@ -1395,7 +1432,12 @@
       "kind": "passive",
       "trigger": "on_ice_token_removed",
       "mechanic": "simon_petrikov_ice_draw",
-      "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту."
+      "text": "Первый раз когда игрок сбрасывает жетон\nмороза в свой ход, возьми 1 карту.",
+      "conditions": [
+        {
+          "kind": "if_payload_other"
+        }
+      ]
     }
   },
   {
@@ -1488,7 +1530,7 @@
       "kind": "active",
       "oncePerTurn": true,
       "additionalCost": {
-        "discardFromHandName": "Пирог"
+        "discardFromHandName": "Пирог|Пироклоп|Пиропад"
       },
       "effect": {
         "op": "gain_actions",

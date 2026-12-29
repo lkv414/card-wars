@@ -11,7 +11,7 @@ import type { Ctx } from '../util';
 import type { LandType, MatchState, PlayerId } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
 import { bumpCounter, noteDiscard } from './effects';
-import { enqueueTrigger } from './dispatch';
+import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
 import { countsAsTypes, landCountModifier, zoneAllowsExtraBuilding } from './modifiers';
 import { freezeLand, unfreezeLand } from './primitives';
 import type { TargetFilter } from './types';
@@ -39,7 +39,36 @@ function playCardFree(draft: Draft<MatchState>, ctx: Ctx, source: EffectSource, 
   const inst = instance(draft, instanceId);
   const card = ctx.catalog.getCard(inst.cardId);
   if (!card) return false;
-  if (card.type === 'companion' && draft.mode !== 'teams') return false;
+  if (card.type === 'companion') {
+    if (draft.mode !== 'teams') return false;
+    const owner = player(draft, source.player);
+    if (owner.eliminated) return false;
+    const replaced = owner.companion;
+    if (replaced) {
+      const oldInst = instance(draft, replaced);
+      const oldOwner = oldInst.owner ?? oldInst.controller;
+      const prevBurns = oldInst.burnTokens ?? 0;
+      const wasFlipped = oldInst.flipped;
+      const oldCardId = oldInst.cardId;
+      oldInst.location = 'discard';
+      oldInst.zone = null;
+      oldInst.slot = null;
+      resetInstanceState(oldInst);
+      draft.players[oldOwner]!.discard.push(replaced);
+      owner.companion = null;
+      emit(ctx, { type: 'card_discarded', player: source.player, instanceId: replaced, cardId: oldCardId, from: 'companion' });
+      enqueueLeavePlay(draft, ctx, replaced, oldCardId, source.player, null, false, prevBurns, wasFlipped);
+    }
+    inst.controller = source.player;
+    inst.location = 'companion';
+    inst.zone = null;
+    inst.slot = null;
+    inst.playedTurn = draft.turn;
+    owner.companion = instanceId;
+    emit(ctx, { type: 'companion_played', player: source.player, instanceId, cardId: card.id, replacedInstanceId: replaced ?? null });
+    enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: source.player, replaced: Boolean(replaced) });
+    return true;
+  }
   const owner = player(draft, source.player);
   if (owner.eliminated) return false;
   const slot = card.type === 'building' ? 'building' : 'creature';
@@ -201,7 +230,12 @@ export const moveSelfGainActionIfFrozen: MechanicHandler = (draft, ctx, source, 
   const answer = choices?.[0];
   if (!answer || answer.kind !== 'landscape') throw new DomainError('invalid_choice', 'needs a landscape');
   const moved = moveCreature(draft, ctx, id, answer.player, answer.zone);
-  if (moved && land(draft, answer.player, answer.zone).frozen) {
+  if (!moved) return;
+  const opp = opponentZoneFor(draft, answer.player, answer.zone);
+  const anyFrozen =
+    land(draft, answer.player, answer.zone).frozen ||
+    Boolean(opp && land(draft, opp.player, opp.zone).frozen);
+  if (anyFrozen) {
     const p = player(draft, source.player);
     p.actions += 1;
   }

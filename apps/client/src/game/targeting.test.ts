@@ -462,4 +462,65 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
       });
     }
   });
+
+  it('filters creature asks by flipped state (Monica) and landType on additionalCost (Golden Jackal)', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const cReady = cards.find((c) => c.landType === 'corn')!;
+    const cSand = cards.find((c) => c.landType === 'sand')!;
+    view.players.p1!.zones[0]!.creature = makeCardView({ instanceId: 'cr-ready', cardId: cReady.id, flipped: false });
+    view.players.p1!.zones[1]!.creature = makeCardView({ instanceId: 'cr-flipped', cardId: cReady.id, flipped: true });
+    expect(validTargets(view, { kind: 'own_creature', filter: { flipped: true } }, null, [])).toEqual([
+      { kind: 'creature', instanceId: 'cr-flipped' },
+    ]);
+
+    view.myHand = [
+      makeCardView({ instanceId: 'h-corn', cardId: cReady.id }),
+      makeCardView({ instanceId: 'h-sand', cardId: cSand.id }),
+    ];
+    const jackal = cards.find((c) => c.id === 'golden-jackal-7fc3062')!;
+    const state = startForActive(view, 'floop', 'j-1', jackal.id)!;
+    expect(validTargets(view, state.asks[0]!, state.sourceInstanceId, [], state.asks)).toEqual([
+      { kind: 'card', instanceId: 'h-sand' },
+    ]);
+  });
+
+  it('auto-skips second discard ask in discardFromHandOrName when matching name is picked (Darren)', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    view.players.p1!.heroId = 'darren-the-ancient-sleeper-a528fe7';
+    const pumpkin = cards.find((c) => c.name.toLowerCase().includes('тыкв'))!;
+    view.myHand = [makeCardView({ instanceId: 'h-pump', cardId: pumpkin.id })];
+
+    const state = startForActive(view, 'hero_ability', null, 'darren-the-ancient-sleeper-a528fe7')!;
+    expect(state.asks.length).toBe(3);
+    const step1 = pick(view, state, { kind: 'card', instanceId: 'h-pump' });
+    expect(step1.accepted).toBe(true);
+    expect(step1.nextState?.asks[step1.nextState.askIndex]?.kind).toBe('landscape');
+  });
+
+  it('falls back to hero grant_ability active targets when flooping a vanilla creature (Finn)', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    view.players.p1!.heroId = 'finn-d429d3e';
+    const vanilla = cards.find((c) => c.type === 'creature' && !(c.abilities ?? []).some((a) => a.kind === 'active'))!;
+    view.players.p1!.zones[0]!.creature = makeCardView({ instanceId: 'v-1', cardId: vanilla.id });
+    const state = startForActive(view, 'floop', 'v-1', vanilla.id)!;
+    expect(state).not.toBeNull();
+    expect(state.asks[0]?.kind).toBe('any_creature');
+  });
+
+  it('supports opponent_landscape and lane_opponent_building target kinds', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const b = cards.find((c) => c.type === 'building')!;
+    view.players.p1!.zones[1]!.building = makeCardView({ instanceId: 'b-own', cardId: b.id });
+    view.players.p2!.zones[2]!.building = makeCardView({ instanceId: 'b-opp', cardId: b.id });
+
+    expect(validTargets(view, { kind: 'opponent_landscape' }, null, [])).toEqual([
+      { kind: 'landscape', player: 'p2', zone: 0 },
+      { kind: 'landscape', player: 'p2', zone: 1 },
+      { kind: 'landscape', player: 'p2', zone: 2 },
+      { kind: 'landscape', player: 'p2', zone: 3 },
+    ]);
+    expect(validTargets(view, { kind: 'lane_opponent_building' }, 'b-own', [])).toEqual([
+      { kind: 'creature', instanceId: 'b-opp' },
+    ]);
+  });
 });

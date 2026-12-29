@@ -227,7 +227,7 @@ export const cinnamonBunSwapHeal: MechanicHandler = (draft, ctx, source, _p, cho
 export const clarenceGhostDraw: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
   if (payload?.player !== source.player || !payload.cardId) return;
   const c = ctx.catalog.getCard(payload.cardId);
-  if (!c || (c.landType !== 'lava' && !/призрак/i.test(`${c.name} ${c.description ?? ''}`))) return;
+  if (!c || !/призрак/i.test(`${c.name} ${c.description ?? ''}`)) return;
   if (!oncePerTurn(draft, `clarence:${source.player}`)) return;
   drawCards(draft, ctx, source.player, 1);
 };
@@ -246,6 +246,7 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
         untilPlayer: source.player,
       });
       emit(ctx, { type: 'land_changed', player: landPick.player, zone: landPick.zone, change: 'flipped' });
+      enqueueTrigger(draft, ctx, 'on_flip', { player: landPick.player, zone: landPick.zone });
     }
     return;
   }
@@ -262,6 +263,7 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
       untilPlayer: source.player,
     });
     emit(ctx, { type: 'land_changed', player: opp, zone: idx, change: 'flipped' });
+    enqueueTrigger(draft, ctx, 'on_flip', { player: opp, zone: idx });
   }
 };
 
@@ -315,19 +317,19 @@ export const donJohnBurnFacing: MechanicHandler = (draft, ctx, source) => {
   if (!source.instanceId) return;
   const inst = instance(draft, source.instanceId);
   if (inst.location !== 'field' || inst.zone === null) return;
-  if (inst.bonusAttack > 0) {
-    inst.bonusAttack -= 1;
-    emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
-  }
+  if (inst.bonusAttack <= 0) return;
+  inst.bonusAttack -= 1;
+  emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
   const oppZ = opponentZoneFor(draft, inst.controller, inst.zone);
   const oppCid = oppZ ? draft.players[oppZ.player]?.zones[oppZ.zone]?.creature : null;
   if (oppCid) burnCreature(draft, ctx, oppCid, 1, source.player);
 };
 
-export const fernReplaceDiscount: MechanicHandler = (draft, _ctx, source, _p, _c, payload) => {
+export const fernReplaceDiscount: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
   if (payload?.player !== source.player || !payload.replaced) return;
+  if (payload.cardId && ctx.catalog.getCard(payload.cardId)?.type !== 'creature') return;
   if (!oncePerTurn(draft, `fern:${source.player}`)) return;
-  draft.armedFreePlays.push({ player: source.player, maxCost: 1, expiresTurn: draft.turn });
+  draft.armedFreePlays.push({ player: source.player, cardType: 'creature', exactCost: 1, expiresTurn: draft.turn });
 };
 
 export const flameKingBurnToTimeout: MechanicHandler = (draft, ctx, source) => {
@@ -356,11 +358,16 @@ export const flamePrincessMassBurn: MechanicHandler = (draft, ctx, source) => {
   }
 };
 
-export const footballDrawHeal: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+export const footballDrawHeal: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
   if (payload?.player !== source.player || !draft.activePlayers.includes(source.player)) return;
   const draws = draft.turnCounters[`draws:${source.player}`] ?? 0;
   draft.turnCounters[`draws:${source.player}`] = draws + 1;
   if (draws < 1) return;
+  const pick = choices?.find((c) => c.kind === 'creature');
+  if (pick?.kind === 'creature') {
+    healCreature(draft, ctx, pick.instanceId, 1);
+    return;
+  }
   const damaged = player(draft, source.player).zones.map((z) => z.creature).find((id) => id && draft.instances[id]!.damage > 0);
   if (damaged) healCreature(draft, ctx, damaged, 1);
 };
@@ -411,7 +418,7 @@ export const hotDogPrincessTurnBuff: MechanicHandler = (draft, ctx, source, _p, 
   if (payload?.player !== source.player) return;
   for (const z of player(draft, source.player).zones) {
     if (z.creature && draft.instances[z.creature]!.damage >= 5) {
-      addBonus(draft, ctx, z.creature, 1, 1);
+      addBonus(draft, ctx, z.creature, 1, 0);
     }
   }
 };
@@ -468,14 +475,15 @@ export const marshallLeeDeathPing: MechanicHandler = (draft, ctx, source, _p, ch
   if (opp) dealToPlayer(draft, ctx, opp, 1, null);
 };
 
-export const meMowMillTimeout: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+export const meMowMillTimeout: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
   if (!draft.activePlayers.includes(source.player) || !payload?.targetInstanceId) return;
   if (payload.amount !== 1) return;
   const targetInst = draft.instances[payload.targetInstanceId];
   if (!targetInst || targetInst.controller === source.player) return;
-  const srcKey = `memow:${payload.instanceId ?? 'any'}`;
-  if (!oncePerTurn(draft, srcKey)) return;
-  const opp = draft.players[targetInst.controller];
+  const targetKey = `memow:${payload.targetInstanceId}`;
+  if (!oncePerTurn(draft, targetKey)) return;
+  const pick = choices?.find((c) => c.kind === 'player');
+  const opp = draft.players[pick?.kind === 'player' ? pick.playerId : targetInst.controller];
   if (opp && opp.deck.length > 0) {
     const bottomId = opp.deck.pop()!;
     banishInstance(draft, ctx, bottomId);
@@ -588,7 +596,7 @@ export const prismoLandVarietyBuff: MechanicHandler = (draft, ctx, source, _p, c
   if (!oncePerTurn(draft, `prismo:${source.player}`)) return;
   const pick = choices?.find((c) => c.kind === 'creature');
   const ownCid = pick?.kind === 'creature' ? pick.instanceId : player(draft, source.player).zones.find((z) => z.creature)?.creature;
-  if (ownCid) addBonus(draft, ctx, ownCid, 1, 1);
+  if (ownCid) addBonus(draft, ctx, ownCid, 1, 0);
 };
 
 export const simonPetrikovIceDraw: MechanicHandler = (draft, ctx, source) => {
@@ -629,13 +637,15 @@ export const theLichSacrificeAction: MechanicHandler = (draft, ctx, source, _p, 
   emit(ctx, { type: 'actions_changed', player: source.player, actions: p.actions });
 };
 
-export const turtlePrincessPreventDamage: MechanicHandler = (draft, _ctx, _source, _p, choices) => {
+export const turtlePrincessPreventDamage: MechanicHandler = (draft, ctx, _source, _p, choices) => {
   const pick = choices?.find((c) => c.kind === 'creature');
   if (pick?.kind === 'creature') {
     const inst = instance(draft, pick.instanceId);
     if (inst.bonusAttack > 0) {
       inst.bonusAttack -= 1;
       inst.shield += 1;
+      emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
+      emit(ctx, { type: 'shield_changed', instanceId: inst.id, cardId: inst.cardId, shield: inst.shield });
     }
   }
 };

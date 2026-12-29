@@ -9,7 +9,8 @@ import { computeEff } from '../stats';
 import { opponentsOf, opponentZoneFor } from '../zones';
 import { pickRandom } from '../rng';
 import type { MatchState } from '../types';
-import { noteDiscard } from './effects';
+import { enqueueTrigger } from './dispatch';
+import { bumpCounter, noteDiscard } from './effects';
 import { bounceToHand } from './primitives';
 import { resolveTarget } from './resolve';
 import type { EffectSource, MechanicHandler } from './registry';
@@ -90,6 +91,9 @@ export const swapLanes: MechanicHandler = (
   const instA = instance(draft, source.instanceId);
   const instB = instance(draft, pick.instanceId);
   const allowOpponent = params?.opponent === true;
+  if (pick.instanceId === source.instanceId) {
+    throw new DomainError('invalid_choice', 'swap_lanes cannot swap a creature with itself');
+  }
   if (allowOpponent ? instB.controller === source.player : instB.controller !== source.player) {
     throw new DomainError('invalid_choice', allowOpponent ? 'swap_lanes needs an opponent creature' : 'swap_lanes needs an own creature');
   }
@@ -101,8 +105,14 @@ export const swapLanes: MechanicHandler = (
   zones[zoneB]!.creature = source.instanceId;
   instA.zone = zoneB;
   instB.zone = zoneA;
+  instA.movedThisTurn = true;
+  instB.movedThisTurn = true;
+  bumpCounter(draft, 'line_change', source.player);
+  bumpCounter(draft, 'line_change', source.player);
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: source.instanceId, fromZone: zoneA, toZone: zoneB });
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: pick.instanceId, fromZone: zoneB, toZone: zoneA });
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: source.instanceId, player: source.player, zone: zoneB });
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: pick.instanceId, player: source.player, zone: zoneA });
 };
 
 /**
@@ -171,7 +181,7 @@ export const grantRandomDiscardActive: MechanicHandler = (
   const p = player(draft, source.player);
   const candidates = p.discard.filter((id) => {
     const card = ctx.catalog.getCard(draft.instances[id]!.cardId);
-    return (card?.abilities ?? []).some((a) => a.kind === 'active');
+    return card?.type === 'creature' && (card.abilities ?? []).some((a) => a.kind === 'active');
   });
   const rolled = pickRandom(draft.rng, candidates);
   if (!rolled) return; // no discard creature has an active ability
@@ -239,7 +249,7 @@ export const discardTopDamage: MechanicHandler = (
   p.discard.push(topId);
   emit(ctx, { type: 'card_discarded', player: source.player, instanceId: topId, cardId: topInst.cardId, from: 'deck' });
   const cost = ctx.catalog.getCard(topInst.cardId)?.cost ?? 0;
-  for (const pid of draft.order) {
+  for (const pid of opponentsOf(draft, source.player)) {
     for (const zone of draft.players[pid]!.zones) {
       if (zone.creature) dealToCreature(draft, ctx, zone.creature, cost, source.instanceId);
     }
@@ -385,6 +395,9 @@ export const swapCreatures: MechanicHandler = (
   if (!a || !b || a.kind !== 'creature' || b.kind !== 'creature') {
     throw new DomainError('invalid_choice', 'swap_creatures needs two creature choices');
   }
+  if (a.instanceId === b.instanceId) {
+    throw new DomainError('invalid_choice', 'swap_creatures cannot swap a creature with itself');
+  }
   const instA = instance(draft, a.instanceId);
   const instB = instance(draft, b.instanceId);
   if (instA.controller !== instB.controller) {
@@ -398,8 +411,14 @@ export const swapCreatures: MechanicHandler = (
   zones[zb]!.creature = a.instanceId;
   instA.zone = zb;
   instB.zone = za;
+  instA.movedThisTurn = true;
+  instB.movedThisTurn = true;
+  bumpCounter(draft, 'line_change', instA.controller);
+  bumpCounter(draft, 'line_change', instB.controller);
   emit(ctx, { type: 'card_moved', player: instA.controller, instanceId: a.instanceId, fromZone: za, toZone: zb });
   emit(ctx, { type: 'card_moved', player: instA.controller, instanceId: b.instanceId, fromZone: zb, toZone: za });
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: a.instanceId, player: instA.controller, zone: zb });
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: b.instanceId, player: instB.controller, zone: za });
 };
 
 /** «Наноси урон выбранному существу, пока у него не останется 1 DEF» (Посох вуду). */
@@ -417,9 +436,13 @@ export const damageUntilDef: MechanicHandler = (
   if (!pick || pick.kind !== 'creature') throw new DomainError('invalid_choice', 'damage_until_def needs a creature');
   let guard = 100;
   while (guard-- > 0) {
-    const def = computeEff(draft, ctx, pick.instanceId).defense;
-    if (def <= floor) break;
+    const inst = instance(draft, pick.instanceId);
+    const remaining = computeEff(draft, ctx, pick.instanceId).defense - inst.damage;
+    if (remaining <= floor) break;
+    const before = inst.damage;
+    const beforeShield = inst.shield;
     dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+    if (inst.damage === before && inst.shield === beforeShield) break;
   }
 };
 

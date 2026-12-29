@@ -34,6 +34,12 @@
         {
           "kind": "while_on_land_type",
           "landType": "good"
+        },
+        {
+          "kind": "if_payload_other"
+        },
+        {
+          "kind": "if_payload_player_opponent"
         }
       ]
     }

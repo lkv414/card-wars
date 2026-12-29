@@ -21,23 +21,23 @@
       "trigger": "on_creature_attacks",
       "conditions": [
         {
-          "kind": "while_counter_at_most",
-          "counter": "creature_attack",
-          "max": 0
+          "kind": "if_payload_ally"
+        },
+        {
+          "kind": "if_payload_targets_creature"
         }
       ],
       "effect": {
-        "op": "grant_modifier",
-        "duration": "this_turn",
-        "modifier": {
-          "op": "attack_mod",
-          "target": {
-            "kind": "triggering_instance"
-          },
-          "amount": 1
-        }
+        "op": "stat_buff",
+        "target": {
+          "kind": "triggering_instance"
+        },
+        "stat": "attack",
+        "amount": 1,
+        "duration": "this_turn"
       },
-      "text": "Первое существо, которое атакует другое существо в ход твоей команды, получает +1 к атаке в этот ход."
+      "text": "Первое существо, которое атакует другое существо в ход твоей команды, получает +1 к атаке в этот ход.",
+      "oncePerTurn": true
     }
   ]
 }

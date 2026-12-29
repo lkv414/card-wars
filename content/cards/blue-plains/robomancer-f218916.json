@@ -27,7 +27,7 @@
         "amount": {
           "kind": "per_counter",
           "counter": "line_change",
-          "scope": "own",
+          "scope": "all",
           "amount": 1
         },
         "duration": "aura"

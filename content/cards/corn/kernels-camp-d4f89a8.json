@@ -25,7 +25,10 @@
         },
         "stat": "attack",
         "amount": 1,
-        "duration": "aura"
+        "duration": "aura",
+        "filter": {
+          "exactCost": 1
+        }
       },
       "text": "Существа под твоим контролем за 1 действие в этой зоне получают +1 к атаке."
     },
@@ -38,7 +41,10 @@
         },
         "stat": "defense",
         "amount": 1,
-        "duration": "aura"
+        "duration": "aura",
+        "filter": {
+          "exactCost": 1
+        }
       },
       "text": "Существа под твоим контролем за 1 действие в этой зоне получают +1 к защите."
     }

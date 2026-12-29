@@ -1,5 +1,5 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
+import { dealToCreature, dealToPlayer, healPlayer as damageHealPlayer, resetInstanceState } from '../damage';
 import { rngNext } from '../rng';
 import type { MatchState, PlayerId } from '../types';
 import type { Ctx } from '../util';
@@ -58,14 +58,7 @@ export function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string)
 }
 
 export function healPlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, amount: number): number {
-  const p = player(draft, playerId);
-  const healed = Math.min(amount, p.maxLives - p.lives);
-  if (healed > 0) {
-    p.lives += healed;
-    emit(ctx, { type: 'lives_changed', player: playerId, delta: healed, lives: p.lives });
-    enqueueTrigger(draft, ctx, 'on_heal', { player: playerId, amount: healed });
-  }
-  return healed;
+  return damageHealPlayer(draft, ctx, playerId, amount);
 }
 
 export function freezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, zone: number): boolean {
@@ -234,6 +227,7 @@ export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: strin
     emit(ctx, { type: 'card_removed', player: ctrl, instanceId: extraId, cardId: extra.cardId });
   }
   emit(ctx, { type: 'card_removed', player: ctrl, instanceId: instId, cardId: inst.cardId });
+  enqueueTrigger(draft, ctx, 'on_timeout', { player: ctrl, instanceId: instId, cardId: inst.cardId });
   if (wasOnField) {
     enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone, wasMuted, prevBurns, wasFlipped);
   }

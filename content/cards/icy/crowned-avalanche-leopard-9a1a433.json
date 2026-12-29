@@ -21,6 +21,27 @@
       "trigger": "on_enters_play",
       "mechanic": "crowned_avalanche_leopard",
       "text": "Когда коронованный лавинопард входит в игру, заморозь обе земли в этой зоне. Когда коронованный лавинопард выходит из игры, ты можешь сбросить жетон мороза с выбранной земли под твоим контролем."
+    },
+    {
+      "kind": "passive",
+      "trigger": "on_leave_play",
+      "optional": true,
+      "targets": [
+        {
+          "kind": "own_landscape",
+          "filter": {
+            "zoneToken": true
+          }
+        }
+      ],
+      "effect": {
+        "op": "remove_token",
+        "target": {
+          "kind": "choice",
+          "index": 0
+        }
+      },
+      "text": "Когда коронованный лавинопард выходит из игры, ты можешь сбросить жетон мороза с выбранной земли под твоим контролем."
     }
   ]
 }

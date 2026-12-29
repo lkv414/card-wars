@@ -25,9 +25,6 @@
       "mechanic": "flaming_dilo_burn_by_atk",
       "targets": [
         {
-          "kind": "own_hand_card"
-        },
-        {
           "kind": "any_creature"
         }
       ],

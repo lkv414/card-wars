@@ -18,27 +18,40 @@
   "abilities": [
     {
       "kind": "active",
-      "additionalCost": {
-        "discardFromHand": 1
-      },
       "conditions": [
         {
           "kind": "while_own_turn"
         }
       ],
-      "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "this_creature"
+      "effect": [
+        {
+          "op": "discard_chosen",
+          "card": {
+            "kind": "choice",
+            "index": 0
+          },
+          "from": "own_hand"
         },
-        "stat": "attack",
-        "amount": {
-          "kind": "chosen_card_cost",
-          "index": 0
-        },
-        "duration": "permanent"
-      },
-      "text": "Сбрось карту >>> Геокрок получает +Х к атаке в этом ходу, где Х - стоимость сброшенной карты. (Используй только 1 раз за твой ход.)"
+        {
+          "op": "stat_buff",
+          "target": {
+            "kind": "this_creature"
+          },
+          "stat": "attack",
+          "amount": {
+            "kind": "chosen_card_cost",
+            "index": 0
+          },
+          "duration": "this_turn"
+        }
+      ],
+      "text": "Сбрось карту >>> Геокрок получает +Х к атаке в этом ходу, где Х - стоимость сброшенной карты. (Используй только 1 раз за твой ход.)",
+      "maxUsesPerTurn": 1,
+      "targets": [
+        {
+          "kind": "own_hand_card"
+        }
+      ]
     }
   ]
 }

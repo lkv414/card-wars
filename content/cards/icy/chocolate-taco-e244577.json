@@ -21,7 +21,8 @@
       "trigger": "start_of_battle_phase",
       "conditions": [
         {
-          "kind": "while_lane_ice_token"
+          "kind": "while_lane_ice_token",
+          "min": 1
         }
       ],
       "mechanic": "damage_each_creature_of_player",

@@ -34,8 +34,10 @@ export interface TargetAsk {
   filter?: {
     ready?: boolean;
     flipped?: boolean;
+    frozen?: boolean;
     undamaged?: boolean;
     zoneToken?: boolean;
+    excludeSelf?: boolean;
     landType?: string;
     /** Тип и стоимость карты (выбор из сброса). */
     cardType?: string;
@@ -55,6 +57,8 @@ export interface TargetAsk {
   tokenRemoval?: TokenRemovalAskSpec;
   /** True for asks generated from ability additionalCost (not effect targets). */
   isAdditionalCost?: boolean;
+  /** Metadata for `discardFromHandOrName`: skip remaining cost asks when picked card matches name. */
+  orNameSkip?: { name: string; skipCount: number };
 }
 
 export interface TargetingState {
@@ -180,6 +184,7 @@ function landPassesFilter(view: PlayerView, choice: TargetChoice, filter: Target
   if (!land) return false;
   if (filter.ready && land.flipped) return false;
   if (filter.flipped !== undefined && Boolean(land.flipped) !== filter.flipped) return false;
+  if (filter.frozen !== undefined && Boolean(land.frozen) !== filter.frozen) return false;
   if (filter.landType && (land.flipped || land.type !== filter.landType)) return false;
   if (filter.zoneToken && land.iceTokens <= 0) return false;
   return true;
@@ -195,9 +200,14 @@ function discardCardPasses(cardId: string, filter: NonNullable<TargetAsk['filter
   if (!card) return false;
   if (filter.cardType && card.type !== filter.cardType) return false;
   if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
+  if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(cardId)) return false;
   if (filter.landType && card.landType !== filter.landType) return false;
-  if (filter.nameContains && !card.name.toLowerCase().includes(filter.nameContains.toLowerCase())) return false;
+  if (filter.nameContains) {
+    const name = card.name.toLowerCase();
+    const patterns = filter.nameContains.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (!patterns.some((pat) => name.includes(pat))) return false;
+  }
   return true;
 }
 
@@ -223,6 +233,21 @@ export function validTargets(
     if (!askFilter) return true;
     if (candidate.kind !== 'creature') return true;
     const instanceId = candidate.instanceId;
+    if (askFilter.excludeSelf && sourceInstanceId && instanceId === sourceInstanceId) return false;
+    if (askFilter.flipped !== undefined && findFlipped(view, instanceId) !== askFilter.flipped) return false;
+    if (askFilter.zoneToken) {
+      let onToken = false;
+      for (const pid of view.order) {
+        const p = view.players[pid];
+        if (!p) continue;
+        const zIdx = p.zones.findIndex((z) => z.creature?.instanceId === instanceId);
+        if (zIdx >= 0) {
+          onToken = (p.lands[zIdx]?.iceTokens ?? 0) > 0;
+          break;
+        }
+      }
+      if (!onToken) return false;
+    }
     const cardId = findCardId(view, instanceId);
     if (!cardId) return true;
     if (askFilter.ready) {
@@ -315,6 +340,13 @@ export function validTargets(
         }
         return true;
       });
+    case 'opponent_landscape':
+      return view.order
+        .filter((pid) => isOpponent(view, pid))
+        .flatMap((pid) =>
+          view.players[pid]!.lands.map((_land, zone) => ({ kind: 'landscape' as const, player: pid, zone })),
+        )
+        .filter((l) => landPassesFilter(view, l, ask.filter));
     case 'adjacent_creature': {
       const lane = laneIndex(view, sourceInstanceId, collected);
       if (lane === null) return [];
@@ -370,6 +402,15 @@ export function validTargets(
             instanceId: b.instanceId,
           })),
         )
+        .filter((c) => passes(c));
+    }
+    case 'lane_opponent_building': {
+      const lane = laneOf(view, sourceInstanceId, collected);
+      if (!lane) return [];
+      const opp = opponentZoneForView(view, lane.player, lane.zone);
+      if (!opp) return [];
+      return zoneBuildings(view.players[opp.player]?.zones[opp.zone])
+        .map((b) => ({ kind: 'creature' as const, instanceId: b.instanceId }))
         .filter((c) => passes(c));
     }
     case 'own_hand_card': {
@@ -529,17 +570,24 @@ export function buildCommand(base: Command, collected: TargetChoice[]): Command 
 
 interface AdditionalCostSpec {
   discardFromHand?: number;
+  landType?: string;
   destroyOwnCreature?: number;
   destroyOwnBuilding?: number;
   floopOwnCreature?: number;
   discardFromHandName?: string;
+  discardFromHandOrName?: { count: number; nameCount: number; name: string };
 }
 
 function buildAdditionalCostAsks(cost: AdditionalCostSpec | undefined): TargetAsk[] {
   if (!cost) return [];
   const asks: TargetAsk[] = [];
   for (let i = 0; i < (cost.discardFromHand ?? 0); i++) {
-    asks.push({ kind: 'own_hand_card', label: 'Сбросьте карту с руки', isAdditionalCost: true });
+    asks.push({
+      kind: 'own_hand_card',
+      ...(cost.landType ? { filter: { landType: cost.landType } } : {}),
+      label: cost.landType ? 'Сбросьте подходящую карту с руки' : 'Сбросьте карту с руки',
+      isAdditionalCost: true,
+    });
   }
   if (cost.discardFromHandName) {
     asks.push({
@@ -548,6 +596,22 @@ function buildAdditionalCostAsks(cost: AdditionalCostSpec | undefined): TargetAs
       label: `Сбросьте карту со словом «${cost.discardFromHandName}»`,
       isAdditionalCost: true,
     });
+  }
+  if (cost.discardFromHandOrName) {
+    const orSpec = cost.discardFromHandOrName;
+    for (let i = 0; i < orSpec.count; i++) {
+      asks.push({
+        kind: 'own_hand_card',
+        label:
+          i === 0
+            ? `Сбросьте ${orSpec.count} карты или ${orSpec.nameCount} карту со словом «${orSpec.name}»`
+            : 'Сбросьте вторую карту с руки',
+        isAdditionalCost: true,
+        ...(i === 0 && orSpec.count > orSpec.nameCount
+          ? { orNameSkip: { name: orSpec.name, skipCount: orSpec.count - orSpec.nameCount } }
+          : {}),
+      });
+    }
   }
   for (let i = 0; i < (cost.destroyOwnCreature ?? 0); i++) {
     asks.push({ kind: 'own_creature', label: 'Уничтожьте своё существо (цена)', isAdditionalCost: true });
@@ -636,12 +700,27 @@ export function startForActive(
   zone?: number,
   unfreezeWith?: string,
 ): TargetingState | null {
-  const fullAbility =
+  let fullAbility =
     kind === 'hero_ability'
       ? catalog.getHero(cardId)?.ability
       : kind === 'floop'
         ? catalog.getCard(cardId)?.abilities?.find((a) => a.kind === 'active')
         : catalog.getCard(cardId)?.abilities?.find((a) => a.trigger === 'on_cast');
+  if (!fullAbility && kind === 'floop') {
+    const heroId = view.players[view.me]?.heroId;
+    const hero = heroId ? catalog.getHero(heroId) : undefined;
+    const heroAbs = [
+      ...(hero?.ability ? [hero.ability] : []),
+      ...((hero as { abilities?: NonNullable<typeof hero>['ability'][] } | undefined)?.abilities ?? []),
+    ];
+    for (const hAb of heroAbs) {
+      const eff = hAb?.effect;
+      if (eff && !Array.isArray(eff) && eff.op === 'grant_ability' && eff.ability?.kind === 'active') {
+        fullAbility = eff.ability;
+        break;
+      }
+    }
+  }
   if (!fullAbility) return null;
   const sourceName = kind === 'hero_ability'
     ? catalog.getHero(cardId)?.name
@@ -952,10 +1031,19 @@ export function pick(
   }
 
   const collected = [...state.collected, candidate];
-  if (state.askIndex + 1 < state.asks.length) {
+  let nextIdx = state.askIndex + 1;
+  if (ask.orNameSkip && candidate.kind === 'card') {
+    const pickedCardId = findCardId(view, candidate.instanceId);
+    const name = (pickedCardId ? catalog.getCard(pickedCardId)?.name : undefined)?.toLowerCase() ?? '';
+    const patterns = ask.orNameSkip.name.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (patterns.some((pat) => name.includes(pat))) {
+      nextIdx += ask.orNameSkip.skipCount;
+    }
+  }
+  if (nextIdx < state.asks.length) {
     return {
       accepted: true,
-      nextState: { ...state, askIndex: state.askIndex + 1, collected },
+      nextState: { ...state, askIndex: nextIdx, collected },
     };
   }
   return { accepted: true, command: buildCommand(state.base as Command, collected) };

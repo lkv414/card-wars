@@ -251,7 +251,8 @@ export function handlePlayCard(
   }
   // Помеченное действие (lsp_card_17, docs §H16): существо именно в эту зону.
   if (card.type === 'creature' && (p.earmarkedActions ?? []).some((e) => e.zone === zone) && p.actions < effectiveCost) {
-    p.earmarkedActions = (p.earmarkedActions ?? []).filter((e) => e.zone !== zone);
+    const emIdx = (p.earmarkedActions ?? []).findIndex((e) => e.zone === zone);
+    if (emIdx >= 0) p.earmarkedActions!.splice(emIdx, 1);
     p.actions += 1;
   }
   if (p.actions < effectiveCost) {
@@ -274,6 +275,11 @@ export function handlePlayCard(
         throw new DomainError('wrong_phase', 'play conditions not met');
       }
     }
+  }
+
+  // Ограничения чужих полей (Няш-мяш, docs §H15): проверяется для всех типов карт.
+  if (playRestricted(draft, ctx, playerId, card.cost ?? 0)) {
+    throw new DomainError('condition_not_met', 'play is restricted by an opposing card');
   }
 
   if (card.type === 'companion') {
@@ -351,6 +357,7 @@ export function handlePlayCard(
       const nextLives = currentLives(draft, playerId) - costSpec.payLife;
       setLives(draft, playerId, nextLives);
       emit(ctx, { type: 'lives_changed', player: playerId, delta: -costSpec.payLife, lives: nextLives });
+      enqueueTrigger(draft, ctx, 'on_lives_changed', { player: playerId, amount: -costSpec.payLife });
     }
     p.actions -= effectiveCost;
     for (const pickId of handPicks) {
@@ -523,6 +530,7 @@ export function handlePlayCard(
     const nextLives = currentLives(draft, playerId) - fieldCostSpec.payLife;
     setLives(draft, playerId, nextLives);
     emit(ctx, { type: 'lives_changed', player: playerId, delta: -fieldCostSpec.payLife, lives: nextLives });
+    enqueueTrigger(draft, ctx, 'on_lives_changed', { player: playerId, amount: -fieldCostSpec.payLife });
   }
   for (const pickId of fieldHandPicks) {
     const pickInst = instance(draft, pickId);
@@ -552,6 +560,7 @@ export function handlePlayCard(
   let replacedBurns = 0;
   let replacedWasFlipped = false;
   let replacedWasMuted = false;
+  let replacedLinkedLand: { player: PlayerId; zone: number } | undefined;
   if (replaced) {
     const oldInst = instance(draft, replaced);
     if (oldInst.flipped) {
@@ -564,6 +573,7 @@ export function handlePlayCard(
     replacedBurns = oldInst.burnTokens ?? 0;
     replacedWasFlipped = oldInst.flipped;
     replacedWasMuted = muted.has(replaced);
+    replacedLinkedLand = oldInst.linkedLand ? { ...oldInst.linkedLand } : undefined;
 
     if (slot === 'creature' && hasAbsorbKeyword(ctx, oldInst, replacedWasMuted)) {
       // Поглощение (PDF): stack old creature under new creature; transfer ATK/DEF, damage, shield, burn; lose old text.
@@ -641,9 +651,9 @@ export function handlePlayCard(
     if (card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', playerId);
   }
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, zone, replaced: Boolean(replaced) });
-  enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone });
+  enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone, replaced: Boolean(replaced) });
   if (replaced) {
-    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, replacedWasMuted, replacedBurns, replacedWasFlipped);
+    enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, replacedWasMuted, replacedBurns, replacedWasFlipped, replacedLinkedLand);
   }
   afterEffects(draft, ctx);
 }

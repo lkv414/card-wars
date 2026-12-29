@@ -18,12 +18,27 @@
   "abilities": [
     {
       "kind": "active",
-      "mechanic": "heal_or_damage_lane",
       "params": {
         "amount": 1
       },
       "text": "ФЛЮП >>> Сними 1 урон с твоего существа в этой зоне или нанеси 1 урон твоему существу в этой зоне.",
-      "cost": 0
+      "cost": 0,
+      "targets": [
+        {
+          "kind": "heal_or_damage"
+        }
+      ],
+      "effect": {
+        "op": "heal_or_damage",
+        "target": {
+          "kind": "this_lane_own_creature"
+        },
+        "mode": {
+          "kind": "choice",
+          "index": 0
+        },
+        "amount": 1
+      }
     }
   ]
 }

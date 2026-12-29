@@ -29,7 +29,7 @@
       },
       "targets": [
         {
-          "kind": "opponent_creature",
+          "kind": "any_creature",
           "filter": {
             "zoneToken": true
           }

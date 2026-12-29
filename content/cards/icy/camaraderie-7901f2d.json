@@ -28,6 +28,9 @@
         },
         {
           "kind": "if_payload_other"
+        },
+        {
+          "kind": "if_payload_to_player"
         }
       ],
       "effect": {

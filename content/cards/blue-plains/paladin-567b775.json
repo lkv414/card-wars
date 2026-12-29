@@ -21,7 +21,7 @@
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "each_own_creature_moved_this_turn"
+          "kind": "each_creature_moved_this_turn"
         },
         "stat": "attack",
         "amount": 3,

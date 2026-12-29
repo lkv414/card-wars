@@ -101,7 +101,9 @@ export function computeCombatForecast(
           attackPowerMod += mod.atkBonusPerAdjacentEnemy * adjacentEnemies;
         }
       }
-      if (mod.emptyLane && defenderId) continue;
+      if (mod.emptyLane) {
+        if (defenderId || (state.turnCounters[`empty_lane_attack:${playerId}`] ?? 0) > 0) continue;
+      }
       if (mod.face) faceDamage = true;
       if (mod.atkBonus) attackPowerMod += mod.atkBonus;
       if (mod.multiplier) attackPowerMod *= mod.multiplier;
@@ -393,7 +395,10 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
               attackPowerMod += mod.atkBonusPerAdjacentEnemy * adjacentEnemies;
             }
           }
-          if (mod.emptyLane && defenderInstanceId) continue;
+          if (mod.emptyLane) {
+            if (defenderInstanceId || (draft.turnCounters[`empty_lane_attack:${strikeInstance.controller}`] ?? 0) > 0) continue;
+            bumpCounter(draft, 'empty_lane_attack', strikeInstance.controller);
+          }
           if (mod.face) faceDamage = true;
           if (mod.atkBonus) attackPowerMod += mod.atkBonus;
           if (mod.multiplier) attackPowerMod *= mod.multiplier;
@@ -410,6 +415,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
               instanceId: strikeId,
               player: strikeInstance.controller,
               targetPlayer: target.player,
+              zone: strikeInstance.zone,
               amount: attackPowerMod,
             });
           }
@@ -434,6 +440,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
               instanceId: strikeId,
               player: strikeInstance.controller,
               targetPlayer: target.player,
+              zone: strikeInstance.zone,
               amount: attackPowerMod,
             });
           }
@@ -443,6 +450,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
               instanceId: defenderInstanceId,
               player: instance(draft, defenderInstanceId).controller,
               targetInstanceId: strikeId,
+              zone: instance(draft, defenderInstanceId).zone,
               amount: retaliation,
             });
           }
@@ -475,6 +483,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
                 instanceId: strikeId,
                 player: strikeInstance.controller,
                 targetInstanceId: defenderInstanceId,
+                zone: strikeInstance.zone,
                 amount: attackPowerMod,
               });
             }
@@ -501,6 +510,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
                 instanceId: defenderInstanceId,
                 player: instance(draft, defenderInstanceId).controller,
                 targetInstanceId: strikeId,
+                zone: instance(draft, defenderInstanceId).zone,
                 amount: retaliation,
               });
             }
@@ -513,6 +523,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
               instanceId: strikeId,
               player: strikeInstance.controller,
               targetPlayer: target.player,
+              zone: strikeInstance.zone,
               amount: attackPowerMod,
             });
           }

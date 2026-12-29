@@ -11,7 +11,8 @@ import { isActive } from '../zones';
 import { isFirstRoundRestricted } from './turn';
 import { runAbilityDirect } from '../mechanics/dispatch';
 import { conditionsHold } from '../mechanics/modifiers';
-import { validateChoices } from '../mechanics/resolve';
+import { hasLegalChoice, validateChoices } from '../mechanics/resolve';
+import { enqueueTrigger } from '../mechanics/dispatch';
 import type { TargetChoice } from '../mechanics/types';
 
 /**
@@ -52,6 +53,10 @@ export function handleHeroAbility(
 
   const useKey = `${playerId}:hero:${abilityIndex}`;
   const legacyKey = `${playerId}:hero:0`;
+  const p = player(draft, playerId);
+  if (ability.oncePerGame && (p.heroOncePerGameUsed || draft.abilityUses[useKey] !== undefined)) {
+    throw new DomainError('ability_already_used', 'hero ability is once per game');
+  }
   if (ability.oncePerTurn && (draft.abilityUses[useKey] === draft.turn || draft.abilityUses[legacyKey] === draft.turn)) {
     throw new DomainError('ability_already_used', 'hero ability is once per turn');
   }
@@ -59,7 +64,6 @@ export function handleHeroAbility(
     throw new DomainError('ability_already_used', `ability is limited to ${ability.maxUsesPerTurn} uses per turn`);
   }
 
-  const p = player(draft, playerId);
   const cost = ability.cost ?? 0;
   if (p.actions < cost) {
     throw new DomainError('insufficient_actions', `hero ability costs ${cost} actions`);
@@ -85,6 +89,16 @@ export function handleHeroAbility(
   if ((!interactiveArray || hasPrecollectedTargets) && declaredAsks.length > 0) {
     validateChoices(draft, ctx, { player: playerId, instanceId: null }, declaredAsks, allTargets.slice(costCount));
   }
+  if (
+    interactiveArray &&
+    !hasPrecollectedTargets &&
+    declaredAsks.length > 0 &&
+    !['revealed_card', 'peek_card', 'choose_option'].includes(declaredAsks[0]!.kind)
+  ) {
+    if (!hasLegalChoice(draft, ctx, { player: playerId, instanceId: null }, declaredAsks, [])) {
+      throw new DomainError('invalid_target', 'no legal target available for hero ability');
+    }
+  }
   // Условие до оплаты (docs/MECHANICS-V2.md §6).
   if (ability.conditions && ability.conditions.length > 0 && !conditionsHold(draft, ctx, { player: playerId, instanceId: null }, ability.conditions, undefined)) {
     throw new DomainError('condition_not_met', 'ability conditions are not met');
@@ -95,6 +109,7 @@ export function handleHeroAbility(
     const nextLives = currentLives(draft, playerId) - ability.additionalCost.payLife;
     setLives(draft, playerId, nextLives);
     emit(ctx, { type: 'lives_changed', player: playerId, delta: -ability.additionalCost.payLife, lives: nextLives });
+    enqueueTrigger(draft, ctx, 'on_lives_changed', { player: playerId, amount: -ability.additionalCost.payLife });
   }
   for (const pickId of handPicks) {
     const pickInst = instance(draft, pickId);
@@ -123,6 +138,10 @@ export function handleHeroAbility(
     cardId: null,
     abilityIndex,
   });
+  if (ability.oncePerGame) {
+    p.heroOncePerGameUsed = true;
+    draft.abilityUses[useKey] = draft.turn;
+  }
   if (ability.oncePerTurn) {
     draft.abilityUses[useKey] = draft.turn;
     draft.abilityUses[legacyKey] = draft.turn;

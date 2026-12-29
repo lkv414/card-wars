@@ -20,6 +20,14 @@
       {
         "kind": "creature_or_player"
       }
+    ],
+    "conditions": [
+      {
+        "kind": "while_own_turn"
+      },
+      {
+        "kind": "if_payload_player_self"
+      }
     ]
   }
 }

@@ -25,7 +25,7 @@
         },
         {
           "op": "resolve_revealed",
-          "to": "deck_bottom",
+          "to": "hand",
           "rest": "discard",
           "target": {
             "kind": "choice",

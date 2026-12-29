@@ -27,6 +27,7 @@
     "conditions": [
       {
         "kind": "while_distinct_lands",
+        "min": 1,
         "max": 1
       }
     ],

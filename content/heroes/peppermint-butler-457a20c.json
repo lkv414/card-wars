@@ -20,6 +20,11 @@
       {
         "kind": "opponent_creature"
       }
+    ],
+    "conditions": [
+      {
+        "kind": "if_payload_creature"
+      }
     ]
   }
 }

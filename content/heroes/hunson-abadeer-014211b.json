@@ -19,7 +19,10 @@
     "oncePerTurn": true,
     "targets": [
       {
-        "kind": "landscape"
+        "kind": "landscape",
+        "filter": {
+          "frozen": false
+        }
       }
     ]
   }

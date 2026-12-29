@@ -112,7 +112,7 @@ export function auraContributions(
           }
           break;
         case 'spicy_palace_lane_buff':
-          if (targetInst.controller === source.player && srcInst && targetInst.zone === srcInst.zone) {
+          if (draft.activePlayers.includes(source.player) && targetInst.controller === source.player && srcInst && targetInst.zone === srcInst.zone) {
             const nonLava = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'lava').length;
             if (nonLava >= 2) out.push({ stat: 'attack', amount: 2 });
           }
@@ -131,7 +131,7 @@ export function auraContributions(
           }
           break;
         case 'corn_siegezebra_double_damage':
-          if (source.instanceId === forInstanceId) {
+          if (source.instanceId === forInstanceId && draft.activePlayers.includes(source.player)) {
             const nonCorn = draft.turnPlayedCardIds.filter((cid) => ctx.catalog.getCard(cid)?.landType !== 'corn').length;
             if (nonCorn >= 2) out.push({ stat: 'attack', amount: 0, multiplier: 2 });
           }
@@ -162,8 +162,26 @@ export function auraContributions(
           }
           break;
         case 'ice_queen_aura':
-          if (targetInst.controller === source.player && !draft.activePlayers.includes(source.player) && targetInst.damage === 0) {
+          if (
+            targetInst.controller === source.player &&
+            opponentsOf(draft, source.player).some((pid) => draft.activePlayers.includes(pid)) &&
+            targetInst.damage === 0
+          ) {
             out.push({ stat: 'attack', amount: 1 });
+          }
+          break;
+        case 'howling_wanderer_hero_tokens':
+          if (source.instanceId === forInstanceId) {
+            const tokens = (p.heroIceTokens ?? 0) + (p.burnTokens ?? 0) + (p.heroCounters ?? 0);
+            if (tokens > 0) out.push({ stat: 'attack', amount: tokens });
+          }
+          break;
+        case 'night_owl_hand_penalty':
+          if (source.instanceId === forInstanceId) {
+            const cardsInOtherHands = alivePlayerIds(draft)
+              .filter((pid) => pid !== source.player)
+              .reduce((sum, pid) => sum + draft.players[pid]!.hand.length, 0);
+            if (cardsInOtherHands > 0) out.push({ stat: 'attack', amount: -cardsInOtherHands, floorAttack: 0 });
           }
           break;
       }
@@ -175,6 +193,7 @@ export function auraContributions(
     const targets = resolveTarget(draft, ctx, effect.target, source, undefined);
     for (const target of targets) {
       if (target.kind !== 'creature' || target.instanceId !== forInstanceId) continue;
+      if (effect.excludeSelf && target.instanceId === source.instanceId) continue;
       if (effect.filter && !targetMatchesFilter(draft, ctx, source, target.instanceId, effect.filter)) continue;
       if (!conditionsHold(draft, ctx, source, ability.conditions, target.instanceId)) continue;
       // Conditions of the effect itself, per candidate (Мисс Пушинка, Кукурузный чемпион).
@@ -622,9 +641,11 @@ export function conditionsHold(
         break;
       }
       case 'if_payload_creature': {
-        if (!payload?.instanceId) return false;
-        const inst = draft.instances[payload.instanceId];
-        if (!inst || inst.slot !== 'creature') return false;
+        if (!payload?.instanceId && !payload?.cardId) return false;
+        const inst = payload.instanceId ? draft.instances[payload.instanceId] : undefined;
+        if (inst?.slot === 'creature') break;
+        const cardId = payload.cardId ?? inst?.cardId;
+        if (!cardId || ctx.catalog.getCard(cardId)?.type !== 'creature') return false;
         break;
       }
       case 'if_payload_enemy_creature': {
@@ -648,7 +669,10 @@ export function conditionsHold(
         if (!payload?.targetInstanceId || payload.targetInstanceId !== source.instanceId) return false;
         break;
       case 'if_payload_player_opponent':
-        if (!payload?.player || payload.player === source.player) return false;
+        if (!payload?.player || !opponentsOf(draft, source.player).includes(payload.player)) return false;
+        break;
+      case 'if_payload_target_self_player':
+        if (!payload?.targetPlayer || payload.targetPlayer !== source.player) return false;
         break;
       case 'while_zone_ice_token': {
         // Для аур/триггеров — зона источника; для розыгрыша есть отдельный
@@ -712,9 +736,32 @@ export function conditionsHold(
         break;
       }
       case 'if_discard_count':
-      case 'while_discard_count':
-        if (p.discard.length < cond.min) return false;
+      case 'while_discard_count': {
+        const count =
+          cond.kind === 'if_discard_count' && cond.cardType
+            ? p.discard.filter((id) => ctx.catalog.getCard(draft.instances[id]?.cardId ?? '')?.type === cond.cardType).length
+            : p.discard.length;
+        if (count < cond.min) return false;
         break;
+      }
+      case 'while_hand_at_most':
+        if (p.hand.length > cond.max) return false;
+        break;
+      case 'while_no_duplicate_land_types': {
+        const seen = new Set<string>();
+        for (const l of p.lands) {
+          if (l.flipped) continue;
+          if (seen.has(l.type)) return false;
+          seen.add(l.type);
+        }
+        break;
+      }
+      case 'while_discard_contains_self_card_id': {
+        const selfCardId = source.instanceId ? draft.instances[source.instanceId]?.cardId : undefined;
+        if (!selfCardId) return false;
+        if (!p.discard.some((id) => draft.instances[id]?.cardId === selfCardId)) return false;
+        break;
+      }
       case 'while_undamaged': {
         const id = cond.scope === 'self' ? source.instanceId : targetInstanceId;
         // Target-scoped conditions are checked per candidate later; without a
@@ -773,12 +820,13 @@ export function conditionsHold(
         break;
       case 'if_payload_zone_matches_self': {
         const src = source.instanceId ? instance(draft, source.instanceId) : null;
-        if (!src || src.zone === null || payload?.zone === undefined || payload.zone === null || !payload.player) return false;
+        const pZone = payload?.zone ?? (payload?.instanceId ? draft.instances[payload.instanceId]?.zone ?? undefined : undefined);
+        if (!src || src.zone === null || pZone === undefined || pZone === null || !payload?.player) return false;
         if (payload.player === source.player) {
-          if (payload.zone !== src.zone) return false;
+          if (pZone !== src.zone) return false;
         } else {
           const opp = opponentZoneFor(draft, source.player, src.zone);
-          if (!opp || opp.player !== payload.player || opp.zone !== payload.zone) return false;
+          if (!opp || opp.player !== payload.player || opp.zone !== pZone) return false;
         }
         break;
       }
@@ -885,7 +933,7 @@ export function conditionsHold(
         let tokens = p.lands[src.zone]?.iceTokens ?? 0;
         const opp = opponentZoneFor(draft, source.player, src.zone);
         if (opp) tokens += draft.players[opp.player]!.lands[opp.zone]?.iceTokens ?? 0;
-        if (tokens < cond.min) return false;
+        if (tokens < (cond.min ?? 1)) return false;
         break;
       }
       case 'while_zone_has_flipped_creature': {
@@ -1018,10 +1066,7 @@ export function conditionsHold(
         const id = source.instanceId;
         if (!id) return false;
         const inst = instance(draft, id);
-        const turnBonus = draft.turnBuffs
-          .filter((b) => b.instanceId === id && b.stat === 'attack')
-          .reduce((sum, b) => sum + b.amount, 0);
-        if (inst.bonusAttack + turnBonus < (cond.min ?? 1)) return false;
+        if (inst.bonusAttack < (cond.min ?? 1)) return false;
         break;
       }
       case 'if_option': {
@@ -1072,8 +1117,13 @@ export function resolveStatAmount(
   if (amount.kind === 'payload_damage') return payload?.amount ?? 0;
   const p = draft.players[source.player]!;
   switch (amount.kind) {
-    case 'per_discard':
+    case 'per_discard': {
+      if (amount.where === 'opponent') {
+        const maxOpp = Math.max(0, ...opponentsOf(draft, source.player).map((oid) => draft.players[oid]!.discard.length));
+        return Math.floor(maxOpp / amount.every) * amount.amount;
+      }
       return Math.floor(p.discard.length / amount.every) * amount.amount;
+    }
     case 'per_damage': {
       if (!source.instanceId) return 0;
       return instance(draft, source.instanceId).damage * amount.amount;
@@ -1100,7 +1150,7 @@ export function resolveStatAmount(
         : undefined;
       if (amount.where === 'choice' && !choicePlayer) return 0;
       const pids =
-        amount.where === 'own'
+        amount.where === 'own' || amount.where === 'adjacent_own'
           ? [source.player]
           : amount.where === 'choice'
             ? [choicePlayer!]
@@ -1108,16 +1158,18 @@ export function resolveStatAmount(
       for (const pid of pids) {
         const other = draft.players[pid]!;
         other.lands.forEach((land, zone) => {
-          if (amount.where === 'adjacent') {
+          if (amount.where === 'adjacent' || amount.where === 'adjacent_own') {
             if (!src || src.zone === null) return;
             if (pid === source.player) {
               if (Math.abs(zone - src.zone) !== 1) return;
-            } else {
+            } else if (amount.where === 'adjacent') {
               const adjMatch = [src.zone - 1, src.zone + 1].some((nz) => {
                 const opp = opponentZoneFor(draft, source.player, nz);
                 return Boolean(opp && opp.player === pid && opp.zone === zone);
               });
               if (!adjMatch) return;
+            } else {
+              return;
             }
           }
           if (amount.landType && (land.flipped || land.type !== amount.landType)) return;
@@ -1131,7 +1183,8 @@ export function resolveStatAmount(
           !amount.flipped &&
           !amount.empty &&
           !amount.token &&
-          amount.where !== 'adjacent'
+          amount.where !== 'adjacent' &&
+          amount.where !== 'adjacent_own'
         ) {
           count += landCountModifier(draft, ctx, pid, amount.landType);
         }
@@ -1250,33 +1303,36 @@ function targetMatchesFilter(
   filter: TargetFilter,
 ): boolean {
   const inst = instance(draft, instanceId);
-  if (filter.ready && inst.flipped) return false;
-  if (filter.flipped === true && !inst.flipped) return false;
-  if (filter.undamaged === true && inst.damage > 0) return false;
   const card: CardData | undefined = ctx.catalog.getCard(inst.cardId);
   if (!card) return false;
-  if (filter.landType && card.landType !== filter.landType && !countsAsTypes(draft, ctx, instanceId).includes(filter.landType)) return false;
-  if (filter.sameCard) {
+  let match = true;
+  if (filter.ready && inst.flipped) match = false;
+  if (match && filter.flipped === true && !inst.flipped) match = false;
+  if (match && filter.undamaged === true && inst.damage > 0) match = false;
+  if (match && filter.landType && card.landType !== filter.landType && !countsAsTypes(draft, ctx, instanceId).includes(filter.landType)) match = false;
+  if (match && filter.sameCard) {
     const ownCardId = source.instanceId ? instance(draft, source.instanceId).cardId : undefined;
-    if (card.id !== ownCardId) return false;
+    if (card.id !== ownCardId) match = false;
   }
-  if (filter.cardIds && !filter.cardIds.includes(card.id)) return false;
-  if (filter.zoneToken) {
+  if (match && filter.cardIds && !filter.cardIds.includes(card.id)) match = false;
+  if (match && filter.zoneToken) {
     const owner = draft.players[inst.controller]!;
-    if (inst.zone === null || owner.lands[inst.zone]!.iceTokens <= 0) return false;
+    if (inst.zone === null || owner.lands[inst.zone]!.iceTokens <= 0) match = false;
   }
-  if (filter.zoneFlipped) {
+  if (match && filter.zoneFlipped) {
     const owner = draft.players[inst.controller]!;
-    if (inst.zone === null || !owner.lands[inst.zone]!.flipped) return false;
+    if (inst.zone === null || !owner.lands[inst.zone]!.flipped) match = false;
   }
-  if (filter.zoneBuilding) {
+  if (match && filter.zoneBuilding) {
     const owner = draft.players[inst.controller]!;
-    if (inst.zone === null || zoneBuildings(owner.zones[inst.zone]!).length === 0) return false;
+    if (inst.zone === null || zoneBuildings(owner.zones[inst.zone]!).length === 0) match = false;
   }
-  if (filter.cardType && card.type !== filter.cardType) return false;
-  if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
-  if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
-  return true;
+  if (match && filter.cardType && card.type !== filter.cardType) match = false;
+  if (match && filter.maxCost !== undefined && card.cost > filter.maxCost) match = false;
+  if (match && filter.exactCost !== undefined && card.cost !== filter.exactCost) match = false;
+  if (match && filter.movedThisTurn && !inst.movedThisTurn) match = false;
+  if (match && filter.enteredThisTurn && !inst.enteredThisTurn) match = false;
+  return filter.negate ? !match : match;
 }
 
 export interface CardCostModifierBreakdown {
@@ -1366,6 +1422,15 @@ export function analyzePlayedCardCostModifier(
         case 'pumpkin_leaf_guardian': {
           const pumpkins = p.discard.filter((id) => /тыкв/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? '')).length;
           if (pumpkins >= 10 || p.discard.length >= 10) delta = -2;
+          break;
+        }
+        case 'hot_head_cost_reduction': {
+          const cost1Count = p.zones.filter((z) => {
+            if (!z.creature) return false;
+            const c = ctx.catalog.getCard(draft.instances[z.creature]?.cardId ?? '');
+            return c?.cost === 1;
+          }).length;
+          delta = -cost1Count;
           break;
         }
       }
@@ -1665,6 +1730,14 @@ export function frozenPlayPermitted(
   for (const { source, effect } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'allow_frozen_play') continue;
     if (effect.scope === 'all') return true;
+    if (effect.scope === 'own') {
+      if (source.player === playerId) return true;
+      continue;
+    }
+    if (effect.scope === 'team') {
+      if (sameTeam(draft, source.player, playerId)) return true;
+      continue;
+    }
     if (!source.instanceId) continue;
     const inst = instance(draft, source.instanceId);
     if (inst.controller === playerId && inst.zone === zone) return true;
@@ -1734,7 +1807,7 @@ export function playRestricted(
 ): boolean {
   for (const { source, effect } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'restrict_play' || effect.who !== 'opponents') continue;
-    if (source.player === playerId) continue;
+    if (!opponentsOf(draft, source.player).includes(playerId)) continue;
     if (cost <= effect.maxCost) return true;
   }
   return false;

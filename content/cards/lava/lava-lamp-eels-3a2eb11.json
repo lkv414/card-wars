@@ -25,9 +25,6 @@
       "mechanic": "lava_eels_burn",
       "targets": [
         {
-          "kind": "own_hand_card"
-        },
-        {
           "kind": "any_creature"
         }
       ],

@@ -25,8 +25,14 @@
           "kind": "each_creature_yours"
         },
         "stat": "attack",
-        "amount": 2,
-        "duration": "this_turn"
+        "amount": {
+          "kind": "per_distinct_lands",
+          "amount": 1
+        },
+        "duration": "this_turn",
+        "filter": {
+          "landType": "corn"
+        }
       },
       "text": "В этот ход каждое твоё кукурузное существо получает +1 к атаке за каждый уникальный тип земель под твоим контролем."
     }

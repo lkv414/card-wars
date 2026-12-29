@@ -27,7 +27,7 @@
         "amount": {
           "kind": "per_played_name",
           "matchers": [
-            "пес",
+            "пёс",
             "щенок"
           ],
           "amount": 2

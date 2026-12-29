@@ -22,7 +22,7 @@
       "effect": {
         "op": "heal",
         "target": {
-          "kind": "this_lane_creature"
+          "kind": "this_lane_creatures"
         },
         "amount": 3
       },

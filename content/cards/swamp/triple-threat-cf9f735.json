@@ -31,8 +31,12 @@
           "duration": "permanent"
         },
         {
-          "op": "discard_from_hand",
-          "count": 1
+          "op": "discard_chosen",
+          "card": {
+            "kind": "choice",
+            "index": 1
+          },
+          "from": "own_hand"
         }
       ],
       "targets": [

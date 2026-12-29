@@ -20,13 +20,24 @@
       "kind": "passive",
       "trigger": "on_cast",
       "effect": {
-        "op": "freeze_land",
+        "op": "opponent_discards",
         "target": {
-          "kind": "each_opponent_land"
+          "kind": "choice",
+          "index": 0
         },
-        "frozen": true
+        "count": {
+          "kind": "per_lands",
+          "where": "choice",
+          "token": true,
+          "amount": 1
+        }
       },
-      "text": "Выбранный игрок сбрасывает 1 карту с руки за каждую землю с жетоном мороза под его контролем."
+      "text": "Выбранный игрок сбрасывает 1 карту с руки за каждую землю с жетоном мороза под его контролем.",
+      "targets": [
+        {
+          "kind": "any_player"
+        }
+      ]
     }
   ]
 }

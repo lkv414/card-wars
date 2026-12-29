@@ -18,6 +18,17 @@
   "abilities": [
     {
       "kind": "passive",
+      "mechanic": "play_restriction",
+      "conditions": [
+        {
+          "kind": "while_no_land_type_played",
+          "landType": "corn"
+        }
+      ],
+      "text": "Разыграй только если не играл кукурузные карты в этом ходу."
+    },
+    {
+      "kind": "passive",
       "trigger": "on_cast",
       "effect": {
         "op": "deal_damage",
@@ -27,12 +38,6 @@
         },
         "amount": 5
       },
-      "conditions": [
-        {
-          "kind": "while_no_land_type_played",
-          "landType": "corn"
-        }
-      ],
       "targets": [
         {
           "kind": "any_creature"

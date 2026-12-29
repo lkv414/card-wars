@@ -37,7 +37,7 @@
           "kind": "own_creature"
         },
         {
-          "kind": "landscape"
+          "kind": "own_landscape"
         }
       ]
     }

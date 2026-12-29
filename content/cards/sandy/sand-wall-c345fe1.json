@@ -35,12 +35,16 @@
           "landType": "sand"
         },
         {
-          "kind": "if_payload_player_self"
+          "kind": "if_payload_other"
         },
         {
-          "kind": "if_payload_other"
+          "kind": "if_payload_creature"
+        },
+        {
+          "kind": "while_own_turn"
         }
-      ]
+      ],
+      "oncePerTurn": true
     }
   ]
 }

@@ -20,6 +20,12 @@
       }
     ],
     "text": "Один раз за ход, если у тебя на руке\nне больше 1 карты, можешь нанести\n2 урона выбранному существу.",
-    "oncePerTurn": true
+    "oncePerTurn": true,
+    "conditions": [
+      {
+        "kind": "while_hand_at_most",
+        "max": 1
+      }
+    ]
   }
 }

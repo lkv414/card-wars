@@ -33,6 +33,7 @@ export function enqueueLeavePlay(
   wasMuted = false,
   burnTokens = 0,
   wasFlipped = false,
+  linkedLand?: { player: PlayerId; zone: number },
 ): void {
   const card = ctx.catalog.getCard(cardId);
   const abilityIndex = !wasMuted
@@ -46,12 +47,12 @@ export function enqueueLeavePlay(
       abilityIndex,
       trigger: 'on_leave_play',
       beneficiary: playerId,
-      payload: { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped },
+      payload: { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped, linkedLand },
     });
   }
   // Реакции ДРУГИХ источников (docs §H10): уходящая карта уже вне игры, живой
   // скан её не видит — собственной способности дубля нет.
-  enqueueTrigger(draft, ctx, 'on_leave_play', { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped });
+  enqueueTrigger(draft, ctx, 'on_leave_play', { instanceId, cardId, player: playerId, zone, burnTokens, wasFlipped, linkedLand });
 }
 
 /** Which player answers a volunteered ability (default: the source controller). */
@@ -85,7 +86,8 @@ export function enqueueTrigger(
       !ability.conditions?.some((c) =>
         c.kind === 'if_payload_ally' ||
         c.kind === 'if_payload_other' ||
-        c.kind === 'if_payload_player_opponent')
+        c.kind === 'if_payload_player_opponent' ||
+        c.kind === 'if_payload_killer_self')
     ) {
       return;
     }
@@ -97,7 +99,12 @@ export function enqueueTrigger(
       payload.instanceId &&
       source.instanceId &&
       source.instanceId !== payload.instanceId &&
-      !ability.conditions?.some((c) => c.kind === 'if_payload_other' || c.kind === 'if_payload_player_self')
+      !ability.conditions?.some(
+        (c) =>
+          c.kind === 'if_payload_other' ||
+          c.kind === 'if_payload_player_self' ||
+          c.kind === 'if_payload_killer_self',
+      )
     ) {
       return;
     }

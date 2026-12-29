@@ -18,8 +18,23 @@
   "abilities": [
     {
       "kind": "passive",
-      "mechanic": "hot_jumpers_shield_on_burn",
-      "text": "Когда ты поджигаешь существо, положи ♆ на горячих прыгунов."
+      "text": "Когда ты поджигаешь существо, положи ♆ на горячих прыгунов.",
+      "trigger": "on_burn",
+      "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_creature"
+        }
+      ],
+      "effect": {
+        "op": "gain_shield",
+        "target": {
+          "kind": "this_creature"
+        },
+        "amount": 1
+      }
     }
   ]
 }

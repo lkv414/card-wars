@@ -32,10 +32,11 @@
     {
       "kind": "passive",
       "effect": {
-        "op": "grant_protection",
+        "op": "suppress",
         "target": {
-          "kind": "this_lane_creature"
-        }
+          "kind": "this_lane_own_creature"
+        },
+        "spells": true
       },
       "text": "Твое существо на этой земле не может быть поврежден заклинанием противника."
     }

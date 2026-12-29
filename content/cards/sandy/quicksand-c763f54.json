@@ -19,7 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "bounce_and_replay_free",
+      "mechanic": "return_cost_actions",
       "targets": [
         {
           "kind": "own_creature"

@@ -24,7 +24,7 @@
         "amount": {
           "kind": "per_counter",
           "counter": "spell_cast",
-          "scope": "all",
+          "scope": "own",
           "amount": -1
         }
       },

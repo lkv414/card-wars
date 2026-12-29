@@ -19,19 +19,43 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "effect": {
-        "op": "destroy",
-        "target": {
-          "kind": "choice",
-          "index": 0
+      "effect": [
+        {
+          "op": "burn_creature",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "amount": 1
+        },
+        {
+          "op": "stat_buff",
+          "target": {
+            "kind": "choice",
+            "index": 1
+          },
+          "stat": "attack",
+          "amount": 1,
+          "duration": "permanent"
+        },
+        {
+          "op": "freeze_land",
+          "target": {
+            "kind": "choice",
+            "index": 2
+          },
+          "frozen": true
         }
-      },
+      ],
       "targets": [
         {
-          "kind": "any_creature",
-          "filter": {
-            "zoneToken": true
-          }
+          "kind": "any_creature"
+        },
+        {
+          "kind": "any_creature"
+        },
+        {
+          "kind": "landscape"
         }
       ],
       "text": "Подожги выбранное существо. Положи ⚔ на другое существо. Заморозь землю."

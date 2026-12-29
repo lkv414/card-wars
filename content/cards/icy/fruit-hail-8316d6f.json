@@ -29,7 +29,10 @@
       "text": "Уничтожь выбранное существо на земле с жетоном мороза.",
       "targets": [
         {
-          "kind": "opponent_building"
+          "kind": "any_creature",
+          "filter": {
+            "zoneToken": true
+          }
         }
       ]
     }

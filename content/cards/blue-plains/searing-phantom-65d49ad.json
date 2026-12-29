@@ -29,10 +29,27 @@
       },
       "targets": [
         {
-          "kind": "own_creature"
+          "kind": "own_creature",
+          "filter": {
+            "flipped": true
+          }
         }
       ],
-      "text": "Когда ты разыгрываешь второе заклинание каждый ход, можешь вернуть в подготовленное положение существо под твоим контролем."
+      "text": "Когда ты разыгрываешь второе заклинание каждый ход, можешь вернуть в подготовленное положение существо под твоим контролем.",
+      "conditions": [
+        {
+          "kind": "while_counter_at_least",
+          "counter": "spell_cast",
+          "scope": "own",
+          "min": 2
+        },
+        {
+          "kind": "while_counter_at_most",
+          "counter": "spell_cast",
+          "scope": "own",
+          "max": 2
+        }
+      ]
     }
   ]
 }

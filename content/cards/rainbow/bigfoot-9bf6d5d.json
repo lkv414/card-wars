@@ -28,7 +28,10 @@
       },
       "targets": [
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "flipped": true
+          }
         }
       ],
       "text": "ФЛЮП >>> Переверни лицевой стороной вверх выбранную перевёрнутую землю под твоим контролем.",

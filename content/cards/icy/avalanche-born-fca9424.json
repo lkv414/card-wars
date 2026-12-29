@@ -34,7 +34,7 @@
         "target": {
           "kind": "this_creature"
         },
-        "scope": "all"
+        "scope": "own"
       },
       "text": "Ты можешь разыгрывать существ, где лежит жетон мороза."
     }

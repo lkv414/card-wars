@@ -24,9 +24,6 @@
         {
           "kind": "while_phase",
           "phase": "combat"
-        },
-        {
-          "kind": "while_own_turn"
         }
       ],
       "mechanic": "self_rescue_on_death",

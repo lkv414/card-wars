@@ -3,6 +3,7 @@ import { killInstance, resetInstanceState } from './damage';
 import { finishMatch } from './finish';
 import { emit, inPlayInstanceIds, instance, player, zoneBuildings } from './util';
 import type { Ctx } from './util';
+import { opponentsOf, teamOf } from './zones';
 import { computeEff } from './stats';
 import { drainTriggers, enqueueLeavePlay, enqueueTrigger } from './mechanics/dispatch';
 import { bumpCounter, noteDiscard } from './mechanics/effects';
@@ -55,6 +56,7 @@ export function destroyInstanceWithTriggers(
   const prevController = pre.controller;
   const prevBurns = pre.burnTokens ?? 0;
   const wasFlipped = pre.flipped;
+  const prevLinkedLand = pre.linkedLand ? { ...pre.linkedLand } : undefined;
   const wasMuted = muted.has(id);
   const inst = killInstance(draft, ctx, id);
   const card = ctx.catalog.getCard(inst.cardId);
@@ -63,7 +65,7 @@ export function destroyInstanceWithTriggers(
   if (card?.type === 'creature') {
     bumpCounter(draft, 'creature_died', prevController);
   }
-  enqueueLeavePlay(draft, ctx, id, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
+  enqueueLeavePlay(draft, ctx, id, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
   const abilityIndex = !wasMuted
     ? (card?.abilities?.findIndex((a) => a.kind === 'passive' && a.trigger === 'on_death') ?? -1)
     : -1;
@@ -251,6 +253,26 @@ export function afterEffects(draft: Draft<MatchState>, ctx: Ctx): void {
   for (let pass = 0; pass < 16; pass++) {
     processDeaths(draft, ctx);
     if (draft.status === 'finished') return;
+
+    // Immediate hero win check (e.g. Billy: opponent's deck is empty).
+    for (const pid of draft.order) {
+      const p = draft.players[pid];
+      if (!p || p.eliminated) continue;
+      const hero = ctx.catalog.getHero(p.heroId);
+      const hAbs = [...(hero?.ability ? [hero.ability] : []), ...(hero?.abilities ?? [])];
+      const winsOnEmptyDeck = hAbs.some((a) => {
+        const effs = Array.isArray(a.effect) ? a.effect : a.effect ? [a.effect] : [];
+        return effs.some((e) => e.op === 'win_if_opponents_deck_empty');
+      });
+      if (winsOnEmptyDeck) {
+        const opps = opponentsOf(draft, pid);
+        if (opps.length > 0 && opps.every((oid) => draft.players[oid]!.deck.length === 0)) {
+          const winTeam = teamOf(draft, pid);
+          finishMatch(draft, ctx, winTeam ? [...winTeam.playerIds] : [pid], 'elimination');
+          return;
+        }
+      }
+    }
 
     if (draft.teams) {
       for (const team of Object.values(draft.teams)) {

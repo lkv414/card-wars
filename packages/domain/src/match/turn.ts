@@ -351,7 +351,11 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
   }
   // Активный бан заканчивается вместе с ходом, под конец снимаем полностью.
   draft.spellBansActive = draft.spellBansActive.filter((b) => b.turn !== draft.turn);
-  for (const pid of draft.activePlayers) player(draft, pid).actions = 0;
+  for (const pid of draft.activePlayers) {
+    const ap = player(draft, pid);
+    ap.actions = 0;
+    ap.earmarkedActions = [];
+  }
 
   advanceToNextAliveTurn(draft, ctx);
 }

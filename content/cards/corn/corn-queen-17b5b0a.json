@@ -30,7 +30,6 @@
             "kind": "each_creature_yours"
           },
           "amount": 1,
-          "excludeSelf": true,
           "filter": {
             "flipped": true
           }

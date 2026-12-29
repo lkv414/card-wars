@@ -21,10 +21,19 @@
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "each_creature_yours"
+          "kind": "this_creature"
         },
         "stat": "attack",
-        "amount": 2,
+        "amount": {
+          "kind": "per_target",
+          "target": {
+            "kind": "each_creature_yours"
+          },
+          "amount": 2,
+          "filter": {
+            "flipped": true
+          }
+        },
         "duration": "aura",
         "filter": {
           "flipped": true

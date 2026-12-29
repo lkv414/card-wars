@@ -2,7 +2,7 @@ import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../../damage';
 import { drawCards, discardTopDeck } from '../../draw';
 import { emit, instance, player } from '../../util';
-import { opponentsOf, opponentZoneFor } from '../../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
 import type { EffectSource, MechanicHandler } from '../registry';
@@ -12,9 +12,20 @@ import {
   bounceToHand,
   burnCreature,
   discardCardFromHand,
+  healCreature,
   sourceZone,
   totalBurnTokens,
 } from '../primitives';
+
+function totalCreatureBurnTokens(draft: Draft<MatchState>): number {
+  let count = 0;
+  for (const pid of alivePlayerIds(draft)) {
+    for (const z of draft.players[pid]!.zones) {
+      if (z.creature) count += draft.instances[z.creature]?.burnTokens ?? 0;
+    }
+  }
+  return count;
+}
 
 
 /** Облако пепла (oblako-pepla-a1eee34): Нанеси 2 урона выбранному существу под контролем соперника и каждому соседнему существу. */
@@ -66,8 +77,8 @@ export const basaltColossusBurn: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-    const burns = totalBurnTokens(draft);
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+    const burns = totalCreatureBurnTokens(draft);
     dealToCreature(draft, ctx, pick.instanceId, burns, source.instanceId);
   }
 };
@@ -190,7 +201,7 @@ export const fireDogBurnDamage: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const dmg = totalBurnTokens(draft);
+  const dmg = totalCreatureBurnTokens(draft);
   if (dmg <= 0) return;
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
@@ -249,16 +260,12 @@ export const flameHeartArmorHeal: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+    const inst = instance(draft, pick.instanceId);
+    if (inst.location === 'field' && inst.damage > 0) {
+      healCreature(draft, ctx, pick.instanceId, inst.damage);
     }
+    drawCards(draft, ctx, source.player, 1);
   }
 };
 
@@ -323,6 +330,7 @@ export const flamingBoltBurnAndDamage: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
     dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
   } else {
     const sZone = sourceZone(draft, source);
@@ -330,7 +338,10 @@ export const flamingBoltBurnAndDamage: MechanicHandler = (
       const opp = opponentZoneFor(draft, source.player, sZone);
       if (opp) {
         const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        if (oppC) {
+          burnCreature(draft, ctx, oppC, 1, source.player);
+          dealToCreature(draft, ctx, oppC, 1, source.instanceId);
+        }
         else dealToPlayer(draft, ctx, opp.player, 1, source.instanceId);
       }
     }
@@ -347,8 +358,8 @@ export const flamingCaptainBurnPlayer: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-    const burns = totalBurnTokens(draft);
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+    const burns = totalCreatureBurnTokens(draft);
     dealToCreature(draft, ctx, pick.instanceId, burns, source.instanceId);
   }
 };
@@ -531,14 +542,15 @@ export const giantsCrucibleBurnAndDamage: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+    addBonus(draft, ctx, pick.instanceId, 1, 0);
   } else {
     const sZone = sourceZone(draft, source);
     if (sZone !== null) {
       const opp = opponentZoneFor(draft, source.player, sZone);
       if (opp) {
         const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
+        if (oppC) burnCreature(draft, ctx, oppC, 1, source.player);
       }
     }
   }
@@ -554,9 +566,9 @@ export const holyKnightMonthBuff: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    addBonus(draft, ctx, pick.instanceId, 31, 0);
+    addBonus(draft, ctx, pick.instanceId, 1, 0);
   } else if (source.instanceId) {
-    addBonus(draft, ctx, source.instanceId, 31, 0);
+    addBonus(draft, ctx, source.instanceId, 1, 0);
   }
 };
 
@@ -604,14 +616,14 @@ export const lavaEelsBurn: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
   } else {
     const sZone = sourceZone(draft, source);
     if (sZone !== null) {
       const opp = opponentZoneFor(draft, source.player, sZone);
       if (opp) {
         const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
+        if (oppC) burnCreature(draft, ctx, oppC, 1, source.player);
       }
     }
   }
@@ -627,14 +639,14 @@ export const lavaGateBurnLane: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
   } else {
     const sZone = sourceZone(draft, source);
     if (sZone !== null) {
       const opp = opponentZoneFor(draft, source.player, sZone);
       if (opp) {
         const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
+        if (oppC) burnCreature(draft, ctx, oppC, 1, source.player);
       }
     }
   }
@@ -650,14 +662,12 @@ export const moltenPotionBurnDamage: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 2);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 2);
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+  }
+  for (const opp of opponentsOf(draft, source.player)) {
+    for (const z of draft.players[opp]!.zones) {
+      if (z.creature && (draft.instances[z.creature]?.burnTokens ?? 0) > 0) {
+        dealToCreature(draft, ctx, z.creature, 2, source.instanceId);
       }
     }
   }
@@ -742,16 +752,10 @@ export const scorchingInsightBurnDraw: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
-  } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
-    }
+    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+  }
+  if (draft.players[source.player]!.hand.length <= 1) {
+    drawCards(draft, ctx, source.player, 3);
   }
 };
 
@@ -778,17 +782,20 @@ export const torchTempleBurn: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
+  let targetId: string | null = null;
   if (pick && pick.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1);
+    targetId = pick.instanceId;
   } else {
     const sZone = sourceZone(draft, source);
     if (sZone !== null) {
       const opp = opponentZoneFor(draft, source.player, sZone);
-      if (opp) {
-        const oppC = draft.players[opp.player]?.zones[opp.zone]?.creature;
-        if (oppC) burnCreature(draft, ctx, oppC, 1);
-      }
+      if (opp) targetId = draft.players[opp.player]?.zones[opp.zone]?.creature ?? null;
     }
+  }
+  if (!targetId) return;
+  burnCreature(draft, ctx, targetId, 1, source.player);
+  if (draft.players[source.player]!.hand.length <= 1) {
+    burnCreature(draft, ctx, targetId, 1, source.player);
   }
 };
 
@@ -847,7 +854,7 @@ export const trialByFireRevealPlay: MechanicHandler = (
 /** Вулканическое оживление (volcanic-awakening-1f97443): Подожги каждое существо под контролем соперника один раз за каждый жетон ожога на нём. */
 export const volcanicAwakeningDoubleBurn: MechanicHandler = (
   draft: Draft<MatchState>,
-  _ctx: Ctx,
+  ctx: Ctx,
   source: EffectSource,
 ): void => {
   const opps = opponentsOf(draft, source.player);
@@ -855,8 +862,9 @@ export const volcanicAwakeningDoubleBurn: MechanicHandler = (
     for (const z of draft.players[opp]!.zones) {
       if (z.creature) {
         const inst = draft.instances[z.creature];
-        if (inst && (inst.burnTokens ?? 0) > 0) {
-          inst.burnTokens = inst.burnTokens! * 2;
+        const current = inst?.burnTokens ?? 0;
+        if (inst && current > 0) {
+          burnCreature(draft, ctx, z.creature, current, source.player);
         }
       }
     }

@@ -20,15 +20,16 @@
       "kind": "passive",
       "trigger": "on_cast",
       "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "each_creature_yours"
-        },
-        "stat": "attack",
-        "amount": 2,
+        "op": "grant_modifier",
         "duration": "this_turn",
-        "filter": {
-          "undamaged": true
+        "modifier": {
+          "op": "attack_mod",
+          "target": {
+            "kind": "each_creature_yours"
+          },
+          "vs": "defenderZone",
+          "landType": "corn",
+          "atkBonus": 2
         }
       },
       "text": "Каждое существо под твоим контролем получает +2 к атаке в этот ход, пока атакует существо на кукурузном поле."

@@ -6,15 +6,26 @@ import type { AdditionalCost } from './types';
 import type { MatchState, PlayerId } from '../types';
 import type { TargetChoice } from './types';
 
+function leadingCardCount(providedTargets?: TargetChoice[]): number {
+  if (!providedTargets) return 0;
+  let n = 0;
+  for (const t of providedTargets) {
+    if (t.kind === 'card') n += 1;
+    else break;
+  }
+  return n;
+}
+
 /** Number of player picks the additional cost requires (before declared targets). */
 export function costPicksCount(cost: AdditionalCost | undefined, providedTargets?: TargetChoice[]): number {
   if (!cost) return 0;
   let orCount = 0;
   if (cost.discardFromHandOrName) {
-    // Allow either `nameCount` matching-name cards OR `count` any hand cards.
+    // Allow either `nameCount` matching-name cards OR `count` any hand cards (count leading card picks only).
+    const cardCount = leadingCardCount(providedTargets);
     orCount =
-      providedTargets && providedTargets.length >= cost.discardFromHandOrName.nameCount
-        ? (providedTargets.length < cost.discardFromHandOrName.count ? cost.discardFromHandOrName.nameCount : cost.discardFromHandOrName.count)
+      providedTargets && cardCount >= cost.discardFromHandOrName.nameCount && cardCount < cost.discardFromHandOrName.count
+        ? cost.discardFromHandOrName.nameCount
         : cost.discardFromHandOrName.count;
   }
   return (cost.discardFromHand ?? 0) + (cost.destroyOwnCreature ?? 0) + (cost.destroyOwnBuilding ?? 0) + (cost.floopOwnCreature ?? 0) + (cost.discardFromHandName ? 1 : 0) + orCount;
@@ -25,8 +36,9 @@ export function handCostPicksCount(cost: AdditionalCost | undefined, providedTar
   if (!cost) return 0;
   let orCount = 0;
   if (cost.discardFromHandOrName) {
+    const cardCount = leadingCardCount(providedTargets);
     orCount =
-      providedTargets && providedTargets.length >= cost.discardFromHandOrName.nameCount && providedTargets.length < cost.discardFromHandOrName.count
+      providedTargets && cardCount >= cost.discardFromHandOrName.nameCount && cardCount < cost.discardFromHandOrName.count
         ? cost.discardFromHandOrName.nameCount
         : cost.discardFromHandOrName.count;
   }
@@ -58,15 +70,23 @@ export function costPicks(
     if (inst.location !== 'hand' || inst.controller !== playerId) {
       throw new DomainError('invalid_choice', 'additional cost needs a card from your hand');
     }
+    if (cost?.landType && ctx) {
+      const cardLand = ctx.catalog.getCard(inst.cardId)?.landType;
+      if (cardLand !== cost.landType) {
+        throw new DomainError('invalid_choice', `additional cost needs a ${cost.landType} card from your hand`);
+      }
+    }
     if (nameFilter && ctx) {
-      const name = ctx.catalog.getCard(inst.cardId)?.name ?? '';
-      if (!name.toLowerCase().includes(nameFilter.toLowerCase())) {
+      const name = (ctx.catalog.getCard(inst.cardId)?.name ?? '').toLowerCase();
+      const patterns = nameFilter.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (!patterns.some((pat) => name.includes(pat))) {
         throw new DomainError('invalid_choice', `additional cost needs a card with «${nameFilter}» in the name`);
       }
     }
     if (orMatchesNameOnly && orSpec && ctx) {
-      const name = ctx.catalog.getCard(inst.cardId)?.name ?? '';
-      if (!name.toLowerCase().includes(orSpec.name.toLowerCase())) {
+      const name = (ctx.catalog.getCard(inst.cardId)?.name ?? '').toLowerCase();
+      const patterns = orSpec.name.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (!patterns.some((pat) => name.includes(pat))) {
         throw new DomainError('invalid_choice', `additional cost needs ${orSpec.count} cards or ${orSpec.nameCount} card with «${orSpec.name}»`);
       }
     }

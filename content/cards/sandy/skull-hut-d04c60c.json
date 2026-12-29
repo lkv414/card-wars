@@ -28,6 +28,12 @@
         },
         {
           "kind": "if_payload_player_opponent"
+        },
+        {
+          "kind": "if_payload_other"
+        },
+        {
+          "kind": "if_payload_target_self_player"
         }
       ],
       "effect": {

@@ -21,7 +21,7 @@
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "this_lane_creature"
+          "kind": "this_lane_creatures"
         },
         "stat": "attack",
         "amount": 2,

@@ -14,7 +14,7 @@
     "kind": "active",
     "oncePerTurn": true,
     "additionalCost": {
-      "discardFromHandName": "Пирог"
+      "discardFromHandName": "Пирог|Пироклоп|Пиропад"
     },
     "effect": {
       "op": "gain_actions",

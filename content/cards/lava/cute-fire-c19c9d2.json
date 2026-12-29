@@ -28,7 +28,8 @@
         "duration": "aura",
         "filter": {
           "landType": "lava"
-        }
+        },
+        "excludeSelf": true
       },
       "text": "Твои другие лавовые существа получают +1 к атаке."
     }

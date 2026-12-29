@@ -18,16 +18,27 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "on_death",
+      "trigger": "on_damage_dealt",
       "effect": {
         "op": "heal",
         "target": {
-          "kind": "each_creature_yours"
+          "kind": "self_player"
         },
-        "amount": 1
+        "amount": {
+          "kind": "payload_damage"
+        }
       },
       "text": "Когда существо под твоим контролем в этой зоне, наносит урон жизням соперника, ты восстанавливаешь столько жизней, сколько оно нанесло урона.",
       "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_to_player"
+        },
+        {
+          "kind": "if_payload_opponent_target"
+        },
         {
           "kind": "if_payload_zone_matches_self"
         }

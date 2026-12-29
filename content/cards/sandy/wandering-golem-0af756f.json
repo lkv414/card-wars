@@ -24,7 +24,7 @@
         "amount": {
           "kind": "per_counter",
           "counter": "creature_entered",
-          "scope": "all",
+          "scope": "own",
           "amount": -1
         }
       },

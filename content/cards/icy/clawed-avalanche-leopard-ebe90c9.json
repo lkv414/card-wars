@@ -22,10 +22,30 @@
       "mechanic": "clawed_avalanche_leopard",
       "targets": [
         {
-          "kind": "landscape"
+          "kind": "opponent_landscape"
         }
       ],
       "text": "Когда когтистый лавинопард входит в игру, заморозь выбранную землю под контролем соперника. Когда с любой земли сбрасывают жетон мороза, сними весь урон с когтистого лавинопарда."
+    },
+    {
+      "kind": "passive",
+      "trigger": "on_ice_token_removed",
+      "conditions": [
+        {
+          "kind": "if_payload_other"
+        }
+      ],
+      "effect": {
+        "op": "heal",
+        "target": {
+          "kind": "this_creature"
+        },
+        "amount": {
+          "kind": "per_damage",
+          "amount": 1
+        }
+      },
+      "text": "Когда с любой земли сбрасывают жетон мороза, сними весь урон с когтистого лавинопарда."
     }
   ]
 }

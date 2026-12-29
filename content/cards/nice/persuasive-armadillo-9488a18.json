@@ -22,7 +22,7 @@
       "effect": {
         "op": "grant_discount",
         "cardType": "spell",
-        "amount": 99
+        "amount": -99
       },
       "text": "Грохот ФЛЮП >>> Следующее твоё заклинание бесплатное."
     }

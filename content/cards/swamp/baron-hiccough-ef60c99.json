@@ -24,7 +24,8 @@
         "amount": {
           "kind": "per_discard",
           "every": 5,
-          "amount": -1
+          "amount": -1,
+          "where": "opponent"
         }
       },
       "text": "Барон кургана стоит на 1 действие меньше за каждые 5 карт в сбросе соперника."

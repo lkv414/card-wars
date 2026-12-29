@@ -18,23 +18,14 @@
   "abilities": [
     {
       "kind": "active",
-      "effect": [
-        {
-          "op": "freeze_land",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "frozen": true
+      "effect": {
+        "op": "freeze_land",
+        "target": {
+          "kind": "choice",
+          "index": 0
         },
-        {
-          "op": "freeze_creature",
-          "target": {
-            "kind": "choice_zone_creature",
-            "index": 0
-          }
-        }
-      ],
+        "frozen": true
+      },
       "targets": [
         {
           "kind": "landscape"

@@ -293,6 +293,9 @@ export function runEffect(
       const targets = resolveTarget(draft, ctx, effect.target, source, choices, payload);
       const amount = resolveStatAmount(draft, ctx, source, effect.amount, payload, choices);
       for (const target of targets) {
+        if (effect.excludeSelf && (target.kind === 'creature' || target.kind === 'building') && target.instanceId === source.instanceId) {
+          continue;
+        }
         if (effect.filter && !targetMatchesFilter(draft, ctx, source, target, effect.filter)) continue;
         if (target.kind === 'creature' || target.kind === 'building') {
           dealToCreature(draft, ctx, target.instanceId, amount, source.instanceId, effect.pierce ?? false);
@@ -306,11 +309,22 @@ export function runEffect(
       const targets = resolveTarget(draft, ctx, effect.target, source, choices, payload);
       const amount = resolveStatAmount(draft, ctx, source, effect.amount, payload, choices);
       for (const target of targets) {
+        if (effect.filter && (target.kind === 'creature' || target.kind === 'building')) {
+          if (!targetMatchesFilter(draft, ctx, source, target, effect.filter)) continue;
+        }
         if (target.kind === 'creature' || target.kind === 'building') {
           const inst = instance(draft, target.instanceId);
           const healed = Math.min(amount, inst.damage);
           inst.damage -= healed;
-          if (healed > 0) emit(ctx, { type: 'creature_healed', instanceId: target.instanceId, amount: healed });
+          if (healed > 0) {
+            emit(ctx, { type: 'creature_healed', instanceId: target.instanceId, amount: healed });
+            enqueueTrigger(draft, ctx, 'on_heal', {
+              player: source.player,
+              instanceId: target.instanceId,
+              targetInstanceId: target.instanceId,
+              amount: healed,
+            });
+          }
         } else if (target.kind === 'player') {
           healPlayer(draft, ctx, target.playerId, amount);
         }
@@ -318,7 +332,7 @@ export function runEffect(
       return;
     }
     case 'draw_cards': {
-      const count = resolveStatAmount(draft, ctx, source, effect.count, undefined, choices);
+      const count = resolveStatAmount(draft, ctx, source, effect.count, payload, choices);
       if (count <= 0) return;
       if (effect.target) {
         for (const target of resolveTarget(draft, ctx, effect.target, source, choices, payload)) {
@@ -415,6 +429,12 @@ export function runEffect(
           if (healed <= 0) continue;
           inst.damage -= healed;
           emit(ctx, { type: 'creature_healed', instanceId: target.instanceId, amount: healed });
+          enqueueTrigger(draft, ctx, 'on_heal', {
+            player: source.player,
+            instanceId: target.instanceId,
+            targetInstanceId: target.instanceId,
+            amount: healed,
+          });
           continue;
         }
         dealToCreature(draft, ctx, target.instanceId, effect.amount, source.instanceId, false);
@@ -556,6 +576,7 @@ export function runEffect(
         if (wasFrozen && !land.frozen) {
           emit(ctx, { type: 'land_changed', player: target.playerId, zone: target.zone, change: 'unfrozen' });
         }
+        enqueueTrigger(draft, ctx, 'on_ice_token_removed', { player: source.player, zone: target.zone, amount: 1 });
       }
       return;
     }
@@ -667,6 +688,7 @@ export function runEffect(
         const prevBurns = inst.burnTokens ?? 0;
         const wasFlipped = inst.flipped;
         const wasMuted = isMuted(draft, ctx, target.instanceId);
+        const prevLinkedLand = inst.linkedLand ? { ...inst.linkedLand } : undefined;
         const attachedIds = [...(inst.attached ?? [])];
         const absorbedIds = [...(inst.absorbed ?? [])];
         if (inst.zone !== null && inst.slot) {
@@ -699,7 +721,7 @@ export function runEffect(
         } else {
           emit(ctx, { type: 'card_removed', player: ownerId, instanceId: target.instanceId, cardId: inst.cardId });
         }
-        enqueueLeavePlay(draft, ctx, target.instanceId, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
+        enqueueLeavePlay(draft, ctx, target.instanceId, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
       }
       return;
     }
@@ -750,9 +772,15 @@ export function runEffect(
       if (effect.maxCost !== undefined && handCard.cost > effect.maxCost) {
         throw new DomainError('invalid_choice', `card costs more than ${effect.maxCost}`);
       }
+      if (effect.exactCost !== undefined && handCard.cost !== effect.exactCost) {
+        throw new DomainError('invalid_choice', `card must cost exactly ${effect.exactCost}`);
+      }
       if (effect.match?.type && handCard.type !== effect.match.type) {
         throw new DomainError('invalid_choice', `card is not a ${effect.match.type}`);
       }
+      const hand = player(draft, source.player).hand;
+      const handIdx = hand.indexOf(pick.instanceId);
+      if (handIdx >= 0) hand.splice(handIdx, 1);
       playFreeCard(draft, ctx, source, choices, payload, pick.instanceId, handCard, effect.destination);
       return;
     }
@@ -780,6 +808,9 @@ export function runEffect(
       }
       if (effect.match?.maxCost !== undefined && card.cost > effect.match.maxCost) {
         throw new DomainError('invalid_choice', `card costs more than ${effect.match.maxCost}`);
+      }
+      if (effect.match?.exactCost !== undefined && card.cost !== effect.match.exactCost) {
+        throw new DomainError('invalid_choice', `card must cost exactly ${effect.match.exactCost}`);
       }
       if (effect.match?.cardIds && !effect.match.cardIds.includes(card.id)) {
         throw new DomainError('invalid_choice', 'card does not match');
@@ -832,17 +863,26 @@ export function runEffect(
       const deckIndex = p.deck.indexOf(id);
       if (deckIndex >= 0) p.deck.splice(deckIndex, 1);
       const inst = instance(draft, id);
+      const remaining = [...(draft.revealed[source.player] ?? [])];
       if (effect.to === 'hand') {
         inst.location = 'hand';
         p.hand.push(id);
       } else if (effect.to === 'deck_top') {
-        p.deck.splice(p.deck.indexOf(id), 1);
+        if (effect.rest === 'deck' && remaining.length > 0) {
+          for (const restId of remaining) {
+            const restIndex = p.deck.indexOf(restId);
+            if (restIndex >= 0) p.deck.splice(restIndex, 1);
+          }
+          for (const restId of remaining) {
+            p.deck.splice(rngInt(draft.rng, p.deck.length + 1), 0, restId);
+          }
+        }
         p.deck.unshift(id);
       } else {
         p.deck.push(id); // bottom of deck
       }
       // Rest of the window: discarded (default) or kept in the deck (reorder).
-      for (const restId of draft.revealed[source.player] ?? []) {
+      for (const restId of remaining) {
         if (effect.to === 'deck_top' && effect.rest === 'deck') continue;
         const restInst = instance(draft, restId);
         const restIndex = p.deck.indexOf(restId);
@@ -971,8 +1011,15 @@ export function runEffect(
       const fromB = ib.zone;
       const za = draft.players[ia.controller]!.zones[fromA]!;
       const zb = draft.players[ib.controller]!.zones[fromB]!;
-      za[slot] = ib.id;
-      zb[slot] = ia.id;
+      if (slot === 'building') {
+        clearZoneSlot(za, 'building', ia.id);
+        clearZoneSlot(zb, 'building', ib.id);
+        addBuildingToZone(za, ib.id);
+        addBuildingToZone(zb, ia.id);
+      } else {
+        za[slot] = ib.id;
+        zb[slot] = ia.id;
+      }
       ia.zone = fromB;
       ib.zone = fromA;
       ia.movedThisTurn = true;
@@ -1009,10 +1056,13 @@ export function runEffect(
         if (attached.location === 'companion') draft.players[attached.controller]!.companion = null;
         enqueueLeavePlay(draft, ctx, cardId, attached.cardId, attached.controller, attached.zone);
       }
-      // Изъятие из публичных стопок: id не должен оставаться в сбросе.
+      // Изъятие из публичных стопок/руки: id не должен оставаться в сбросе или руке.
       if (attached.location === 'discard') {
         const owner = draft.players[attached.controller]!;
         owner.discard = owner.discard.filter((x) => x !== cardId);
+      } else if (attached.location === 'hand') {
+        const owner = draft.players[attached.controller]!;
+        owner.hand = owner.hand.filter((x) => x !== cardId);
       }
       host.attached = [...(host.attached ?? []), cardId];
       attached.location = 'removed';
@@ -1097,6 +1147,7 @@ export function runEffect(
       const next = currentLives(draft, source.player) - effect.amount;
       setLives(draft, source.player, next);
       emit(ctx, { type: 'lives_changed', player: source.player, delta: -effect.amount, lives: next });
+      enqueueTrigger(draft, ctx, 'on_lives_changed', { player: source.player, amount: -effect.amount });
       return;
     }
     case 'banish_card': {
@@ -1124,6 +1175,7 @@ export function runEffect(
       inst.zone = null;
       inst.slot = null;
       emit(ctx, { type: 'card_removed', player: inst.controller, instanceId: id, cardId: inst.cardId });
+      enqueueTrigger(draft, ctx, 'on_timeout', { player: source.player, instanceId: id, cardId: inst.cardId });
       return;
     }
     case 'peek_deck_top': {
@@ -1277,7 +1329,15 @@ export function runEffect(
             } else if (pick.token === 'damage') {
               const take = Math.min(inst.damage, pick.count);
               inst.damage -= take;
-              if (take > 0) emit(ctx, { type: 'creature_healed', instanceId: inst.id, amount: take });
+              if (take > 0) {
+                emit(ctx, { type: 'creature_healed', instanceId: inst.id, amount: take });
+                enqueueTrigger(draft, ctx, 'on_heal', {
+                  player: source.player,
+                  instanceId: inst.id,
+                  targetInstanceId: inst.id,
+                  amount: take,
+                });
+              }
             } else if (pick.token === 'shield') {
               const take = Math.min(inst.shield, pick.count);
               inst.shield -= take;

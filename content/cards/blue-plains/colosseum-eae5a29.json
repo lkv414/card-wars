@@ -23,18 +23,25 @@
         {
           "op": "ready_creature",
           "target": {
-            "kind": "this_lane_own_creature"
+            "kind": "choice",
+            "index": 0
           }
         },
         {
           "op": "deal_damage",
           "target": {
-            "kind": "this_lane_own_creature"
+            "kind": "choice",
+            "index": 0
           },
           "amount": 1
         }
       ],
-      "text": "ФЛЮП >>> Верни существо в подготовленное положение в этой зоне, затем нанеси ему 1 урон."
+      "text": "ФЛЮП >>> Верни существо в подготовленное положение в этой зоне, затем нанеси ему 1 урон.",
+      "targets": [
+        {
+          "kind": "lane_creature"
+        }
+      ]
     }
   ]
 }

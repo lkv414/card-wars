@@ -18,41 +18,35 @@
   "abilities": [
     {
       "kind": "passive",
-      "conditions": [
+      "trigger": "on_cast",
+      "effect": [
         {
-          "kind": "while_no_other_creatures",
-          "scope": "own"
+          "op": "move_creature",
+          "target": {
+            "kind": "choice",
+            "index": 0
+          },
+          "destination": {
+            "kind": "choice",
+            "index": 1
+          },
+          "side": "own"
         },
         {
-          "kind": "while_lives_at_most",
-          "max": 15
+          "op": "draw_cards",
+          "count": 1
         }
       ],
-      "text": "Сыграй только, если под твоим контролем не более 1 существа и у тебя не более 15 жизней.",
-      "mechanic": "play_restriction"
-    },
-    {
-      "kind": "passive",
-      "trigger": "on_cast",
-      "effect": {
-        "op": "move_creature",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "destination": {
-          "kind": "choice",
-          "index": 1
-        },
-        "side": "own"
-      },
       "text": "Перемести выбранное существо на выбранную зону под твоим контролем.",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "own_creature"
         },
         {
-          "kind": "landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "landType": "blue"
+          }
         }
       ]
     }

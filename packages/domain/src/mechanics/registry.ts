@@ -73,6 +73,9 @@ import {
   burnCreatureAndLavaOpponent,
   assassinStiltsBuffAction,
   absorbNoop,
+  breakNewGround,
+  breakNewGroundFlipStep,
+  breakNewGroundMoveStep,
 } from './handlers-audit';
 import { EXPANSION_MECHANICS } from './expansion';
 import { HERO_AND_PASSIVE_EXPANSION_MECHANICS } from './heroes-expansion';
@@ -222,6 +225,9 @@ export const MECHANICS: Record<string, MechanicHandler> = {
   burn_creature_and_lava_opponent: burnCreatureAndLavaOpponent,
   assassin_stilts_buff_action: assassinStiltsBuffAction,
   absorb: absorbNoop,
+  break_new_ground: breakNewGround,
+  break_new_ground_flip_step: breakNewGroundFlipStep,
+  break_new_ground_move_step: breakNewGroundMoveStep,
   ...EXPANSION_MECHANICS,
   ...HERO_AND_PASSIVE_EXPANSION_MECHANICS,
 };

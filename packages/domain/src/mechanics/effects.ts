@@ -1059,12 +1059,16 @@ export function runEffect(
       const host = instance(draft, (hostRef as { instanceId: string }).instanceId);
       const attached = instance(draft, cardId);
       if (attached.location === 'field' || attached.location === 'companion') {
+        const prevBurns = attached.burnTokens ?? 0;
+        const wasFlipped = attached.flipped;
+        const prevLinkedLand = attached.linkedLand ? { ...attached.linkedLand } : undefined;
+        const wasMuted = isMuted(draft, ctx, cardId);
         if (attached.zone !== null && attached.slot) {
           const owner = draft.players[attached.controller]!;
           clearZoneSlot(owner.zones[attached.zone]!, attached.slot, cardId);
         }
         if (attached.location === 'companion') draft.players[attached.controller]!.companion = null;
-        enqueueLeavePlay(draft, ctx, cardId, attached.cardId, attached.controller, attached.zone);
+        enqueueLeavePlay(draft, ctx, cardId, attached.cardId, attached.controller, attached.zone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
       }
       // Изъятие из публичных стопок/руки: id не должен оставаться в сбросе или руке.
       if (attached.location === 'discard') {

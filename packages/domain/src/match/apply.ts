@@ -515,6 +515,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       const prevZone = inst.zone;
       const prevBurns = inst.burnTokens ?? 0;
       const wasFlipped = inst.flipped;
+      const prevLinkedLand = inst.linkedLand ? { ...inst.linkedLand } : undefined;
       const wasMuted = isMuted(draft, ctx, command.instanceId);
       const from = inst.location === 'companion' ? 'companion' : 'field';
       const attachedIds = [...(inst.attached ?? [])];
@@ -547,7 +548,7 @@ function handle(draft: Draft<MatchState>, ctx: Ctx, command: Command): void {
       }
       emit(ctx, { type: 'card_discarded', player: command.player, instanceId: command.instanceId, cardId: inst.cardId, from });
       noteDiscard(draft, ctx, ownerId, { instanceId: command.instanceId, cardId: inst.cardId, from });
-      enqueueLeavePlay(draft, ctx, command.instanceId, inst.cardId, command.player, prevZone, wasMuted, prevBurns, wasFlipped);
+      enqueueLeavePlay(draft, ctx, command.instanceId, inst.cardId, command.player, prevZone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
       afterEffects(draft, ctx);
       return;
     }

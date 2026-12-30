@@ -494,12 +494,13 @@ export function handlePlayCard(
       const prevZone = unfreezeInst.zone!;
       const prevBurns = unfreezeInst.burnTokens ?? 0;
       const wasFlipped = unfreezeInst.flipped;
+      const prevLinkedLand = unfreezeInst.linkedLand ? { ...unfreezeInst.linkedLand } : undefined;
       const wasMuted = muted.has(unfreezeWith);
       killInstance(draft, ctx, unfreezeWith);
       emit(ctx, { type: 'card_discarded', player: playerId, instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
       const uOwner = unfreezeInst.owner ?? unfreezeInst.controller;
       noteDiscard(draft, ctx, uOwner, { instanceId: unfreezeWith, cardId: unfreezeInst.cardId, from: 'field' });
-      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone, wasMuted, prevBurns, wasFlipped);
+      enqueueLeavePlay(draft, ctx, unfreezeWith, unfreezeInst.cardId, playerId, prevZone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
     }
   }
 

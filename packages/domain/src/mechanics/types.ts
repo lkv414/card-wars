@@ -318,6 +318,8 @@ export interface TargetFilter {
   zoneToken?: boolean;
   /** Match creatures whose zone has a building (Деревянный ритм). */
   zoneBuilding?: boolean;
+  /** Only lands whose zone has NO buildings (Поднятие целины). */
+  noBuilding?: boolean;
   /** Invert the match (Капитан Тако: не на кукурузной земле). */
   negate?: boolean;
   /** Exclude the source instance itself from target picks (Галантный броненосец). */

@@ -259,11 +259,65 @@ const teleportCard: CardData = {
   ],
 };
 
+const breakNewGroundCard: CardData = {
+  id: 'break-new-ground-3ab3b06',
+  name: 'Поднятие целины',
+  type: 'spell',
+  landType: 'rainbow',
+  cost: 0,
+  abilities: [
+    { kind: 'passive', trigger: 'on_cast', mechanic: 'break_new_ground', text: '' },
+  ],
+};
+
+const rockSlingerCard: CardData = {
+  id: 'rock-slinger-4b86777',
+  name: 'Камнемес',
+  type: 'creature',
+  landType: 'corn',
+  cost: 1,
+  attack: 1,
+  defense: 6,
+  abilities: [
+    {
+      kind: 'passive',
+      trigger: 'on_enters_play',
+      targets: [{ kind: 'lane_landscape' }],
+      effect: { op: 'flip_land', target: { kind: 'choice', index: 0 }, down: true, rememberLinked: true },
+      text: '',
+    },
+    {
+      kind: 'passive',
+      trigger: 'on_leave_play',
+      effect: { op: 'flip_land', target: { kind: 'linked_land' }, down: false },
+      text: '',
+    },
+  ],
+};
+
+const bounceSpellCard: CardData = {
+  id: 'w2e-bounce-spell',
+  name: 'Возврат тест',
+  type: 'spell',
+  landType: 'rainbow',
+  cost: 0,
+  abilities: [
+    {
+      kind: 'passive',
+      trigger: 'on_cast',
+      effect: { op: 'return_to_owner', target: { kind: 'choice', index: 0 } },
+      targets: [{ kind: 'any_creature' }],
+      text: '',
+    },
+  ],
+};
+
 const extraCards = new Map<string, CardData>(
   [
     bigUnit, lowDefUnit, sandUnit, blueCard, applePieclops, doctorSoftenstein,
     duetCard, matchyCard, monocyclopsCard, shadowPyramid, sherbetBlast,
     volcanoCard, zazoSeeds, twinsCard, ladyBug, vanillaBuilding, teleportCard,
+    breakNewGroundCard, rockSlingerCard, bounceSpellCard,
   ].map((c) => [c.id, c]),
 );
 
@@ -688,5 +742,98 @@ describe('wave 2e handlers & heroes', () => {
     expect(ok.players[P1]!.zones[0]!.creature).toBeNull();
     expect(ok.players[P1]!.zones[3]!.creature).toBe(c0);
     expect(ok.players[P1]!.zones[2]!.creature).toBe(c2);
+  });
+
+  it('break-new-ground flips flipped land and moves ONLY building to zone with no buildings', () => {
+    let b0 = '';
+    let b1 = '';
+    let c0 = '';
+    let spId = '';
+    const s = produce(makeRunning(), (d) => {
+      d.players[P1]!.lands[2]!.flipped = true;
+      b0 = putOnField(d, P1, vanillaBuilding.id, 0, 'building', 'bng-b0');
+      b1 = putOnField(d, P1, vanillaBuilding.id, 1, 'building', 'bng-b1');
+      c0 = putOnField(d, P1, bigUnit.id, 0, 'creature', 'bng-c0');
+      spId = putInHand(d, P1, breakNewGroundCard.id, 'bng-sp');
+    });
+    let next = mustOk(applyCommand(s, { type: 'play_card', player: P1, instanceId: spId }, deps));
+    expect(next.pending?.ask.kind).toBe('optional');
+    next = mustOk(applyCommand(next, { type: 'resolve_choice', player: P1, answer: { proceed: true } }, deps));
+    next = mustOk(applyCommand(next, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'landscape', player: P1, zone: 2 }] } }, deps));
+    expect(next.players[P1]!.lands[2]!.flipped).toBe(false);
+
+    expect(next.pending?.ask.kind).toBe('optional');
+    next = mustOk(applyCommand(next, { type: 'resolve_choice', player: P1, answer: { proceed: true } }, deps));
+    // Pick building b0
+    next = mustOk(applyCommand(next, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'creature', instanceId: b0 }] } }, deps));
+    // Reject zone 1 (already has building b1)
+    const bad = applyCommand(next, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'landscape', player: P1, zone: 1 }] } }, deps);
+    expect(bad.ok).toBe(false);
+    // Accept zone 3 (no buildings)
+    next = mustOk(applyCommand(next, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'landscape', player: P1, zone: 3 }] } }, deps));
+    expect(next.players[P1]!.zones[0]!.building).toBeNull();
+    expect(next.players[P1]!.zones[3]!.building).toBe(b0);
+    expect(next.players[P1]!.zones[1]!.building).toBe(b1);
+    expect(next.players[P1]!.zones[0]!.creature).toBe(c0);
+
+    // No flipped land and no building: resolves cleanly with zero prompts
+    const sEmpty = produce(makeRunning(), (d) => {
+      putOnField(d, P1, bigUnit.id, 0, 'creature', 'bng-only-c');
+      spId = putInHand(d, P1, breakNewGroundCard.id, 'bng-sp2');
+    });
+    const afterEmpty = mustOk(applyCommand(sEmpty, { type: 'play_card', player: P1, instanceId: spId }, deps));
+    expect(afterEmpty.pending).toBeNull();
+  });
+
+  it('rock-slinger unflips its linked land on death, discard_from_field, bounce, and owner elimination', () => {
+    // 1. Combat/lethal death
+    let rsId = '';
+    const s1 = produce(makeRunning(), (d) => {
+      rsId = putOnField(d, P1, rockSlingerCard.id, 0, 'creature', 'rs1');
+      d.players[P2]!.lands[3]!.flipped = true;
+      d.instances[rsId]!.linkedLand = { player: P2, zone: 3 };
+      d.instances[rsId]!.damage = 6;
+      d.simplifiedDiscard = true;
+    });
+    const afterDiscard = mustOk(applyCommand(s1, { type: 'discard_from_field', player: P1, instanceId: rsId }, deps));
+    expect(afterDiscard.players[P2]!.lands[3]!.flipped).toBe(false);
+
+    // 2. Bounce to hand via return_to_owner spell
+    let rs2 = '';
+    let bpId = '';
+    const s2 = produce(makeRunning(), (d) => {
+      rs2 = putOnField(d, P1, rockSlingerCard.id, 0, 'creature', 'rs2');
+      d.players[P2]!.lands[3]!.flipped = true;
+      d.instances[rs2]!.linkedLand = { player: P2, zone: 3 };
+      bpId = putInHand(d, P1, bounceSpellCard.id, 'bp-rs');
+    });
+    const afterBounce = mustOk(applyCommand(s2, {
+      type: 'play_card', player: P1, instanceId: bpId,
+      targets: [{ kind: 'creature', instanceId: rs2 }],
+    }, deps));
+    expect(afterBounce.instances[rs2]!.location).toBe('hand');
+    expect(afterBounce.players[P2]!.lands[3]!.flipped).toBe(false);
+
+    // 3. Death by lethal combat damage (P1 attacks P2's rock-slinger)
+    let rs3 = '';
+    const s3 = produce(makeRunning(), (d) => {
+      rs3 = putOnField(d, P2, rockSlingerCard.id, 0, 'creature', 'rs3');
+      d.players[P1]!.lands[3]!.flipped = true;
+      d.instances[rs3]!.linkedLand = { player: P1, zone: 3 };
+      putOnField(d, P1, bigUnit.id, 3, 'creature', 'atk3');
+      d.instances[rs3]!.damage = 4;
+    });
+    const afterCombat = mustOk(applyCommand(s3, { type: 'go_battle', player: P1 }, deps));
+    expect(afterCombat.instances[rs3]!.location).toBe('discard');
+    expect(afterCombat.players[P1]!.lands[3]!.flipped).toBe(false);
+
+    // 4. Owner elimination (P2 surrenders) unflips P1's linked land
+    const s4 = produce(makeRunning(), (d) => {
+      const rs4 = putOnField(d, P2, rockSlingerCard.id, 0, 'creature', 'rs4');
+      d.players[P1]!.lands[3]!.flipped = true;
+      d.instances[rs4]!.linkedLand = { player: P1, zone: 3 };
+    });
+    const afterElim = mustOk(applyCommand(s4, { type: 'surrender', player: P2 }, deps));
+    expect(afterElim.players[P1]!.lands[3]!.flipped).toBe(false);
   });
 });

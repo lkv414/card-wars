@@ -542,4 +542,16 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
       { kind: 'landscape', player: 'p1', zone: 3 },
     ]);
   });
+
+  it('respects noBuilding filter on own_landscape (break-new-ground)', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const b = cards.find((x) => x.type === 'building')!;
+    view.players.p1!.zones[0]!.building = makeCardView({ instanceId: 'b0', cardId: b.id });
+    view.players.p1!.zones[2]!.buildings = [makeCardView({ instanceId: 'b2', cardId: b.id })];
+
+    expect(validTargets(view, { kind: 'own_landscape', filter: { noBuilding: true } }, null, [])).toEqual([
+      { kind: 'landscape', player: 'p1', zone: 1 },
+      { kind: 'landscape', player: 'p1', zone: 3 },
+    ]);
+  });
 });

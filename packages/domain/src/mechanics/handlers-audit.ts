@@ -4,7 +4,7 @@ import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { drawCards, discardTopDeck } from '../draw';
 import { computeEff } from '../stats';
-import { emit, instance, player } from '../util';
+import { emit, instance, player, addBuildingToZone, clearZoneSlot, zoneBuildings } from '../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import type { Ctx } from '../util';
 import type { MatchState, PlayerId } from '../types';
@@ -1642,3 +1642,98 @@ export const assassinStiltsBuffAction: MechanicHandler = (
 };
 
 export const absorbNoop: MechanicHandler = (): void => {};
+
+/** Поднятие целины (break-new-ground-3ab3b06): опциональный переворот своей перевёрнутой земли вверх и/или перемещение своего строения в свою зону без строений. */
+export const breakNewGround: MechanicHandler = (draft, ctx, source): void => {
+  const p = player(draft, source.player);
+  const canFlip = p.lands.some((l) => l.flipped);
+  const canMoveBuilding =
+    p.zones.some((z) => zoneBuildings(z).length > 0) &&
+    p.zones.some((z) => zoneBuildings(z).length === 0);
+
+  if (canFlip) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null,
+      abilityIndex: 0,
+      syntheticTitle: 'Поднятие целины',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [
+          {
+            kind: 'own_landscape',
+            filter: { flipped: true },
+            label: 'Выбери перевёрнутую землю',
+          },
+        ],
+        mechanic: 'break_new_ground_flip_step',
+        text: 'Перевернуть лицевой стороной вверх одну из твоих перевёрнутых земель?',
+      },
+    });
+  }
+
+  if (canMoveBuilding) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null,
+      abilityIndex: 0,
+      syntheticTitle: 'Поднятие целины',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [
+          {
+            kind: 'own_building',
+            label: 'Выбери своё строение',
+          },
+          {
+            kind: 'own_landscape',
+            filter: { noBuilding: true },
+            label: 'Выбери свою зону без строений',
+          },
+        ],
+        mechanic: 'break_new_ground_move_step',
+        text: 'Переместить одно из твоих строений в одну из зон на твоей стороне, где нет строений?',
+      },
+    });
+  }
+};
+
+export const breakNewGroundFlipStep: MechanicHandler = (draft, ctx, source, _params, choices): void => {
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape');
+  if (!pick || pick.player !== source.player) return;
+  const land = draft.players[pick.player]?.lands[pick.zone];
+  if (!land || !land.flipped) return;
+  land.flipped = false;
+  emit(ctx, { type: 'land_changed', player: pick.player, zone: pick.zone, change: 'unflipped' });
+  enqueueTrigger(draft, ctx, 'on_flip', { player: pick.player, zone: pick.zone });
+};
+
+export const breakNewGroundMoveStep: MechanicHandler = (draft, ctx, source, _params, choices): void => {
+  const bPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
+  const dPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape');
+  if (!bPick || !dPick || dPick.player !== source.player) return;
+  const inst = instance(draft, bPick.instanceId);
+  if (
+    inst.location !== 'field' ||
+    inst.slot !== 'building' ||
+    inst.controller !== source.player ||
+    inst.zone === null
+  ) {
+    return;
+  }
+  const destZoneObj = draft.players[source.player]?.zones[dPick.zone];
+  if (!destZoneObj || zoneBuildings(destZoneObj).length > 0) return;
+  const fromZone = inst.zone;
+  if (fromZone === dPick.zone) return;
+  clearZoneSlot(draft.players[source.player]!.zones[fromZone]!, 'building', bPick.instanceId);
+  inst.zone = dPick.zone;
+  inst.movedThisTurn = true;
+  addBuildingToZone(destZoneObj, bPick.instanceId);
+  emit(ctx, { type: 'card_moved', player: source.player, instanceId: bPick.instanceId, fromZone, toZone: dPick.zone });
+};

@@ -21,6 +21,7 @@ export function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string)
   const prevController = inst.controller;
   const prevBurns = inst.burnTokens ?? 0;
   const wasFlipped = inst.flipped;
+  const prevLinkedLand = inst.linkedLand ? { ...inst.linkedLand } : undefined;
   const wasMuted = isMuted(draft, ctx, instId);
   const attachedIds = [...(inst.attached ?? [])];
   const absorbedIds = [...(inst.absorbed ?? [])];
@@ -54,7 +55,7 @@ export function bounceToHand(draft: Draft<MatchState>, ctx: Ctx, instId: string)
   } else {
     emit(ctx, { type: 'card_removed', player: ownerId, instanceId: instId, cardId: inst.cardId });
   }
-  enqueueLeavePlay(draft, ctx, instId, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped);
+  enqueueLeavePlay(draft, ctx, instId, inst.cardId, prevController, prevZone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
 }
 
 export function healPlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId, amount: number): number {
@@ -275,6 +276,7 @@ export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: strin
   const wasMuted = wasOnField ? isMuted(draft, ctx, instId) : false;
   const prevBurns = inst.burnTokens ?? 0;
   const wasFlipped = inst.flipped;
+  const prevLinkedLand = inst.linkedLand ? { ...inst.linkedLand } : undefined;
   const attachedIds = [...(inst.attached ?? [])];
   const absorbedIds = [...(inst.absorbed ?? [])];
   if (inst.location === 'field' && inst.zone !== null && inst.slot) {
@@ -307,7 +309,7 @@ export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: strin
   emit(ctx, { type: 'card_removed', player: ctrl, instanceId: instId, cardId: inst.cardId });
   enqueueTrigger(draft, ctx, 'on_timeout', { player: ctrl, instanceId: instId, cardId: inst.cardId });
   if (wasOnField) {
-    enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone, wasMuted, prevBurns, wasFlipped);
+    enqueueLeavePlay(draft, ctx, instId, inst.cardId, ctrl, prevZone, wasMuted, prevBurns, wasFlipped, prevLinkedLand);
   }
 }
 

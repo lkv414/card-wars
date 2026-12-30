@@ -177,10 +177,23 @@ export function eliminatePlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: Pl
     }
   }
 
+  const revertLinkedLandOnElim = (inst: ReturnType<typeof instance>): void => {
+    const link = inst.linkedLand;
+    if (!link || link.player === playerId) return;
+    const other = draft.players[link.player];
+    const land = other?.lands[link.zone];
+    if (other && !other.eliminated && land && land.flipped) {
+      land.flipped = false;
+      emit(ctx, { type: 'land_changed', player: link.player, zone: link.zone, change: 'unflipped' });
+    }
+    delete inst.linkedLand;
+  };
+
   for (const zone of p.zones) {
     if (zone.creature) {
       dropStack(draft, zone.creature);
       const inst = instance(draft, zone.creature);
+      revertLinkedLandOnElim(inst);
       inst.location = 'removed';
       inst.zone = null;
       inst.slot = null;
@@ -189,6 +202,7 @@ export function eliminatePlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: Pl
     for (const bid of zoneBuildings(zone)) {
       dropStack(draft, bid);
       const inst = instance(draft, bid);
+      revertLinkedLandOnElim(inst);
       inst.location = 'removed';
       inst.zone = null;
       inst.slot = null;

@@ -22,7 +22,10 @@
       "mechanic": "twins_compare_top_deck",
       "targets": [
         {
-          "kind": "any_player"
+          "kind": "any_player",
+          "filter": {
+            "excludeSelf": true
+          }
         }
       ],
       "text": "Возьми карту и раскрой её. Затем другой выбранный игрок раскрывает карту своей колоды. Если их стоимость совпадает, выбранный игрок берёт свою карту."

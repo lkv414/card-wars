@@ -45,7 +45,8 @@
         {
           "kind": "own_landscape",
           "filter": {
-            "landType": "blue"
+            "landType": "blue",
+            "empty": true
           }
         }
       ]

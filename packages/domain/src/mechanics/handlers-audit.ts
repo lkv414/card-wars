@@ -2,29 +2,141 @@ import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../damage';
 import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
-import { drawCards } from '../draw';
+import { drawCards, discardTopDeck } from '../draw';
+import { computeEff } from '../stats';
 import { emit, instance, player } from '../util';
-import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../zones';
+import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import type { Ctx } from '../util';
-import type { MatchState } from '../types';
+import type { MatchState, PlayerId } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
 import type { TargetChoice, TriggerPayload } from './types';
 import { enqueueTrigger } from './dispatch';
 import { bumpCounter, noteDiscard } from './effects';
-import { bounceToHand, burnCreature, burnPlayer, freezeLand } from './primitives';
+import { landFlipProtected } from './modifiers';
+import { bounceToHand, burnCreature, burnPlayer, freezeLand, healCreature, removeIceToken } from './primitives';
 
 function sourceZone(draft: Draft<MatchState>, source: EffectSource): number | null {
   return source.instanceId ? (draft.instances[source.instanceId]?.zone ?? null) : null;
 }
 
 function healUnit(draft: Draft<MatchState>, ctx: Ctx, instId: string, amount: number): void {
-  const inst = instance(draft, instId);
-  const healed = Math.min(amount, inst.damage);
-  if (healed > 0) {
-    inst.damage -= healed;
-    emit(ctx, { type: 'creature_healed', instanceId: instId, amount: healed });
+  healCreature(draft, ctx, instId, amount);
+}
+
+function maybeOfferPassToPartner(
+  draft: Draft<MatchState>,
+  _ctx: Ctx,
+  source: EffectSource,
+  title: string,
+): void {
+  if (draft.mode !== 'teams' || !source.instanceId) return;
+  const mate = teammatesOf(draft, source.player)[0];
+  if (!mate || draft.players[mate]?.eliminated) return;
+  if (draft.instances[source.instanceId]) {
+    _ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: draft.instances[source.instanceId]!.cardId,
+      abilityIndex: 0,
+      syntheticTitle: title,
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        mechanic: 'pass_spell_to_partner_step',
+        params: { spellId: source.instanceId, mateId: mate },
+        text: 'Положить это заклинание на руку напарника?',
+      },
+    });
   }
 }
+
+export const passSpellToPartnerStep: MechanicHandler = (draft, _ctx, source, params) => {
+  const spellId = params?.spellId as string | undefined;
+  const mateId = params?.mateId as PlayerId | undefined;
+  if (!spellId || !mateId) return;
+  const mate = draft.players[mateId];
+  const inst = draft.instances[spellId];
+  if (!mate || mate.eliminated || !inst) return;
+  draft.castSpells = draft.castSpells.filter((id) => id !== spellId);
+  const ownerP = draft.players[source.player];
+  if (ownerP) ownerP.discard = ownerP.discard.filter((id) => id !== spellId);
+  inst.location = 'hand';
+  inst.controller = mateId;
+  mate.hand.push(spellId);
+};
+
+function moveCreatureToZone(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  instId: string,
+  destZone: number,
+): void {
+  const inst = draft.instances[instId];
+  if (!inst || inst.location !== 'field' || inst.zone === null) return;
+  const ctrlP = draft.players[inst.controller];
+  if (!ctrlP || ctrlP.eliminated || destZone < 0 || destZone >= ctrlP.zones.length) return;
+  if (ctrlP.zones[destZone]!.creature) return;
+  const fromZ = inst.zone;
+  ctrlP.zones[fromZ]!.creature = null;
+  ctrlP.zones[destZone]!.creature = inst.id;
+  inst.zone = destZone;
+  inst.movedThisTurn = true;
+  emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: destZone });
+  bumpCounter(draft, 'line_change', inst.controller);
+  enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: inst.controller, zone: destZone });
+}
+
+function queueShiftCreatureAdjacent(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  creatureId: string,
+  title: string,
+): boolean {
+  const inst = draft.instances[creatureId];
+  if (!inst || inst.location !== 'field' || inst.zone === null) return false;
+  const ctrlP = draft.players[inst.controller];
+  if (!ctrlP || ctrlP.eliminated) return false;
+  const emptyAdj = [inst.zone - 1, inst.zone + 1].filter(
+    (z) => z >= 0 && z < ctrlP.zones.length && !ctrlP.zones[z]!.creature,
+  );
+  if (emptyAdj.length === 0) return false;
+  if (emptyAdj.length === 1) {
+    moveCreatureToZone(draft, ctx, creatureId, emptyAdj[0]!);
+    return true;
+  }
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: title,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'choose_option',
+          options: emptyAdj.map((z) => String(z + 1)),
+          label: 'На какую соседнюю пустую землю переместить существо?',
+        },
+      ],
+      mechanic: 'shift_creature_to_adjacent_step',
+      params: { creatureId },
+      text: 'Выбери соседнюю пустую землю.',
+    },
+  });
+  return true;
+}
+
+export const shiftCreatureToAdjacentStep: MechanicHandler = (draft, ctx, _source, params, choices) => {
+  const creatureId = params?.creatureId as string | undefined;
+  const opt = choices?.[0];
+  if (!creatureId || !opt || opt.kind !== 'option') return;
+  const destZone = Number(opt.option) - 1;
+  moveCreatureToZone(draft, ctx, creatureId, destZone);
+};
 
 /** Заморозить обе земли на линии (Пурга, Сэндвич с мороженым) */
 export const freezeLaneBothLands: MechanicHandler = (
@@ -72,23 +184,89 @@ export const volcanoDestroyAndErupt: MechanicHandler = (
   const buildingCtrl = inst.controller;
   destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
 
-  const oppZone = opponentZoneFor(draft, buildingCtrl, laneZone);
-  const oppCreature = oppZone ? draft.players[oppZone.player]?.zones[oppZone.zone]?.creature : null;
-  if (oppCreature) {
-    dealToCreature(draft, ctx, oppCreature, 3, source.instanceId);
+  const ownLane =
+    buildingCtrl === source.player
+      ? laneZone
+      : opponentZoneFor(draft, buildingCtrl, laneZone)?.player === source.player
+        ? opponentZoneFor(draft, buildingCtrl, laneZone)!.zone
+        : null;
+
+  const laneCreatures: Array<{ key: 'own' | 'opponent'; id: string }> = [];
+  if (ownLane !== null) {
+    const ownC = draft.players[source.player]?.zones[ownLane]?.creature;
+    if (ownC) laneCreatures.push({ key: 'own', id: ownC });
+    const opp = opponentZoneFor(draft, source.player, ownLane);
+    const oppC = opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null;
+    if (oppC) laneCreatures.push({ key: 'opponent', id: oppC });
   } else {
-    const ownZone = draft.players[buildingCtrl]?.zones[laneZone];
-    if (ownZone?.creature) {
-      dealToCreature(draft, ctx, ownZone.creature, 3, source.instanceId);
-    }
+    const ctrlC = draft.players[buildingCtrl]?.zones[laneZone]?.creature;
+    if (ctrlC) laneCreatures.push({ key: 'opponent', id: ctrlC });
   }
 
-  const ownLand = draft.players[buildingCtrl]?.lands[laneZone];
-  if (ownLand && !ownLand.flipped) {
-    ownLand.flipped = true;
-    emit(ctx, { type: 'land_changed', player: buildingCtrl, zone: laneZone, change: 'flipped' });
-    enqueueTrigger(draft, ctx, 'on_flip', { player: buildingCtrl, zone: laneZone });
+  if (laneCreatures.length === 1) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Вулкан',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        mechanic: 'volcano_damage_step',
+        params: { targetId: laneCreatures[0]!.id },
+        text: 'Нанести 3 урона существу в этой зоне?',
+      },
+    });
+  } else if (laneCreatures.length > 1) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Вулкан',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [
+          {
+            kind: 'choose_option',
+            options: laneCreatures.map((c) => c.key),
+            label: 'Какому существу в зоне нанести 3 урона?',
+          },
+        ],
+        mechanic: 'volcano_damage_step',
+        params: {
+          ownId: laneCreatures.find((c) => c.key === 'own')?.id,
+          oppId: laneCreatures.find((c) => c.key === 'opponent')?.id,
+        },
+        text: 'Выбери существо для 3 урона.',
+      },
+    });
   }
+
+  if (ownLane !== null) {
+    const ownLand = draft.players[source.player]?.lands[ownLane];
+    if (ownLand && !ownLand.flipped && !landFlipProtected(draft, ctx, source.player, ownLane, source.player)) {
+      ownLand.flipped = true;
+      emit(ctx, { type: 'land_changed', player: source.player, zone: ownLane, change: 'flipped' });
+      enqueueTrigger(draft, ctx, 'on_flip', { player: source.player, zone: ownLane });
+    }
+  }
+};
+
+export const volcanoDamageStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const directId = params?.targetId as string | undefined;
+  if (directId) {
+    dealToCreature(draft, ctx, directId, 3, source.instanceId);
+    return;
+  }
+  const opt = choices?.[0];
+  if (!opt || opt.kind !== 'option') return;
+  const targetId = opt.option === 'own' ? (params?.ownId as string | undefined) : (params?.oppId as string | undefined);
+  if (targetId) dealToCreature(draft, ctx, targetId, 3, source.instanceId);
 };
 
 /** Самоподрыв Громкого Буха (tree_trunks_card_10) */
@@ -243,25 +421,52 @@ export const drKukolsteinHeal: MechanicHandler = (
   const sourceInst = source.instanceId ? instance(draft, source.instanceId) : null;
   const hasFiveDamage = sourceInst ? sourceInst.damage >= threshold : false;
   if (hasFiveDamage) {
-    for (const pid of draft.order) {
-      for (const zone of draft.players[pid]!.zones) {
-        if (zone.creature) healUnit(draft, ctx, zone.creature, amount);
-      }
+    for (const zone of draft.players[source.player]!.zones) {
+      if (zone.creature) healUnit(draft, ctx, zone.creature, amount);
     }
-  } else {
-    const pick = choices?.[0];
-    if (pick && pick.kind === 'creature') {
-      healUnit(draft, ctx, pick.instanceId, amount);
-    } else {
-    const sZone = sourceZone(draft, source);
-    if (sZone !== null) {
-      for (const z of [sZone - 1, sZone + 1]) {
-        const cId = draft.players[source.player]?.zones[z]?.creature;
-        if (cId) healUnit(draft, ctx, cId, amount);
-      }
-    }
+    return;
   }
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    healUnit(draft, ctx, pick.instanceId, amount);
+    return;
   }
+  const sZone = sourceZone(draft, source);
+  if (sZone === null) return;
+  const adjIds: string[] = [];
+  for (const z of [sZone - 1, sZone + 1]) {
+    if (z < 0 || z >= draft.players[source.player]!.zones.length) continue;
+    const ownC = draft.players[source.player]?.zones[z]?.creature;
+    if (ownC) adjIds.push(ownC);
+    const opp = opponentZoneFor(draft, source.player, z);
+    const oppC = opp ? draft.players[opp.player]?.zones[opp.zone]?.creature : null;
+    if (oppC) adjIds.push(oppC);
+  }
+  if (adjIds.length === 1) {
+    healUnit(draft, ctx, adjIds[0]!, amount);
+  } else if (adjIds.length > 1) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Доктор Мягкенштейн',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'adjacent_any_creature', label: 'Выбери существо на соседней земле' }],
+        mechanic: 'dr_kukolstein_pick_step',
+        params: { amount },
+        text: `Сними ${amount} урона с выбранного существа на соседней земле.`,
+      },
+    });
+  }
+};
+
+export const drKukolsteinPickStep: MechanicHandler = (draft, ctx, _source, params, choices) => {
+  const pick = choices?.[0];
+  const amount = Number(params?.amount ?? 2);
+  if (pick && pick.kind === 'creature') healUnit(draft, ctx, pick.instanceId, amount);
 };
 
 /** Пентапластырь: восстановить ровно 5 урона (marceline_card_27) */
@@ -306,7 +511,7 @@ export const damageOpponentsWithEmptyHand: MechanicHandler = (
   }
 };
 
-/** Яблочный пироклоп: вылечить или нанести 1 урон каждому существу (bubblegum_card_28) */
+/** Яблочный пироклоп: для каждого своего существа выбрать лечить / урон / пропустить (bubblegum_card_28) */
 export const perCreatureHealOrDamage: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -315,27 +520,55 @@ export const perCreatureHealOrDamage: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const amount = (params?.amount as number | undefined) ?? 1;
+  // Support legacy direct choice in tests if provided
   const modeChoice = choices?.find((c) => c.kind === 'mode' || c.kind === 'option');
-  const isDamage =
-    (modeChoice?.kind === 'mode' && modeChoice.mode === 'damage') ||
-    (modeChoice?.kind === 'option' && modeChoice.option === 'damage');
-  if (isDamage) {
-    for (const pid of alivePlayerIds(draft)) {
-      for (const z of draft.players[pid]!.zones) {
-        if (z.creature) dealToCreature(draft, ctx, z.creature, amount, source.instanceId);
-      }
+  if (modeChoice) {
+    const isDamage =
+      (modeChoice.kind === 'mode' && modeChoice.mode === 'damage') ||
+      (modeChoice.kind === 'option' && modeChoice.option === 'damage');
+    for (const z of draft.players[source.player]!.zones) {
+      if (!z.creature) continue;
+      if (isDamage) dealToCreature(draft, ctx, z.creature, amount, source.instanceId);
+      else healUnit(draft, ctx, z.creature, amount);
     }
     return;
   }
-  const p = draft.players[source.player]!;
-  for (const z of p.zones) {
-    if (z.creature) {
-      const inst = instance(draft, z.creature);
-      if (inst.damage > 0) {
-        healUnit(draft, ctx, z.creature, amount);
-      }
-    }
+  const ownCreatures = draft.players[source.player]!.zones
+    .map((z) => z.creature)
+    .filter((id): id is string => Boolean(id));
+  for (const cid of ownCreatures) {
+    const cName = ctx.catalog.getCard(draft.instances[cid]!.cardId)?.name ?? 'существо';
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Яблочный пироклоп',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [
+          {
+            kind: 'choose_option',
+            options: ['heal', 'damage', 'skip'],
+            label: `«${cName}»: вылечить ${amount}, нанести ${amount} урона или пропустить?`,
+          },
+        ],
+        mechanic: 'apple_pieclops_step',
+        params: { targetId: cid, amount },
+        text: 'Выбери действие для существа.',
+      },
+    });
   }
+};
+
+export const applePieclopsStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const targetId = params?.targetId as string | undefined;
+  const amount = Number(params?.amount ?? 1);
+  const opt = choices?.[0];
+  if (!targetId || !opt || opt.kind !== 'option') return;
+  if (opt.option === 'heal') healUnit(draft, ctx, targetId, amount);
+  else if (opt.option === 'damage') dealToCreature(draft, ctx, targetId, amount, source.instanceId);
 };
 
 /** Дай пять! (grand_prix_card_2) */
@@ -355,6 +588,7 @@ export const highFiveHealOrDamageAndPass: MechanicHandler = (
       healUnit(draft, ctx, targetPick.instanceId, 1);
     }
   }
+  maybeOfferPassToPartner(draft, ctx, source, 'Экстремальная пятюня');
 };
 
 /** Дуэт: восстановить 1 урон своему и 1 чужому существу (grand_prix_card_3) */
@@ -387,10 +621,30 @@ export const twinsCompareTopDeck: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 1);
+  const me = player(draft, source.player);
+  let myCost: number | null = null;
+  if (me.deck.length > 0) {
+    const myTopId = me.deck.shift()!;
+    const myInst = instance(draft, myTopId);
+    myInst.location = 'hand';
+    me.hand.push(myTopId);
+    myCost = ctx.catalog.getCard(myInst.cardId)?.cost ?? 0;
+    emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
+    emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [myInst.cardId] });
+  }
   const targetPick = choices?.[0];
-  if (targetPick && targetPick.kind === 'player') {
-    drawCards(draft, ctx, targetPick.playerId, 1);
+  if (!targetPick || targetPick.kind !== 'player' || targetPick.playerId === source.player) return;
+  const other = draft.players[targetPick.playerId];
+  if (!other || other.eliminated || other.deck.length === 0) return;
+  const otherTopId = other.deck[0]!;
+  const otherInst = instance(draft, otherTopId);
+  const otherCost = ctx.catalog.getCard(otherInst.cardId)?.cost ?? 0;
+  emit(ctx, { type: 'cards_revealed', player: targetPick.playerId, cardIds: [otherInst.cardId] });
+  if (myCost !== null && otherCost === myCost) {
+    other.deck.shift();
+    otherInst.location = 'hand';
+    other.hand.push(otherTopId);
+    emit(ctx, { type: 'card_drawn', player: targetPick.playerId, count: 1 });
   }
 };
 
@@ -400,11 +654,47 @@ export const freezeOneLandEachPlayerAndDraw: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
 ): void => {
-  for (const pid of alivePlayerIds(draft)) {
-    const unfrozenZone = draft.players[pid]!.lands.findIndex((l) => !l.frozen);
-    if (unfrozenZone !== -1) freezeLand(draft, ctx, pid, unfrozenZone);
+  const alive = alivePlayerIds(draft);
+  const startIdx = Math.max(0, alive.indexOf(source.player));
+  const rotated = [...alive.slice(startIdx), ...alive.slice(0, startIdx)];
+  for (const pid of rotated) {
+    const p = draft.players[pid]!;
+    const unfrozen = p.lands.map((l, i) => (!l.frozen ? i : -1)).filter((i) => i >= 0);
+    if (unfrozen.length === 1) {
+      freezeLand(draft, ctx, pid, unfrozen[0]!);
+    } else if (unfrozen.length > 1) {
+      ctx.frame.queue.push({
+        player: source.player,
+        beneficiary: source.player,
+        instanceId: source.instanceId,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Леденящее пение',
+        syntheticAbility: {
+          kind: 'passive',
+          targets: [
+            {
+              kind: 'choose_option',
+              options: unfrozen.map((z) => String(z + 1)),
+              label: `Какую землю игрока «${p.nickname}» заморозить?`,
+            },
+          ],
+          mechanic: 'freeze_player_land_step',
+          params: { targetPlayer: pid },
+          text: 'Выбери землю для заморозки.',
+        },
+      });
+    }
   }
   drawCards(draft, ctx, source.player, 1);
+};
+
+export const freezePlayerLandStep: MechanicHandler = (draft, ctx, _source, params, choices) => {
+  const targetPlayer = params?.targetPlayer as PlayerId | undefined;
+  const opt = choices?.[0];
+  if (!targetPlayer || !opt || opt.kind !== 'option') return;
+  const zone = Number(opt.option) - 1;
+  freezeLand(draft, ctx, targetPlayer, zone);
 };
 
 /** Ледяной лимонад (grand_prix_card_11) */
@@ -414,15 +704,62 @@ export const healPerIceLandFriendlyCreatures: MechanicHandler = (
   source: EffectSource,
 ): void => {
   let count = 0;
-  for (const pid of draft.order) {
-    count += draft.players[pid]!.lands.filter(l => l.iceTokens > 0).length;
+  for (const pid of alivePlayerIds(draft)) {
+    count += draft.players[pid]!.lands.filter((l) => l.iceTokens > 0).length;
   }
-  for (const z of draft.players[source.player]!.zones) {
-    if (z.creature && count > 0) {
-      healUnit(draft, ctx, z.creature, 1);
-      count--;
-    }
+  if (count <= 0) return;
+  const damaged = draft.players[source.player]!.zones
+    .map((z) => z.creature)
+    .filter((id): id is string => Boolean(id && draft.instances[id]!.damage > 0));
+  if (damaged.length <= count) {
+    for (const id of damaged) healUnit(draft, ctx, id, 1);
+    return;
   }
+  queueNextLimonadeHeal(draft, ctx, source, count, []);
+};
+
+function queueNextLimonadeHeal(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  remaining: number,
+  healedIds: string[],
+): void {
+  if (remaining <= 0) return;
+  const candidates = draft.players[source.player]!.zones
+    .map((z) => z.creature)
+    .filter((id): id is string => Boolean(id && draft.instances[id]!.damage > 0 && !healedIds.includes(id)));
+  if (candidates.length === 0) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Скоро-мороженный лимонад',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'own_creature',
+          filter: healedIds.length > 0 ? { excludeIds: healedIds } : undefined,
+          label: `Снять 1 урон (осталось: ${remaining})`,
+        },
+      ],
+      mechanic: 'heal_distinct_own_creatures_step',
+      params: { remaining, healedIds },
+      text: 'Сними 1 урон с дружественного существа.',
+    },
+  });
+}
+
+export const healDistinctOwnCreaturesStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature') return;
+  healUnit(draft, ctx, pick.instanceId, 1);
+  const remaining = Math.max(0, Number(params?.remaining ?? 1) - 1);
+  const healedIds = [...((params?.healedIds as string[] | undefined) ?? []), pick.instanceId];
+  queueNextLimonadeHeal(draft, ctx, source, remaining, healedIds);
 };
 
 /** Вафля в шоколаде (grand_prix_card_13) */
@@ -554,23 +891,33 @@ export const splashChosenTargetAlly: MechanicHandler = (
 export const eachPlayerDrawThenDiscardChoice: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  _source: EffectSource,
+  source: EffectSource,
 ): void => {
-  for (const pid of draft.order) {
+  const alive = alivePlayerIds(draft);
+  const startIdx = Math.max(0, alive.indexOf(source.player));
+  const rotated = [...alive.slice(startIdx), ...alive.slice(0, startIdx)];
+  for (const pid of rotated) {
     drawCards(draft, ctx, pid, 1);
-    const p = draft.players[pid]!;
-    if (p.hand.length > 0) {
-      const id = p.hand.pop()!;
-      p.discard.push(id);
-      const inst = instance(draft, id);
-      inst.location = 'discard';
-      emit(ctx, { type: 'card_discarded', player: pid, instanceId: id, cardId: inst.cardId, from: 'hand' });
-      noteDiscard(draft, ctx, pid, { instanceId: id, cardId: inst.cardId, from: 'hand' });
+    if (draft.players[pid]!.hand.length > 0) {
+      ctx.frame.queue.push({
+        player: pid,
+        beneficiary: pid,
+        instanceId: source.instanceId,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Моноциклоп',
+        syntheticAbility: {
+          kind: 'passive',
+          targets: [{ kind: 'own_hand_card', label: 'Сбрось 1 карту' }],
+          effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+          text: 'Каждый игрок сбрасывает 1 карту.',
+        },
+      });
     }
   }
 };
 
-/** Один в один (monika_card_2) */
+/** Один в один / Точь-в-Точь (matchy-matchy-66b1019) */
 export const drawTwoAndDealIfMatchAndPassSelf: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -578,11 +925,19 @@ export const drawTwoAndDealIfMatchAndPassSelf: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  drawCards(draft, ctx, source.player, 2);
-  const targetPick = choices?.[0];
-  if (targetPick && targetPick.kind === 'player') {
-    dealToPlayer(draft, ctx, targetPick.playerId, 2, source.instanceId);
+  const p = player(draft, source.player);
+  const prevLen = p.discard.length;
+  discardTopDeck(draft, ctx, source.player, 2);
+  const milled = p.discard.slice(prevLen);
+  if (milled.length === 2) {
+    const c0 = ctx.catalog.getCard(draft.instances[milled[0]!]!.cardId)?.cost ?? 0;
+    const c1 = ctx.catalog.getCard(draft.instances[milled[1]!]!.cardId)?.cost ?? 0;
+    const targetPick = choices?.[0];
+    if (c0 === c1 && c0 + c1 > 0 && targetPick && targetPick.kind === 'player') {
+      dealToPlayer(draft, ctx, targetPick.playerId, c0 + c1, source.instanceId);
+    }
   }
+  maybeOfferPassToPartner(draft, ctx, source, 'Точь-в-Точь');
 };
 
 /** Невероятное яйцо (ftg_card_69) */
@@ -631,26 +986,29 @@ export const drawAndDiscardIfCreatureOnLane: MechanicHandler = (
 ): void => {
   drawCards(draft, ctx, source.player, 1);
   const sZone = sourceZone(draft, source);
-  if (sZone !== null) {
-    if (draft.players[source.player]?.zones[sZone]?.creature) {
-      const p = draft.players[source.player]!;
-      if (p.hand.length > 0) {
-        const id = p.hand.pop()!;
-        p.discard.push(id);
-        const inst = instance(draft, id);
-        inst.location = 'discard';
-        emit(ctx, { type: 'card_discarded', player: source.player, instanceId: id, cardId: inst.cardId, from: 'hand' });
-        noteDiscard(draft, ctx, source.player, { instanceId: id, cardId: inst.cardId, from: 'hand' });
-      }
-    }
+  if (sZone !== null && draft.players[source.player]?.zones[sZone]?.creature && draft.players[source.player]!.hand.length > 0) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Теневая пирамида',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'own_hand_card', label: 'Сбрось 1 карту (в зоне есть твоё существо)' }],
+        effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+        text: 'Сбрось 1 карту.',
+      },
+    });
   }
 };
 
-/** Заморозка и перенос жетонов (monika_card_11) */
+/** Заморозка и перенос жетонов (sherbet-blast-5e13af1) */
 export const freezeAndOptionalRedistributeTokens: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  _source: EffectSource,
+  source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
@@ -658,6 +1016,70 @@ export const freezeAndOptionalRedistributeTokens: MechanicHandler = (
   if (pick && pick.kind === 'landscape') {
     freezeLand(draft, ctx, pick.player, pick.zone);
   }
+  queueSherbetBlastMove(draft, ctx, source, []);
+};
+
+function queueSherbetBlastMove(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  movedToKeys: string[],
+): void {
+  const hasToken = alivePlayerIds(draft).some((pid) =>
+    draft.players[pid]!.lands.some((l) => l.iceTokens > 0),
+  );
+  const hasFreeLand = alivePlayerIds(draft).some((pid) =>
+    draft.players[pid]!.lands.some((l, z) => l.iceTokens === 0 && !movedToKeys.includes(`${pid}:${z}`)),
+  );
+  if (!hasToken || !hasFreeLand) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Шербетный залп',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [
+        {
+          kind: 'token_removal',
+          tokenRemoval: { mode: 'exact_k', tokenTypes: ['ice'], min: 1, max: 1 },
+          label: 'Выбери жетон мороза для переноса',
+        },
+        {
+          kind: 'landscape',
+          filter: { frozen: false },
+          label: 'На какую незамороженную землю перенести?',
+        },
+      ],
+      mechanic: 'sherbet_blast_move_step',
+      params: { movedToKeys },
+      text: 'Можешь переместить жетон мороза на новую землю.',
+    },
+  });
+}
+
+export const sherbetBlastMoveStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const tokenPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal');
+  const destPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'landscape' }> => c.kind === 'landscape');
+  if (!tokenPick || tokenPick.removals.length === 0 || !destPick) return;
+  const r = tokenPick.removals[0]!;
+  let removed = false;
+  if (r.kind === 'land' && r.playerId && r.zone !== undefined) {
+    removed = removeIceToken(draft, ctx, r.playerId, r.zone, 1) > 0;
+  } else if (r.kind === 'player' && r.playerId) {
+    const tp = draft.players[r.playerId];
+    if (tp && (tp.heroIceTokens ?? 0) > 0) {
+      tp.heroIceTokens = (tp.heroIceTokens ?? 0) - 1;
+      removed = true;
+    }
+  }
+  if (!removed) return;
+  freezeLand(draft, ctx, destPick.player, destPick.zone);
+  const movedToKeys = [...((params?.movedToKeys as string[] | undefined) ?? []), `${destPick.player}:${destPick.zone}`];
+  queueSherbetBlastMove(draft, ctx, source, movedToKeys);
 };
 
 /** Крепость из подушек (jake_2v2_card_8) */
@@ -763,36 +1185,8 @@ export const replaceAttackerWithFlooped: MechanicHandler = (
   draft.armedReplacements.push({ attackerId: source.instanceId, substituteId: pick.instanceId, expiresTurn: draft.turn });
 };
 
-/** Торжество чар: перемещение и передача (charlie_card_5) */
+/** Торжество чар / Зачарованный праздник (enchanted-party-079ba56) */
 export const moveCreatureAndPassCard: MechanicHandler = (
-  draft: Draft<MatchState>,
-  ctx: Ctx,
-  _source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
-): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    const inst = instance(draft, pick.instanceId);
-    if (inst.zone !== null) {
-      const p = draft.players[inst.controller]!;
-      for (const destZ of [inst.zone - 1, inst.zone + 1]) {
-        if (destZ >= 0 && destZ < p.zones.length && !p.zones[destZ]!.creature) {
-          const fromZ = inst.zone;
-          p.zones[fromZ]!.creature = null;
-          inst.zone = destZ;
-          inst.movedThisTurn = true;
-          p.zones[destZ]!.creature = inst.id;
-          emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: destZ });
-          break;
-        }
-      }
-    }
-  }
-};
-
-/** Выручка: урон от партнера (charlie_card_28) */
-export const revenuePartnerDamage: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
@@ -801,8 +1195,63 @@ export const revenuePartnerDamage: MechanicHandler = (
 ): void => {
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
-    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+    queueShiftCreatureAdjacent(draft, ctx, source, pick.instanceId, 'Зачарованный праздник');
   }
+  maybeOfferPassToPartner(draft, ctx, source, 'Зачарованный праздник');
+};
+
+/** Королевская пирушка (royal-party-7b72757): вооружить эхо урона на выбранном существе + передача напарнику. */
+export const royalPartyArmEcho: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    draft.armedDamageEcho.push({ creatureId: pick.instanceId, playerId: source.player, expiresTurn: draft.turn });
+  }
+  maybeOfferPassToPartner(draft, ctx, source, 'Королевская пирушка');
+};
+
+/** Братство (brotherhood-d81170b): во время фазы атаки, при первом уроне сопернику, напарник может нанести 1 урон существу. */
+export const revenuePartnerDamage: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'creature') {
+    dealToCreature(draft, ctx, pick.instanceId, 1, source.instanceId);
+    return;
+  }
+  if (draft.phase !== 'combat' || draft.mode !== 'teams') return;
+  if (!payload?.targetPlayer || (payload.amount ?? 0) <= 0) return;
+  if (!opponentsOf(draft, source.player).includes(payload.targetPlayer)) return;
+  const key = `brotherhood:${source.instanceId ?? source.player}`;
+  if ((draft.turnCounters[key] ?? 0) > 0) return;
+  draft.turnCounters[key] = 1;
+  const mate = teammatesOf(draft, source.player)[0];
+  if (!mate || draft.players[mate]?.eliminated) return;
+  ctx.frame.queue.push({
+    player: mate,
+    beneficiary: mate,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Братство',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [{ kind: 'any_creature', label: 'Нанести 1 урон выбранному существу?' }],
+      effect: { op: 'deal_damage', target: { kind: 'choice', index: 0 }, amount: 1 },
+      text: 'Твой напарник может нанести 1 урон выбранному существу.',
+    },
+  });
 };
 
 /** Шалаш Вайда: переместить на соседнюю (finn_card_23) */
@@ -924,7 +1373,7 @@ export const bounceSelfAndBuffSandCreature: MechanicHandler = (
   }
 };
 
-/** Жучья госпожа: возврат существа с малым DEF (ftg_card_74) */
+/** Жучья госпожа / Леди Жук (lady-bug-a591110) */
 export const bounceOwnCreatureWithLowDef: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -933,81 +1382,139 @@ export const bounceOwnCreatureWithLowDef: MechanicHandler = (
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') bounceToHand(draft, ctx, pick.instanceId);
+  if (!pick || pick.kind !== 'creature') return;
+  if (computeEff(draft, ctx, pick.instanceId).defense > 2) return;
+  bounceToHand(draft, ctx, pick.instanceId);
 };
 
-/** Портал в никуда (ftg_card_87) */
+/** Портал в никуда (portal-to-nowhere-11020a4) */
 export const portalNowhereShiftOpponent: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  _source: EffectSource,
+  source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'creature') return;
-  const inst = instance(draft, pick.instanceId);
-  if (inst.zone === null) return;
-  const oppP = draft.players[inst.controller]!;
-  for (const destZ of [inst.zone - 1, inst.zone + 1]) {
-    if (destZ >= 0 && destZ < oppP.zones.length && !oppP.zones[destZ]!.creature) {
-      const fromZ = inst.zone;
-      oppP.zones[fromZ]!.creature = null;
-      inst.zone = destZ;
-      inst.movedThisTurn = true;
-      oppP.zones[destZ]!.creature = inst.id;
-      emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: destZ });
-      break;
-    }
+  queueShiftCreatureAdjacent(draft, ctx, source, pick.instanceId, 'Портал в никуда');
+};
+
+/** Семена Зазо: +2 АТК в этот ход за каждое существо, вошедшее в соседнюю зону в этом ходу (zazo-s-magic-seeds-b33fe9a) */
+export const zazoSeedsBuff: MechanicHandler = (
+  draft: Draft<MatchState>,
+  _ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature') return;
+  const targetInst = instance(draft, pick.instanceId);
+  if (targetInst.zone === null) return;
+  const ownP = draft.players[source.player]!;
+  let entered = 0;
+  for (const adj of [targetInst.zone - 1, targetInst.zone + 1]) {
+    if (adj < 0 || adj >= ownP.zones.length) continue;
+    entered += draft.zoneEntersThisTurn[`${source.player}:${adj}`] ?? 0;
+    const opp = opponentZoneFor(draft, source.player, adj);
+    if (opp) entered += draft.zoneEntersThisTurn[`${opp.player}:${opp.zone}`] ?? 0;
+  }
+  if (entered > 0) {
+    draft.turnBuffs.push({
+      instanceId: pick.instanceId,
+      stat: 'attack',
+      amount: entered * 2,
+      grantedOnTurn: draft.turn,
+    });
   }
 };
 
-/** Семена Зазо: бафф песчаного существа (lady_rainicorn_card_25) */
-export const zazoSeedsBuff: MechanicHandler = (
-  draft: Draft<MatchState>,
-  ctx: Ctx,
-  _source: EffectSource,
-  _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
-): void => {
-  const pick = choices?.[0];
-  if (!pick || pick.kind !== 'creature') return;
-  const inst = instance(draft, pick.instanceId);
-  inst.bonusAttack += 2; emit(ctx, { type: 'bonus_changed', instanceId: inst.id, cardId: inst.cardId, bonusAttack: inst.bonusAttack, bonusDefense: inst.bonusDefense });
-};
-
-/** Крок-регулятор: сдвиг атакующего (grand_prix_card_34) */
+/** Камнекраб навигатор: сдвиг атакующего (sand-crab-navigator-6f20734) */
 export const shiftAttackerToAdjacentEmpty: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
-  _source: EffectSource,
+  source: EffectSource,
   _params: Record<string, unknown> | undefined,
   _choices: TargetChoice[] | undefined,
   payload: TriggerPayload | undefined,
 ): void => {
   const attackerId = payload?.instanceId;
   if (!attackerId) return;
-  const inst = instance(draft, attackerId);
-  if (inst.zone === null) return;
-  const oppP = draft.players[inst.controller]!;
-  for (const destZ of [inst.zone - 1, inst.zone + 1]) {
-    if (destZ >= 0 && destZ < oppP.zones.length && !oppP.zones[destZ]!.creature) {
-      const fromZ = inst.zone;
-      oppP.zones[fromZ]!.creature = null;
-      inst.zone = destZ;
-      inst.movedThisTurn = true;
-      oppP.zones[destZ]!.creature = inst.id;
-      emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: destZ });
-      break;
-    }
-  }
+  const inst = draft.instances[attackerId];
+  if (!inst || inst.location !== 'field' || inst.slot !== 'creature') return;
+  queueShiftCreatureAdjacent(draft, ctx, source, attackerId, 'Камнекраб навигатор');
 };
 
-/** Партнерское бесплатное существо (jake_2v2_card_40) */
-export const partnerFreePlayCreature: MechanicHandler = (): void => {};
+/** Партнерское бесплатное существо (cooperation-f937956) */
+export const partnerFreePlayCreature: MechanicHandler = (draft, ctx, source, params) => {
+  if (draft.mode !== 'teams') return;
+  const mate = teammatesOf(draft, source.player)[0];
+  if (!mate || draft.players[mate]?.eliminated) return;
+  const maxCost = Number(params?.maxCost ?? 1);
+  const hasMatch = draft.players[mate]!.hand.some((id) => {
+    const c = ctx.catalog.getCard(draft.instances[id]!.cardId);
+    return Boolean(c && c.type === 'creature' && c.cost <= maxCost);
+  });
+  if (!hasMatch) return;
+  ctx.frame.queue.push({
+    player: mate,
+    beneficiary: mate,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Взаимодействие',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [
+        {
+          kind: 'own_hand_card',
+          filter: { cardType: 'creature', maxCost },
+          label: `Разыграть бесплатно существо (≤${maxCost} ОД)?`,
+        },
+      ],
+      mechanic: 'play_hand_card_free_step',
+      params: { title: 'Взаимодействие' },
+      text: 'Напарник может бесплатно разыграть существо.',
+    },
+  });
+};
 
-/** Партнерское бесплатное заклинание (monika_card_8) */
-export const partnerFreePlaySpell: MechanicHandler = (): void => {};
+/** Партнерское бесплатное заклинание (synchronization-c05bef2) */
+export const partnerFreePlaySpell: MechanicHandler = (draft, ctx, source, params) => {
+  if (draft.mode !== 'teams') return;
+  const mate = teammatesOf(draft, source.player)[0];
+  if (!mate || draft.players[mate]?.eliminated) return;
+  const maxCost = Number(params?.maxCost ?? 1);
+  const hasMatch = draft.players[mate]!.hand.some((id) => {
+    const c = ctx.catalog.getCard(draft.instances[id]!.cardId);
+    return Boolean(c && c.type === 'spell' && c.cost <= maxCost);
+  });
+  if (!hasMatch) return;
+  ctx.frame.queue.push({
+    player: mate,
+    beneficiary: mate,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Синхронизация',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [
+        {
+          kind: 'own_hand_card',
+          filter: { cardType: 'spell', maxCost },
+          label: `Разыграть бесплатно заклинание (≤${maxCost} ОД)?`,
+        },
+      ],
+      mechanic: 'play_hand_card_free_step',
+      params: { title: 'Синхронизация' },
+      text: 'Напарник может бесплатно разыграть заклинание.',
+    },
+  });
+};
 
 /** Мастер-Кузнец (blacksmith-7fbf96a): +⚔ по стоимости сброшенной карты */
 export const blacksmithDiscardBuff: MechanicHandler = (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { LandType } from '@card-wars/content';
@@ -74,6 +74,7 @@ export function LandV4({
   onPointerInteract: () => void;
 }) {
   const invalidate = useThree((s) => s.invalidate);
+  const pointerDownTargetableRef = useRef(false);
   const type = (land.type as LandType) || 'rainbow';
   const tileTex = useMemo(
     () => landTexture(type, land.frozen, land.flipped, land.artId),
@@ -102,12 +103,18 @@ export function LandV4({
         position={[0, -0.5, 0]}
         geometry={LAND_TILE_GEO}
         onPointerDown={(e) => {
-          if (!isTargetable || e.nativeEvent.button !== 0) return;
+          if (!isTargetable || e.nativeEvent.button !== 0) {
+            pointerDownTargetableRef.current = false;
+            return;
+          }
+          pointerDownTargetableRef.current = true;
           onPointerInteract();
           e.stopPropagation();
         }}
         onClick={(e) => {
-          if (!isTargetable || e.nativeEvent.button !== 0) return;
+          const wasDown = pointerDownTargetableRef.current;
+          pointerDownTargetableRef.current = false;
+          if (!wasDown || !isTargetable || e.nativeEvent.button !== 0) return;
           e.stopPropagation();
           onPickTarget({ kind: 'landscape', player: ownerId, zone });
         }}
@@ -118,6 +125,7 @@ export function LandV4({
           }
         }}
         onPointerOut={() => {
+          pointerDownTargetableRef.current = false;
           if (isTargetable) {
             document.body.style.cursor = 'auto';
             invalidate();

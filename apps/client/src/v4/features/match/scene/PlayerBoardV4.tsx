@@ -602,6 +602,9 @@ export function PlayerBoardV4({
                   onInspect({ cardId: player.heroId, isHero: true });
                 }
               }}
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
             >
               <meshLambertMaterial attach="material-0" color="#3b3530" />
               <meshLambertMaterial attach="material-1" color="#3b3530" />

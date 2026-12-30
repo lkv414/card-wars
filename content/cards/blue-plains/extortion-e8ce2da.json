@@ -51,7 +51,10 @@
           "kind": "any_creature"
         },
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "empty": true
+          }
         }
       ],
       "text": "Перемести выбранное существо на выбранную пустую землю под твоим контролем."

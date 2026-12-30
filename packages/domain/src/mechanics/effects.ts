@@ -1474,8 +1474,10 @@ function returnCards(
       p.hand.push(chosen);
     }
     emit(ctx, { type: 'card_returned', player: source.player, instanceId: chosen, cardId: inst.cardId });
-    bumpCounter(draft, 'returned_to_hand', source.player);
-    enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: chosen, cardId: inst.cardId, player: source.player });
+    if (effect.to !== 'deck_top') {
+      bumpCounter(draft, 'returned_to_hand', source.player);
+      enqueueTrigger(draft, ctx, 'on_return_to_hand', { instanceId: chosen, cardId: inst.cardId, player: source.player });
+    }
   }
 }
 

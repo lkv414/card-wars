@@ -94,16 +94,6 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "banana_man_bottom_peek",
-      "targets": [
-        {
-          "kind": "choose_option",
-          "options": [
-            "deck_top",
-            "discard"
-          ],
-          "label": "Нижняя карта колоды"
-        }
-      ],
       "text": "Один раз за ход, ты можешь посмотреть нижнюю карту своей колоды и сбросить её, либо положить на наверх колоды.",
       "oncePerTurn": true
     }
@@ -211,27 +201,13 @@
     "ability": {
       "kind": "active",
       "oncePerTurn": true,
-      "effect": {
-        "op": "move_creature",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "destination": {
-          "kind": "choice",
-          "index": 1
-        },
-        "side": "own"
-      },
       "targets": [
         {
           "kind": "own_creature"
-        },
-        {
-          "kind": "landscape"
         }
       ],
-      "text": "Один раз за ход, ты можешь переместить существо под своим контролем на соседнюю пустую землю."
+      "text": "Один раз за ход, ты можешь переместить существо под своим контролем на соседнюю пустую землю.",
+      "mechanic": "charlie_move_adjacent"
     }
   },
   {
@@ -272,63 +248,8 @@
     "ability": {
       "kind": "active",
       "cost": 1,
-      "effect": [
-        {
-          "op": "reveal_deck_top",
-          "count": 4
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 1
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 2
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 3
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        }
-      ],
-      "targets": [
-        {
-          "kind": "revealed_card"
-        },
-        {
-          "kind": "revealed_card"
-        },
-        {
-          "kind": "revealed_card"
-        },
-        {
-          "kind": "revealed_card"
-        }
-      ],
-      "text": "Потрать 1 действие >>> Посмотри 4 верхние карты твоей колоды и поменяй их местами."
+      "text": "Потрать 1 действие >>> Посмотри 4 верхние карты твоей колоды и поменяй их местами.",
+      "mechanic": "cosmic_owl_reorder"
     }
   },
   {
@@ -661,7 +582,7 @@
     "wordSetup": {
       "min": 1,
       "max": 1,
-      "label": "Выберите 1 букву для способности Гуся"
+      "label": "Выбери букву"
     }
   },
   {
@@ -1192,11 +1113,6 @@
       "kind": "active",
       "cost": 1,
       "mechanic": "muscle_princess_buff_or_move",
-      "targets": [
-        {
-          "kind": "any_creature"
-        }
-      ],
       "text": "Потрать 1 действие >>> Положи ⚔ на дружественное существо и/или перемести существо под контролем соперника на пустую землю под контролем соперника.\n(Лимит: один раз за ход.)",
       "oncePerTurn": true
     }
@@ -1351,6 +1267,12 @@
       "targets": [
         {
           "kind": "own_creature"
+        }
+      ],
+      "conditions": [
+        {
+          "kind": "while_played_distinct_land_types",
+          "min": 2
         }
       ]
     }
@@ -1568,11 +1490,6 @@
       "kind": "passive",
       "trigger": "on_heal",
       "mechanic": "vampire_king_heal_redirect",
-      "targets": [
-        {
-          "kind": "any_creature"
-        }
-      ],
       "text": "Когда ты должен был восстановить здоровье существа, ты можешь вместо этого нанести такое же количество урона любому другому существу."
     }
   },

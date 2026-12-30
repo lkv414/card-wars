@@ -81,7 +81,10 @@
       "cost": 1,
       "targets": [
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "empty": true
+          }
         }
       ],
       "maxUsesPerTurn": 99

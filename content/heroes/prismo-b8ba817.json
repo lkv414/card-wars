@@ -21,6 +21,12 @@
       {
         "kind": "own_creature"
       }
+    ],
+    "conditions": [
+      {
+        "kind": "while_played_distinct_land_types",
+        "min": 2
+      }
     ]
   }
 }

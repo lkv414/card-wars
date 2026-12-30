@@ -68,6 +68,33 @@ export function freezeLand(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerI
   land.iceTokens = Math.max(1, land.iceTokens ?? 0);
   emit(ctx, { type: 'land_changed', player: playerId, zone, change: 'frozen' });
   enqueueTrigger(draft, ctx, 'on_freeze', { player: playerId, zone });
+  // Терпеливая Святая Пим (patient_saint_pimm_ice_win): active owner may redirect freeze token to hero.
+  for (const activeId of draft.activePlayers) {
+    const ap = draft.players[activeId];
+    if (!ap || ap.eliminated) continue;
+    const hero = ctx.catalog.getHero(ap.heroId);
+    const hasPimm =
+      hero?.ability?.mechanic === 'patient_saint_pimm_ice_win' ||
+      Boolean(hero?.abilities?.some((a) => a.mechanic === 'patient_saint_pimm_ice_win'));
+    if (hasPimm) {
+      ctx.frame.queue.push({
+        player: activeId,
+        beneficiary: activeId,
+        instanceId: null,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Терпеливая Святая Пим',
+        syntheticAbility: {
+          kind: 'passive',
+          optional: true,
+          mechanic: 'pimm_redirect_freeze_step',
+          params: { targetPlayer: playerId, targetZone: zone },
+          text: 'Вместо заморозки земли положить жетон мороза на Терпеливую Святую Пим?',
+        },
+      });
+      break;
+    }
+  }
   return true;
 }
 

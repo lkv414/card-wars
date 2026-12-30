@@ -761,6 +761,11 @@ function cardPassesAskFilter(
   if (filter.excludeIds && filter.excludeIds.includes(card.instanceId)) return false;
   if (filter.controller === 'own' && pid !== view.me) return false;
   if (filter.controller === 'opponent' && pid === view.me) return false;
+  if (filter.controller === 'not_own' && pid === view.me) return false;
+  if (filter.maxDefense !== undefined) {
+    const effDef = (card as CardView & { effDefense?: number }).effDefense;
+    if (effDef !== undefined && effDef > filter.maxDefense) return false;
+  }
   if (filter.enteredThisTurn) {
     const entered = (card as CardView & { enteredThisTurn?: boolean; playedTurn?: number | null });
     if (!entered.enteredThisTurn && entered.playedTurn !== view.turn) return false;
@@ -1149,6 +1154,7 @@ function pickTargetCandidatesForAsk(
       ability?.mechanic === 'magic_wand_discard_play_spell' ||
       ability?.mechanic === 'unicorn_chaos_bottom_mill';
     const isOtherOnly =
+      Boolean(ask.filter?.excludeSelf) ||
       ability?.mechanic === 'each_draw_creature_of_type' ||
       ability?.mechanic === 'twins_compare_top_deck' ||
       ability?.mechanic === 'charlie_bike_for_two';

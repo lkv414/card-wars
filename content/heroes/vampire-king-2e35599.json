@@ -14,11 +14,6 @@
     "kind": "passive",
     "trigger": "on_heal",
     "mechanic": "vampire_king_heal_redirect",
-    "targets": [
-      {
-        "kind": "any_creature"
-      }
-    ],
     "text": "Когда ты должен был восстановить здоровье существа, ты можешь вместо этого нанести такое же количество урона любому другому существу."
   }
 }

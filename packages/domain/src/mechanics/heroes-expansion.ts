@@ -2,13 +2,14 @@ import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../damage';
 import { destroyInstanceWithTriggers } from '../deaths';
 import { drawCards } from '../draw';
-import { rngNext } from '../rng';
+import { rngNext, shuffle } from '../rng';
 import { computeEff } from '../stats';
 import type { MatchState } from '../types';
 import { emit, instance, player } from '../util';
+import type { Ctx } from '../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../zones';
 import { enqueueTrigger } from './dispatch';
-import { bumpCounter } from './effects';
+import { bumpCounter, noteDiscard } from './effects';
 import type { TargetChoice } from './types';
 import {
   addBonus,
@@ -156,19 +157,151 @@ export const babyFinnAndJakeBuff: MechanicHandler = (draft, _ctx, source, _p, ch
   }
 };
 
-export const bananaManBottomPeek: MechanicHandler = (draft, ctx, source, _p, choices) => {
+export const bananaManBottomPeek: MechanicHandler = (draft, ctx, source) => {
   const p = player(draft, source.player);
   if (p.deck.length === 0) return;
-  const bottomId = p.deck.pop()!;
-  const opt = choices?.find((c) => c.kind === 'option');
-  if (opt?.kind === 'option' && opt.option === 'discard') {
-    const inst = instance(draft, bottomId);
+  const bottomId = p.deck[p.deck.length - 1]!;
+  draft.peeks[source.player] = [bottomId];
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Бананочел',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'choose_option', options: ['deck_top', 'discard'], label: 'Нижняя карта колоды: наверх или в сброс?' }],
+      mechanic: 'banana_man_resolve_step',
+      params: { bottomId },
+      text: 'Сбрось нижнюю карту или положи наверх колоды.',
+    },
+  });
+};
+
+export const bananaManResolveStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const bottomId = params?.bottomId as string | undefined;
+  delete draft.peeks[source.player];
+  if (!bottomId) return;
+  const p = player(draft, source.player);
+  if (!p.deck.includes(bottomId)) return;
+  p.deck = p.deck.filter((id) => id !== bottomId);
+  const inst = instance(draft, bottomId);
+  const opt = choices?.find((c): c is Extract<TargetChoice, { kind: 'option' }> => c.kind === 'option');
+  if (opt?.option === 'discard') {
     inst.location = 'discard';
     p.discard.push(bottomId);
     emit(ctx, { type: 'card_discarded', player: source.player, instanceId: bottomId, cardId: inst.cardId, from: 'deck' });
+    noteDiscard(draft, ctx, source.player, { instanceId: bottomId, cardId: inst.cardId, from: 'deck' });
   } else {
     p.deck.unshift(bottomId);
   }
+};
+
+export const charlieMoveAdjacent: MechanicHandler = (draft, ctx, source, _p, choices) => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature') return;
+  const inst = instance(draft, pick.instanceId);
+  if (inst.controller !== source.player || inst.location !== 'field' || inst.zone === null) return;
+  const p = player(draft, source.player);
+  const emptyAdj = [inst.zone - 1, inst.zone + 1].filter((z) => z >= 0 && z < p.zones.length && !p.zones[z]!.creature);
+  if (emptyAdj.length === 0) return;
+  if (emptyAdj.length === 1) {
+    const dest = emptyAdj[0]!;
+    const from = inst.zone;
+    p.zones[from]!.creature = null;
+    p.zones[dest]!.creature = inst.id;
+    inst.zone = dest;
+    inst.movedThisTurn = true;
+    emit(ctx, { type: 'card_moved', player: source.player, instanceId: inst.id, fromZone: from, toZone: dest });
+    bumpCounter(draft, 'line_change', source.player);
+    enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: source.player, zone: dest });
+    return;
+  }
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Чарли',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'choose_option', options: emptyAdj.map((z) => String(z + 1)), label: 'На какую соседнюю пустую землю переместить?' }],
+      mechanic: 'shift_creature_to_adjacent_step',
+      params: { creatureId: inst.id },
+      text: 'Выбери соседнюю пустую землю.',
+    },
+  });
+};
+
+export const cosmicOwlReorder: MechanicHandler = (draft, ctx, source) => {
+  const p = player(draft, source.player);
+  const count = Math.min(4, p.deck.length);
+  if (count === 0) return;
+  const peeked = p.deck.splice(0, count);
+  draft.peeks[source.player] = [...peeked];
+  queueNextCosmicOwlPick(draft, ctx, source.player, []);
+};
+
+function queueNextCosmicOwlPick(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  playerId: string,
+  ordered: string[],
+): void {
+  const rem = draft.peeks[playerId] ?? [];
+  if (rem.length === 0) {
+    delete draft.peeks[playerId];
+    draft.players[playerId]!.deck.unshift(...ordered);
+    return;
+  }
+  if (rem.length === 1) {
+    delete draft.peeks[playerId];
+    draft.players[playerId]!.deck.unshift(...ordered, rem[0]!);
+    return;
+  }
+  ctx.frame.queue.push({
+    player: playerId,
+    beneficiary: playerId,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Космическая сова',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'peek_card', label: `Выбери карту #${ordered.length + 1} сверху колоды` }],
+      mechanic: 'cosmic_owl_place_step',
+      params: { ordered },
+      text: 'Разложи верхние карты колоды по порядку.',
+    },
+  });
+}
+
+export const cosmicOwlPlaceStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'card') return;
+  const rem = draft.peeks[source.player] ?? [];
+  if (!rem.includes(pick.instanceId)) return;
+  draft.peeks[source.player] = rem.filter((id) => id !== pick.instanceId);
+  const ordered = [...((params?.ordered as string[] | undefined) ?? []), pick.instanceId];
+  queueNextCosmicOwlPick(draft, ctx, source.player, ordered);
+};
+
+export const pimmRedirectFreezeStep: MechanicHandler = (draft, ctx, source, params) => {
+  const targetPlayer = params?.targetPlayer as string | undefined;
+  const targetZone = params?.targetZone as number | undefined;
+  if (!targetPlayer || targetZone === undefined) return;
+  const land = draft.players[targetPlayer]?.lands[targetZone];
+  if (!land || land.iceTokens <= 0) return;
+  land.iceTokens -= 1;
+  if (land.iceTokens <= 0) {
+    land.iceTokens = 0;
+    land.frozen = false;
+    emit(ctx, { type: 'land_changed', player: targetPlayer, zone: targetZone, change: 'unfrozen' });
+  }
+  const p = player(draft, source.player);
+  p.heroIceTokens = (p.heroIceTokens ?? 0) + 1;
 };
 
 export const bettyNotesPlay: MechanicHandler = (draft, ctx, source) => {
@@ -376,25 +509,76 @@ export const ghostPrincessResurrectShuffle: MechanicHandler = (draft, ctx, sourc
   const p = player(draft, source.player);
   if (p.heroOncePerGameUsed) return;
   p.heroOncePerGameUsed = true;
-  for (const pid of draft.order) {
-    const pl = draft.players[pid]!;
-    if (pl.eliminated) continue;
-    let creatures = 0;
-    for (let i = 0; i < 3 && pl.discard.length > 0; i++) {
-      const idx = Math.floor(rngNext(draft.rng) * pl.discard.length);
-      const id = pl.discard.splice(idx, 1)[0]!;
-      const inst = instance(draft, id);
-      inst.location = 'hand';
-      pl.hand.push(id);
-      if (ctx.catalog.getCard(inst.cardId)?.type === 'creature') creatures++;
-      emit(ctx, { type: 'card_drawn', player: pid, count: 1 });
+  const alive = alivePlayerIds(draft);
+  if (alive.length === 0) return;
+  queueGhostPrincessSelect(draft, ctx, source.player, alive, []);
+};
+
+function queueGhostPrincessSelect(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  casterId: string,
+  remaining: string[],
+  selected: string[],
+): void {
+  if (remaining.length === 0) {
+    for (const pid of selected) {
+      const pl = draft.players[pid];
+      if (!pl || pl.eliminated) continue;
+      const revivable = pl.discard.filter((id) => !draft.instances[id]?.cannotReturnFromDiscard);
+      let creatures = 0;
+      const revealedCreatures: string[] = [];
+      for (let i = 0; i < 3 && revivable.length > 0; i++) {
+        const rIdx = Math.floor(rngNext(draft.rng) * revivable.length);
+        const id = revivable.splice(rIdx, 1)[0]!;
+        pl.discard = pl.discard.filter((x) => x !== id);
+        const inst = instance(draft, id);
+        inst.location = 'hand';
+        pl.hand.push(id);
+        if (ctx.catalog.getCard(inst.cardId)?.type === 'creature') {
+          creatures++;
+          revealedCreatures.push(inst.cardId);
+        }
+        emit(ctx, { type: 'card_drawn', player: pid, count: 1 });
+      }
+      if (revealedCreatures.length > 0) {
+        emit(ctx, { type: 'cards_revealed', player: pid, cardIds: revealedCreatures });
+      }
+      if (creatures > 0) healPlayer(draft, ctx, pid, creatures * 2);
+      for (const id of pl.discard.splice(0)) {
+        instance(draft, id).location = 'deck';
+        pl.deck.push(id);
+      }
+      pl.deck = shuffle(draft.rng, pl.deck);
     }
-    if (creatures > 0) healPlayer(draft, ctx, pid, creatures * 2);
-    for (const id of pl.discard.splice(0)) {
-      instance(draft, id).location = 'deck';
-      pl.deck.push(id);
-    }
+    return;
   }
+  const [cur, ...rest] = remaining;
+  const nick = draft.players[cur!]?.nickname ?? cur!;
+  ctx.frame.queue.push({
+    player: casterId,
+    beneficiary: casterId,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Принцесса Призрак',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'choose_option', options: ['include', 'skip'], label: `Включить игрока «${nick}» в воскрешение сброса?` }],
+      mechanic: 'ghost_princess_select_step',
+      params: { cur, rest, selected },
+      text: 'Выбери, каких игроков включить.',
+    },
+  });
+}
+
+export const ghostPrincessSelectStep: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const cur = params?.cur as string | undefined;
+  const rest = (params?.rest as string[] | undefined) ?? [];
+  const selected = [...((params?.selected as string[] | undefined) ?? [])];
+  const opt = choices?.find((c): c is Extract<TargetChoice, { kind: 'option' }> => c.kind === 'option');
+  if (cur && opt?.option === 'include') selected.push(cur);
+  queueGhostPrincessSelect(draft, ctx, source.player, rest, selected);
 };
 
 export const golbBurnImmunityAndCoin: MechanicHandler = (draft, ctx, source, _p, choices) => {
@@ -450,8 +634,22 @@ export const hunsonSacrificeBurn: MechanicHandler = (draft, ctx, source, _p, cho
 
 export const jamesBaxterMutualDraw: MechanicHandler = (draft, ctx, source) => {
   drawCards(draft, ctx, source.player, 1);
-  const opp = opponentsOf(draft, source.player)[0];
-  if (opp) drawCards(draft, ctx, opp, 1);
+  for (const opp of opponentsOf(draft, source.player)) {
+    ctx.frame.queue.push({
+      player: opp,
+      beneficiary: opp,
+      instanceId: null,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Джеймс Бакстер',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        effect: { op: 'draw_cards', count: 1 },
+        text: 'Джеймс Бакстер: взять 1 карту?',
+      },
+    });
+  }
 };
 
 export const magicManSpellDraw: MechanicHandler = (draft, ctx, source, _p, choices) => {
@@ -497,33 +695,115 @@ export const mrFoxRevealZero: MechanicHandler = (draft, ctx, source) => {
   const topId = p.deck[0]!;
   const inst = instance(draft, topId);
   const c = ctx.catalog.getCard(inst.cardId);
+  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [inst.cardId] });
   if (c && c.cost === 0) {
-    p.deck.shift();
-    inst.location = 'hand';
-    p.hand.push(topId);
-    emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: null,
+      cardId: inst.cardId,
+      abilityIndex: 0,
+      syntheticTitle: 'Мистер Лис',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        mechanic: 'mr_fox_take_step',
+        params: { topId },
+        text: `Взять «${c.name}» (стоимость 0) на руку?`,
+      },
+    });
   }
 };
 
-export const musclePrincessBuffOrMove: MechanicHandler = (draft, ctx, source, _p, choices) => {
-  const ownCreature = choices?.find((c) => c.kind === 'creature');
-  if (ownCreature?.kind === 'creature') {
-    const inst = instance(draft, ownCreature.instanceId);
-    if (inst.controller === source.player) {
-      addBonus(draft, ctx, ownCreature.instanceId, 1, 1);
-      return;
-    }
-    const opp = draft.players[inst.controller]!;
-    const emptyZone = opp.zones.findIndex((z) => z.creature === null);
-    if (emptyZone >= 0 && inst.zone !== null) {
-      const prevZone = inst.zone;
-      opp.zones[prevZone]!.creature = null;
-      opp.zones[emptyZone]!.creature = inst.id;
-      inst.zone = emptyZone;
-      inst.movedThisTurn = true;
-      emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: prevZone, toZone: emptyZone });
-    }
+export const mrFoxTakeStep: MechanicHandler = (draft, ctx, source, params) => {
+  const topId = params?.topId as string | undefined;
+  const p = player(draft, source.player);
+  if (!topId || p.deck[0] !== topId) return;
+  p.deck.shift();
+  const inst = instance(draft, topId);
+  inst.location = 'hand';
+  p.hand.push(topId);
+  emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
+};
+
+export const musclePrincessBuffOrMove: MechanicHandler = (draft, ctx, source) => {
+  const p = player(draft, source.player);
+  if (p.zones.some((z) => Boolean(z.creature))) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: null,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Принцесса Мускул',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [{ kind: 'own_creature', label: 'Положить ⚔ на дружественное существо?' }],
+        effect: { op: 'stat_buff', target: { kind: 'choice', index: 0 }, stat: 'attack', amount: 1, duration: 'permanent' },
+        text: 'Положи ⚔ на дружественное существо.',
+      },
+    });
   }
+  const hasMovableOpp = opponentsOf(draft, source.player).some((oid) => {
+    const op = draft.players[oid]!;
+    return op.zones.some((z) => Boolean(z.creature)) && op.zones.some((z) => !z.creature);
+  });
+  if (hasMovableOpp) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: null,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Принцесса Мускул',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [{ kind: 'opponent_creature', label: 'Переместить существо соперника на пустую землю?' }],
+        mechanic: 'muscle_princess_move_step',
+        text: 'Перемести существо соперника на пустую землю под его контролем.',
+      },
+    });
+  }
+};
+
+export const musclePrincessMoveStep: MechanicHandler = (draft, ctx, source, _p, choices) => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'creature') return;
+  const inst = instance(draft, pick.instanceId);
+  if (inst.location !== 'field' || inst.zone === null) return;
+  const opp = draft.players[inst.controller];
+  if (!opp || opp.eliminated) return;
+  const emptyZones = opp.zones.map((z, i) => (!z.creature ? i : -1)).filter((i) => i >= 0);
+  if (emptyZones.length === 0) return;
+  if (emptyZones.length === 1) {
+    const dest = emptyZones[0]!;
+    const from = inst.zone;
+    opp.zones[from]!.creature = null;
+    opp.zones[dest]!.creature = inst.id;
+    inst.zone = dest;
+    inst.movedThisTurn = true;
+    emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: from, toZone: dest });
+    bumpCounter(draft, 'line_change', inst.controller);
+    enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: inst.controller, zone: dest });
+    return;
+  }
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Принцесса Мускул',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'choose_option', options: emptyZones.map((z) => String(z + 1)), label: 'На какую пустую землю соперника переместить существо?' }],
+      mechanic: 'shift_creature_to_adjacent_step',
+      params: { creatureId: inst.id },
+      text: 'Выбери пустую землю.',
+    },
+  });
 };
 
 export const orgalorgSacrificeDig: MechanicHandler = (draft, ctx, source, _p, choices) => {
@@ -538,21 +818,44 @@ export const orgalorgSacrificeDig: MechanicHandler = (draft, ctx, source, _p, ch
     const inst = instance(draft, topId);
     const c = ctx.catalog.getCard(inst.cardId);
     if (c?.type === 'creature' && (c.attack ?? 0) > sacAtk) {
-      const emptyZone = p.zones.findIndex((z) => z.creature === null);
-      if (emptyZone >= 0) {
+      const emptyZones = p.zones.map((z, i) => (z.creature === null ? i : -1)).filter((i) => i >= 0);
+      if (emptyZones.length === 1) {
+        const ez = emptyZones[0]!;
         inst.location = 'field';
-        inst.zone = emptyZone;
+        inst.zone = ez;
         inst.slot = 'creature';
-        p.zones[emptyZone]!.creature = topId;
-        emit(ctx, { type: 'card_moved', player: source.player, instanceId: topId, fromZone: -1, toZone: emptyZone });
+        inst.playedTurn = draft.turn;
+        inst.enteredThisTurn = true;
+        p.zones[ez]!.creature = topId;
+        emit(ctx, { type: 'card_played', player: source.player, instanceId: topId, cardId: inst.cardId, zone: ez, slot: 'creature', replacedInstanceId: null });
         bumpCounter(draft, 'creature_entered', source.player);
-        enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: topId, cardId: inst.cardId, player: source.player, zone: emptyZone });
+        enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: topId, cardId: inst.cardId, player: source.player, zone: ez });
+        enqueueTrigger(draft, ctx, 'on_card_played', { instanceId: topId, cardId: inst.cardId, player: source.player, cost: 0, zone: ez });
+        break;
+      }
+      if (emptyZones.length > 1) {
+        ctx.frame.queue.push({
+          player: source.player,
+          beneficiary: source.player,
+          instanceId: topId,
+          cardId: inst.cardId,
+          abilityIndex: 0,
+          syntheticTitle: 'Оргалог',
+          syntheticAbility: {
+            kind: 'passive',
+            targets: [{ kind: 'own_landscape', filter: { empty: true }, label: `Выбери свободную землю для «${c.name}»` }],
+            mechanic: 'play_free_card_to_land_step',
+            params: { targetInstId: topId },
+            text: 'Положи найденное существо на свободную землю под твоим контролем.',
+          },
+        });
         break;
       }
     }
     inst.location = 'discard';
     p.discard.push(topId);
     emit(ctx, { type: 'card_discarded', player: source.player, instanceId: topId, cardId: inst.cardId, from: 'deck' });
+    noteDiscard(draft, ctx, source.player, { instanceId: topId, cardId: inst.cardId, from: 'deck' });
   }
 };
 
@@ -621,9 +924,34 @@ export const starchyBanishDraw: MechanicHandler = (draft, ctx, source, _p, choic
 
 export const theLichHandAdvantage: MechanicHandler = (draft, ctx, source) => {
   const p = player(draft, source.player);
-  const opp = opponentsOf(draft, source.player).find((oid) => p.hand.length > draft.players[oid]!.hand.length);
-  if (!opp) return;
-  dealToPlayer(draft, ctx, opp, 1, null);
+  const eligible = opponentsOf(draft, source.player).filter((oid) => p.hand.length > draft.players[oid]!.hand.length);
+  if (eligible.length === 0) return;
+  if (eligible.length === 1) {
+    dealToPlayer(draft, ctx, eligible[0]!, 1, null);
+    healPlayer(draft, ctx, source.player, 1);
+    return;
+  }
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Лич',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'opponent_player', label: 'Выбери соперника с меньшим числом карт на руке' }],
+      mechanic: 'the_lich_hit_step',
+      text: 'Нанеси ему 1 урон и восстанови 1 жизнь.',
+    },
+  });
+};
+
+export const theLichHitStep: MechanicHandler = (draft, ctx, source, _p, choices) => {
+  const pick = choices?.[0];
+  if (!pick || pick.kind !== 'player') return;
+  if (player(draft, source.player).hand.length <= (draft.players[pick.playerId]?.hand.length ?? 99)) return;
+  dealToPlayer(draft, ctx, pick.playerId, 1, null);
   healPlayer(draft, ctx, source.player, 1);
 };
 
@@ -650,10 +978,40 @@ export const turtlePrincessPreventDamage: MechanicHandler = (draft, ctx, _source
   }
 };
 
-export const vampireKingHealRedirect: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
-  if (payload?.player !== source.player || !payload.amount) return;
-  const pick = choices?.find((c) => c.kind === 'creature');
-  if (pick?.kind === 'creature') dealToCreature(draft, ctx, pick.instanceId, payload.amount, null);
+export const vampireKingHealRedirect: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+  if (payload?.player !== source.player || !payload.instanceId || !payload.amount || payload.amount <= 0) return;
+  const healedInst = draft.instances[payload.instanceId];
+  if (!healedInst || healedInst.location !== 'field') return;
+  const hasOther = alivePlayerIds(draft).some((pid) =>
+    draft.players[pid]!.zones.some((z) => z.creature && z.creature !== payload.instanceId),
+  );
+  if (!hasOther) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: null,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Король Вампиров',
+    syntheticAbility: {
+      kind: 'passive',
+      optional: true,
+      targets: [{ kind: 'any_creature', filter: { excludeIds: [payload.instanceId] }, label: `Вместо лечения нанести ${payload.amount} урона другому существу?` }],
+      mechanic: 'vampire_king_redirect_step',
+      params: { healedId: payload.instanceId, amount: payload.amount },
+      text: 'Можешь вместо восстановления здоровья нанести столько же урона другому существу.',
+    },
+  });
+};
+
+export const vampireKingRedirectStep: MechanicHandler = (draft, ctx, _source, params, choices) => {
+  const healedId = params?.healedId as string | undefined;
+  const amount = Number(params?.amount ?? 0);
+  const pick = choices?.[0];
+  if (!healedId || amount <= 0 || !pick || pick.kind !== 'creature') return;
+  const healedInst = draft.instances[healedId];
+  if (healedInst && healedInst.location === 'field') healedInst.damage += amount;
+  dealToCreature(draft, ctx, pick.instanceId, amount, null);
 };
 
 export const vampireKingSelfDamagePing: MechanicHandler = (draft, ctx, source, _p, choices) => {
@@ -685,10 +1043,14 @@ export const HERO_AND_PASSIVE_EXPANSION_MECHANICS: Record<string, MechanicHandle
   baby_finn_and_jake_buff: babyFinnAndJakeBuff,
   banana_guard_aura: noopPassive,
   banana_man_bottom_peek: bananaManBottomPeek,
+  banana_man_resolve_step: bananaManResolveStep,
   betty_notes_play: bettyNotesPlay,
+  charlie_move_adjacent: charlieMoveAdjacent,
   cmr_mill_pie_creature: cmrMillPieCreature,
   cinnamon_bun_swap_heal: cinnamonBunSwapHeal,
   clarence_ghost_draw: clarenceGhostDraw,
+  cosmic_owl_place_step: cosmicOwlPlaceStep,
+  cosmic_owl_reorder: cosmicOwlReorder,
   darren_flip_land: darrenFlipLand,
   death_flip_land_burn: deathFlipLandBurn,
   deer_banish_higher_def: deerBanishHigherDef,
@@ -699,6 +1061,7 @@ export const HERO_AND_PASSIVE_EXPANSION_MECHANICS: Record<string, MechanicHandle
   flame_princess_mass_burn: flamePrincessMassBurn,
   football_draw_heal: footballDrawHeal,
   ghost_princess_resurrect_shuffle: ghostPrincessResurrectShuffle,
+  ghost_princess_select_step: ghostPrincessSelectStep,
   golb_burn_immunity: noopPassive,
   golb_burn_immunity_and_coin: golbBurnImmunityAndCoin,
   goose_goose_letter_discount: noopPassive,
@@ -714,10 +1077,13 @@ export const HERO_AND_PASSIVE_EXPANSION_MECHANICS: Record<string, MechanicHandle
   marshall_lee_death_ping: marshallLeeDeathPing,
   me_mow_mill_timeout: meMowMillTimeout,
   mr_fox_reveal_zero: mrFoxRevealZero,
+  mr_fox_take_step: mrFoxTakeStep,
   muscle_princess_buff_or_move: musclePrincessBuffOrMove,
+  muscle_princess_move_step: musclePrincessMoveStep,
   orgalorg_sacrifice_dig: orgalorgSacrificeDig,
   party_god_move_buff: partyGodMoveBuff,
   patient_saint_pimm_ice_win: noopPassive,
+  pimm_redirect_freeze_step: pimmRedirectFreezeStep,
   peppermint_butler_leave_ping: peppermintButlerLeavePing,
   peppermint_butler_low_hand_ping: peppermintButlerLowHandPing,
   prince_gumball_timeout_draw: princeGumballTimeoutDraw,
@@ -727,8 +1093,10 @@ export const HERO_AND_PASSIVE_EXPANSION_MECHANICS: Record<string, MechanicHandle
   snail_low_life_draw: snailLowLifeDraw,
   starchy_banish_draw: starchyBanishDraw,
   the_lich_hand_advantage: theLichHandAdvantage,
+  the_lich_hit_step: theLichHitStep,
   the_lich_sacrifice_action: theLichSacrificeAction,
   turtle_princess_prevent_damage: turtlePrincessPreventDamage,
   vampire_king_heal_redirect: vampireKingHealRedirect,
+  vampire_king_redirect_step: vampireKingRedirectStep,
   vampire_king_self_damage_ping: vampireKingSelfDamagePing,
 };

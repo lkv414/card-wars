@@ -22,8 +22,9 @@
       "conditions": [
         {
           "kind": "while_counter_at_most",
-          "counter": "creatures_entered",
-          "max": 0
+          "counter": "creature_entered",
+          "max": 0,
+          "scope": "team"
         }
       ],
       "mechanic": "partner_free_play_creature",

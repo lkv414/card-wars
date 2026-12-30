@@ -1236,7 +1236,8 @@
           {
             "kind": "own_landscape",
             "filter": {
-              "landType": "blue"
+              "landType": "blue",
+              "empty": true
             }
           }
         ]
@@ -1280,7 +1281,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "ФЛЮП >>> Перемести существо под твоим контролем в пустую зону.",
@@ -1449,7 +1453,10 @@
             "kind": "any_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "Перемести выбранное существо на выбранную пустую землю под твоим контролем."
@@ -1578,7 +1585,10 @@
         },
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "В начале твоего хода ты можешь переместить геоманта на пустую землю под твоим контролем."
@@ -2851,7 +2861,10 @@
         "cost": 1,
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "maxUsesPerTurn": 99
@@ -4634,8 +4647,9 @@
         "conditions": [
           {
             "kind": "while_counter_at_most",
-            "counter": "creatures_entered",
-            "max": 0
+            "counter": "creature_entered",
+            "max": 0,
+            "scope": "team"
           }
         ],
         "mechanic": "partner_free_play_creature",
@@ -8217,7 +8231,10 @@
         "kind": "active",
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "mechanic": "move_self_gain_action_if_frozen",
@@ -13182,18 +13199,13 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "on_companion_event",
+        "trigger": "on_damage_dealt",
         "conditions": [
           {
-            "kind": "if_payload_player_self"
+            "kind": "if_payload_other"
           }
         ],
         "mechanic": "revenue_partner_damage",
-        "targets": [
-          {
-            "kind": "lane_creature"
-          }
-        ],
         "text": "Во время фазы атаки твоей и напарника, если в первый раз наносится урон сопернику, твой напарник может нанести 1 урон выбранному существу в одной из своих зон."
       }
     ]
@@ -18276,7 +18288,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "any_creature"
+            "kind": "any_creature",
+            "filter": {
+              "controller": "not_own"
+            }
           }
         ],
         "text": "Сними 1 урон с существа под твоим контролем и 1 урон с существа, которое ты не контролируешь."
@@ -18367,9 +18382,6 @@
         "targets": [
           {
             "kind": "any_creature"
-          },
-          {
-            "kind": "landscape"
           }
         ],
         "text": "Перемести выбранное существо на соседнюю пустую землю, под контролем его владельца. После розыгрыша ты можешь положить это заклинание на руку напарника."
@@ -20905,8 +20917,13 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "revenue_partner_damage",
-        "text": "Если выбранное существо под твоим контролем наносит 1 или больше урона сопернику в этот ход, нанеси 2 урона тому сопернику. После розыгрыша ты можешь положить это заклинание на руку напарника."
+        "mechanic": "royal_party_arm_echo",
+        "text": "Если выбранное существо под твоим контролем наносит 1 или больше урона сопернику в этот ход, нанеси 2 урона тому сопернику. После розыгрыша ты можешь положить это заклинание на руку напарника.",
+        "targets": [
+          {
+            "kind": "own_creature"
+          }
+        ]
       }
     ]
   },
@@ -21656,7 +21673,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ]
       }
@@ -21719,7 +21739,10 @@
         "mechanic": "twins_compare_top_deck",
         "targets": [
           {
-            "kind": "any_player"
+            "kind": "any_player",
+            "filter": {
+              "excludeSelf": true
+            }
           }
         ],
         "text": "Возьми карту и раскрой её. Затем другой выбранный игрок раскрывает карту своей колоды. Если их стоимость совпадает, выбранный игрок берёт свою карту."
@@ -23229,7 +23252,10 @@
         "mechanic": "bounce_own_creature_with_low_def",
         "targets": [
           {
-            "kind": "own_creature"
+            "kind": "own_creature",
+            "filter": {
+              "maxDefense": 2
+            }
           }
         ],
         "text": "В начале твоего хода, ты можешь вернуть существо под твоим контролем с 2 или меньше защиты на руку владельца."
@@ -23795,9 +23821,6 @@
         "targets": [
           {
             "kind": "opponent_creature"
-          },
-          {
-            "kind": "landscape"
           }
         ],
         "text": "Перемести 1 существо под контролем соперника на соседнюю землю. (С его стороны.)"
@@ -28751,7 +28774,10 @@
         "trigger": "start_of_battle_phase",
         "conditions": [
           {
-            "kind": "while_no_spells_played"
+            "kind": "while_counter_at_most",
+            "counter": "spell_cast",
+            "max": 0,
+            "scope": "team"
           }
         ],
         "mechanic": "partner_free_play_spell",
@@ -29467,16 +29493,6 @@
       "kind": "active",
       "cost": 0,
       "mechanic": "banana_man_bottom_peek",
-      "targets": [
-        {
-          "kind": "choose_option",
-          "options": [
-            "deck_top",
-            "discard"
-          ],
-          "label": "Нижняя карта колоды"
-        }
-      ],
       "text": "Один раз за ход, ты можешь посмотреть нижнюю карту своей колоды и сбросить её, либо положить на наверх колоды.",
       "oncePerTurn": true
     }
@@ -29626,27 +29642,13 @@
     "ability": {
       "kind": "active",
       "oncePerTurn": true,
-      "effect": {
-        "op": "move_creature",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "destination": {
-          "kind": "choice",
-          "index": 1
-        },
-        "side": "own"
-      },
       "targets": [
         {
           "kind": "own_creature"
-        },
-        {
-          "kind": "landscape"
         }
       ],
-      "text": "Один раз за ход, ты можешь переместить существо под своим контролем на соседнюю пустую землю."
+      "text": "Один раз за ход, ты можешь переместить существо под своим контролем на соседнюю пустую землю.",
+      "mechanic": "charlie_move_adjacent"
     }
   },
   {
@@ -29708,63 +29710,8 @@
     "ability": {
       "kind": "active",
       "cost": 1,
-      "effect": [
-        {
-          "op": "reveal_deck_top",
-          "count": 4
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 1
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 2
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        },
-        {
-          "op": "resolve_revealed",
-          "target": {
-            "kind": "choice",
-            "index": 3
-          },
-          "to": "deck_top",
-          "rest": "deck"
-        }
-      ],
-      "targets": [
-        {
-          "kind": "revealed_card"
-        },
-        {
-          "kind": "revealed_card"
-        },
-        {
-          "kind": "revealed_card"
-        },
-        {
-          "kind": "revealed_card"
-        }
-      ],
-      "text": "Потрать 1 действие >>> Посмотри 4 верхние карты твоей колоды и поменяй их местами."
+      "text": "Потрать 1 действие >>> Посмотри 4 верхние карты твоей колоды и поменяй их местами.",
+      "mechanic": "cosmic_owl_reorder"
     }
   },
   {
@@ -30195,7 +30142,7 @@
     "wordSetup": {
       "min": 1,
       "max": 1,
-      "label": "Выберите 1 букву для способности Гуся"
+      "label": "Выбери букву"
     }
   },
   {
@@ -30901,11 +30848,6 @@
       "kind": "active",
       "cost": 1,
       "mechanic": "muscle_princess_buff_or_move",
-      "targets": [
-        {
-          "kind": "any_creature"
-        }
-      ],
       "text": "Потрать 1 действие >>> Положи ⚔ на дружественное существо и/или перемести существо под контролем соперника на пустую землю под контролем соперника.\n(Лимит: один раз за ход.)",
       "oncePerTurn": true
     }
@@ -31116,6 +31058,12 @@
       "targets": [
         {
           "kind": "own_creature"
+        }
+      ],
+      "conditions": [
+        {
+          "kind": "while_played_distinct_land_types",
+          "min": 2
         }
       ]
     }
@@ -31417,11 +31365,6 @@
       "kind": "passive",
       "trigger": "on_heal",
       "mechanic": "vampire_king_heal_redirect",
-      "targets": [
-        {
-          "kind": "any_creature"
-        }
-      ],
       "text": "Когда ты должен был восстановить здоровье существа, ты можешь вместо этого нанести такое же количество урона любому другому существу."
     }
   },

@@ -47,8 +47,9 @@ export interface TargetAsk {
     exactCost?: number;
     cardIds?: string[];
     nameContains?: string;
-    controller?: 'own' | 'opponent';
+    controller?: 'own' | 'opponent' | 'not_own';
     enteredThisTurn?: boolean;
+    maxDefense?: number;
   };
   /** Числовой ввод (docs/MECHANICS-V2.md §H1). */
   min?: number;
@@ -240,7 +241,7 @@ export function validTargets(
     const instanceId = candidate.instanceId;
     if (askFilter.excludeSelf && sourceInstanceId && instanceId === sourceInstanceId) return false;
     if (askFilter.excludeIds && askFilter.excludeIds.includes(instanceId)) return false;
-    if (askFilter.controller || askFilter.enteredThisTurn) {
+    if (askFilter.controller || askFilter.enteredThisTurn || askFilter.maxDefense !== undefined) {
       let ownerPid: string | null = null;
       let cv: CardView | null = null;
       for (const pid of view.order) {
@@ -264,10 +265,15 @@ export function validTargets(
       if (ownerPid !== null) {
         if (askFilter.controller === 'own' && ownerPid !== view.me) return false;
         if (askFilter.controller === 'opponent' && !isOpponent(view, ownerPid)) return false;
+        if (askFilter.controller === 'not_own' && ownerPid === view.me) return false;
       }
       if (askFilter.enteredThisTurn && cv) {
         const ext = cv as CardView & { enteredThisTurn?: boolean; playedTurn?: number | null };
         if (!ext.enteredThisTurn && ext.playedTurn !== view.turn) return false;
+      }
+      if (askFilter.maxDefense !== undefined && cv) {
+        const effDef = (cv as CardView & { effDefense?: number }).effDefense;
+        if (effDef !== undefined && effDef > askFilter.maxDefense) return false;
       }
     }
     if (askFilter.flipped !== undefined && findFlipped(view, instanceId) !== askFilter.flipped) return false;
@@ -329,7 +335,7 @@ export function validTargets(
       return view.order.filter((pid) => isOpponent(view, pid)).map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'any_player':
       return view.order
-        .filter((pid) => !view.players[pid]?.eliminated)
+        .filter((pid) => !view.players[pid]?.eliminated && !(ask.filter?.excludeSelf && pid === view.me))
         .map((pid) => ({ kind: 'player' as const, playerId: pid }));
     case 'lane_landscape': {
       const lane = laneOf(view, sourceInstanceId, collected);

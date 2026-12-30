@@ -23,7 +23,10 @@
       "mechanic": "bounce_own_creature_with_low_def",
       "targets": [
         {
-          "kind": "own_creature"
+          "kind": "own_creature",
+          "filter": {
+            "maxDefense": 2
+          }
         }
       ],
       "text": "В начале твоего хода, ты можешь вернуть существо под твоим контролем с 2 или меньше защиты на руку владельца."

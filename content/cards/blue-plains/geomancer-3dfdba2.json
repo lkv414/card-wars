@@ -33,7 +33,10 @@
       },
       "targets": [
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "empty": true
+          }
         }
       ],
       "text": "В начале твоего хода ты можешь переместить геоманта на пустую землю под твоим контролем."

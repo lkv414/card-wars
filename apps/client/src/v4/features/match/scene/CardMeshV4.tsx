@@ -394,6 +394,9 @@ export function CardMeshV4({
       <mesh
         geometry={CARD_GEO}
         onPointerDown={handlePointerDown}
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
         onPointerOver={(e) => {
           e.stopPropagation();
           setHovered(true);

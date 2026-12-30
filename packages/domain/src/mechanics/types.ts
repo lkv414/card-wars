@@ -335,7 +335,9 @@ export interface TargetFilter {
   /** Case-insensitive substring match against card name (pipe-separated alternatives supported). */
   nameContains?: string;
   /** Restrict creature candidates in mixed asks like creature_or_player. */
-  controller?: 'own' | 'opponent';
+  controller?: 'own' | 'opponent' | 'not_own';
+  /** Only creatures whose effective defense is at most this value. */
+  maxDefense?: number;
 }
 
 /** Dynamic stat amounts (docs/MECHANICS-V2.md §3). */
@@ -490,6 +492,7 @@ export type ConditionSpec =
   | { kind: 'if_payload_zone_land_type'; landType: LandType }
   /** A card of this land type was played this turn (Младший школяр). */
   | { kind: 'while_played_land_type'; landType: LandType }
+  | { kind: 'while_played_distinct_land_types'; min: number }
   /** Own building in the source's zone (Кукурузный чемпион). */
   | { kind: 'while_zone_has_building' }
   /** The source's zone holds NO creature (Амбар с сеном: «если эта земля пустует»). */

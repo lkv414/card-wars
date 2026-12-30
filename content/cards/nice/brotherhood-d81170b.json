@@ -18,18 +18,13 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "on_companion_event",
+      "trigger": "on_damage_dealt",
       "conditions": [
         {
-          "kind": "if_payload_player_self"
+          "kind": "if_payload_other"
         }
       ],
       "mechanic": "revenue_partner_damage",
-      "targets": [
-        {
-          "kind": "lane_creature"
-        }
-      ],
       "text": "Во время фазы атаки твоей и напарника, если в первый раз наносится урон сопернику, твой напарник может нанести 1 урон выбранному существу в одной из своих зон."
     }
   ]

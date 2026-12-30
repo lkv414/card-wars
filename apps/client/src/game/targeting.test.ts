@@ -523,4 +523,23 @@ describe('Targeting for Firm Handshake (Крепкое рукопожатие)',
       { kind: 'creature', instanceId: 'b-opp' },
     ]);
   });
+
+  it('teleport-cf2091e only allows choosing empty own landscapes on step 2', () => {
+    const view = makeMockView(['p1', 'p2'], 'p1');
+    const c = cards.find((x) => x.type === 'creature')!;
+    view.players.p1!.zones[0]!.creature = makeCardView({ instanceId: 'c0', cardId: c.id });
+    view.players.p1!.zones[2]!.creature = makeCardView({ instanceId: 'c2', cardId: c.id });
+
+    const start = startForActive(view, 'play_card', 'h-tp', 'teleport-cf2091e')!;
+    expect(start.asks.map((a) => a.kind)).toEqual(['own_creature', 'own_landscape']);
+    expect(start.asks[1]?.filter?.empty).toBe(true);
+
+    const step1 = pick(view, start, { kind: 'creature', instanceId: 'c0' });
+    expect(step1.accepted).toBe(true);
+    const next = step1.nextState!;
+    expect(validTargets(view, next.asks[next.askIndex]!, next.sourceInstanceId, next.collected, next.asks)).toEqual([
+      { kind: 'landscape', player: 'p1', zone: 1 },
+      { kind: 'landscape', player: 'p1', zone: 3 },
+    ]);
+  });
 });

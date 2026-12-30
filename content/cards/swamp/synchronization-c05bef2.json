@@ -21,7 +21,10 @@
       "trigger": "start_of_battle_phase",
       "conditions": [
         {
-          "kind": "while_no_spells_played"
+          "kind": "while_counter_at_most",
+          "counter": "spell_cast",
+          "max": 0,
+          "scope": "team"
         }
       ],
       "mechanic": "partner_free_play_spell",

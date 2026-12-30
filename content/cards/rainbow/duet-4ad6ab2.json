@@ -25,7 +25,10 @@
           "kind": "own_creature"
         },
         {
-          "kind": "any_creature"
+          "kind": "any_creature",
+          "filter": {
+            "controller": "not_own"
+          }
         }
       ],
       "text": "Сними 1 урон с существа под твоим контролем и 1 урон с существа, которое ты не контролируешь."

@@ -276,10 +276,42 @@ export function dealToPlayer(
       targetP.heroOncePerGameUsed = true;
       const heads = rngNext(draft.rng) < 0.5;
       emit(ctx, { type: 'coin_flipped', player: targetId, result: heads ? 'heads' : 'tails' });
+      enqueueTrigger(draft, ctx, 'on_coin_flip', { player: targetId });
       if (heads) {
-        targetP.burnTokens = 0;
-        for (const z of targetP.zones) {
-          if (z.creature) draft.instances[z.creature]!.burnTokens = 0;
+        for (const pid of draft.order) {
+          const pl = draft.players[pid];
+          if (!pl || pl.eliminated) continue;
+          if ((pl.burnTokens ?? 0) > 0) {
+            pl.burnTokens = 0;
+            emit(ctx, { type: 'burn_changed', player: pid, burnTokens: 0 });
+          }
+          if ((pl.heroIceTokens ?? 0) > 0) pl.heroIceTokens = 0;
+          if ((pl.heroCounters ?? 0) > 0) pl.heroCounters = 0;
+          for (let z = 0; z < pl.lands.length; z++) {
+            const land = pl.lands[z]!;
+            if (land.iceTokens > 0 || land.frozen) {
+              land.iceTokens = 0;
+              land.frozen = false;
+              emit(ctx, { type: 'land_changed', player: pid, zone: z, change: 'unfrozen' });
+            }
+          }
+          for (const z of pl.zones) {
+            if (!z.creature) continue;
+            const cInst = draft.instances[z.creature]!;
+            if ((cInst.burnTokens ?? 0) > 0) {
+              cInst.burnTokens = 0;
+              emit(ctx, { type: 'burn_changed', instanceId: cInst.id, cardId: cInst.cardId, burnTokens: 0 });
+            }
+            if (cInst.shield > 0) {
+              cInst.shield = 0;
+              emit(ctx, { type: 'shield_changed', instanceId: cInst.id, cardId: cInst.cardId, shield: 0 });
+            }
+            if (cInst.bonusAttack !== 0 || cInst.bonusDefense !== 0) {
+              cInst.bonusAttack = 0;
+              cInst.bonusDefense = 0;
+              emit(ctx, { type: 'bonus_changed', instanceId: cInst.id, cardId: cInst.cardId, bonusAttack: 0, bonusDefense: 0 });
+            }
+          }
         }
         lives = 1;
       } else {

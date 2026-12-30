@@ -325,6 +325,10 @@ function askFilterPasses(
     if (filter.zoneToken && land.iceTokens <= 0) return false;
     return true;
   }
+  if (choice.kind === 'player') {
+    if (filter.excludeSelf && choice.playerId === source.player) return false;
+    return true;
+  }
   if (choice.kind !== 'creature' && choice.kind !== 'card') return true;
   if (filter.excludeSelf && source.instanceId && choice.instanceId === source.instanceId) return false;
   if (filter.excludeIds && filter.excludeIds.includes(choice.instanceId)) return false;
@@ -332,6 +336,8 @@ function askFilterPasses(
   if (choice.kind === 'creature') {
     if (filter.controller === 'own' && inst.controller !== source.player) return false;
     if (filter.controller === 'opponent' && !isOpponent(draft, source.player, inst.controller)) return false;
+    if (filter.controller === 'not_own' && inst.controller === source.player) return false;
+    if (filter.maxDefense !== undefined && computeEff(draft, ctx, choice.instanceId).defense > filter.maxDefense) return false;
   }
   if (filter.enteredThisTurn && !inst.enteredThisTurn) return false;
   if (filter.movedThisTurn && !inst.movedThisTurn) return false;

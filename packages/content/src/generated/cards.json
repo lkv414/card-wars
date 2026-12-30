@@ -89,7 +89,10 @@
         "kind": "active",
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "mechanic": "move_self_gain_action_if_frozen",
@@ -2681,18 +2684,13 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "on_companion_event",
+        "trigger": "on_damage_dealt",
         "conditions": [
           {
-            "kind": "if_payload_player_self"
+            "kind": "if_payload_other"
           }
         ],
         "mechanic": "revenue_partner_damage",
-        "targets": [
-          {
-            "kind": "lane_creature"
-          }
-        ],
         "text": "Во время фазы атаки твоей и напарника, если в первый раз наносится урон сопернику, твой напарник может нанести 1 урон выбранному существу в одной из своих зон."
       }
     ],
@@ -4045,8 +4043,9 @@
         "conditions": [
           {
             "kind": "while_counter_at_most",
-            "counter": "creatures_entered",
-            "max": 0
+            "counter": "creature_entered",
+            "max": 0,
+            "scope": "team"
           }
         ],
         "mechanic": "partner_free_play_creature",
@@ -6235,7 +6234,8 @@
           {
             "kind": "own_landscape",
             "filter": {
-              "landType": "blue"
+              "landType": "blue",
+              "empty": true
             }
           }
         ]
@@ -6874,7 +6874,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "ФЛЮП >>> Перемести существо под твоим контролем в пустую зону.",
@@ -7004,7 +7007,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "any_creature"
+            "kind": "any_creature",
+            "filter": {
+              "controller": "not_own"
+            }
           }
         ],
         "text": "Сними 1 урон с существа под твоим контролем и 1 урон с существа, которое ты не контролируешь."
@@ -7309,9 +7315,6 @@
         "targets": [
           {
             "kind": "any_creature"
-          },
-          {
-            "kind": "landscape"
           }
         ],
         "text": "Перемести выбранное существо на соседнюю пустую землю, под контролем его владельца. После розыгрыша ты можешь положить это заклинание на руку напарника."
@@ -7496,7 +7499,10 @@
             "kind": "any_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "Перемести выбранное существо на выбранную пустую землю под твоим контролем."
@@ -9663,7 +9669,10 @@
         },
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "text": "В начале твоего хода ты можешь переместить геоманта на пустую землю под твоим контролем."
@@ -12658,7 +12667,10 @@
         "mechanic": "bounce_own_creature_with_low_def",
         "targets": [
           {
-            "kind": "own_creature"
+            "kind": "own_creature",
+            "filter": {
+              "maxDefense": 2
+            }
           }
         ],
         "text": "В начале твоего хода, ты можешь вернуть существо под твоим контролем с 2 или меньше защиты на руку владельца."
@@ -16505,9 +16517,6 @@
         "targets": [
           {
             "kind": "opponent_creature"
-          },
-          {
-            "kind": "landscape"
           }
         ],
         "text": "Перемести 1 существо под контролем соперника на соседнюю землю. (С его стороны.)"
@@ -17192,7 +17201,10 @@
         "cost": 1,
         "targets": [
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ],
         "maxUsesPerTurn": 99
@@ -17992,8 +18004,13 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "revenue_partner_damage",
-        "text": "Если выбранное существо под твоим контролем наносит 1 или больше урона сопернику в этот ход, нанеси 2 урона тому сопернику. После розыгрыша ты можешь положить это заклинание на руку напарника."
+        "mechanic": "royal_party_arm_echo",
+        "text": "Если выбранное существо под твоим контролем наносит 1 или больше урона сопернику в этот ход, нанеси 2 урона тому сопернику. После розыгрыша ты можешь положить это заклинание на руку напарника.",
+        "targets": [
+          {
+            "kind": "own_creature"
+          }
+        ]
       }
     ],
     "deckSet": "2v2"
@@ -21290,7 +21307,10 @@
         "trigger": "start_of_battle_phase",
         "conditions": [
           {
-            "kind": "while_no_spells_played"
+            "kind": "while_counter_at_most",
+            "counter": "spell_cast",
+            "max": 0,
+            "scope": "team"
           }
         ],
         "mechanic": "partner_free_play_spell",
@@ -21599,7 +21619,10 @@
             "kind": "own_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "own_landscape",
+            "filter": {
+              "empty": true
+            }
           }
         ]
       }
@@ -22246,7 +22269,10 @@
         "mechanic": "twins_compare_top_deck",
         "targets": [
           {
-            "kind": "any_player"
+            "kind": "any_player",
+            "filter": {
+              "excludeSelf": true
+            }
           }
         ],
         "text": "Возьми карту и раскрой её. Затем другой выбранный игрок раскрывает карту своей колоды. Если их стоимость совпадает, выбранный игрок берёт свою карту."

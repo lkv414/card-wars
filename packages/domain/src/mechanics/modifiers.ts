@@ -868,6 +868,15 @@ export function conditionsHold(
         if (!hit) return false;
         break;
       }
+      case 'while_played_distinct_land_types': {
+        const types = new Set(
+          draft.turnPlayedCardIds
+            .map((cid) => ctx.catalog.getCard(cid)?.landType)
+            .filter((t): t is NonNullable<typeof t> => Boolean(t)),
+        );
+        if (types.size < cond.min) return false;
+        break;
+      }
       case 'if_payload_zone_land_type': {
         if (!payload?.player || payload.zone === undefined || payload.zone === null) return false;
         const land = draft.players[payload.player]!.lands[payload.zone];
@@ -1498,8 +1507,12 @@ export function analyzePlayedCardCostModifier(
       delta = -1;
     } else if (ability.mechanic === 'goose_goose_letter_discount') {
       const chosen = draft.chosenWord?.[playerId]?.trim().toLowerCase();
-      if (chosen && card.name.toLowerCase().startsWith(chosen[0]!) && draft.turnPlayedCardIds.length === 0) {
-        delta = -1;
+      if (chosen) {
+        const letter = chosen[0]!;
+        const alreadyPlayedLetter = draft.turnPlayedCardIds.some((cid) =>
+          (ctx.catalog.getCard(cid)?.name ?? '').trim().toLowerCase().startsWith(letter),
+        );
+        if (card.name.trim().toLowerCase().startsWith(letter) && !alreadyPlayedLetter) delta = -1;
       }
     } else if (
       ability.mechanic === 'king_of_ooo_non_hand_discount' &&

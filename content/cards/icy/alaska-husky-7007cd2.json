@@ -20,7 +20,10 @@
       "kind": "active",
       "targets": [
         {
-          "kind": "own_landscape"
+          "kind": "own_landscape",
+          "filter": {
+            "empty": true
+          }
         }
       ],
       "mechanic": "move_self_gain_action_if_frozen",

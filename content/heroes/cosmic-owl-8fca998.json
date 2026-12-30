@@ -13,62 +13,7 @@
   "ability": {
     "kind": "active",
     "cost": 1,
-    "effect": [
-      {
-        "op": "reveal_deck_top",
-        "count": 4
-      },
-      {
-        "op": "resolve_revealed",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "to": "deck_top",
-        "rest": "deck"
-      },
-      {
-        "op": "resolve_revealed",
-        "target": {
-          "kind": "choice",
-          "index": 1
-        },
-        "to": "deck_top",
-        "rest": "deck"
-      },
-      {
-        "op": "resolve_revealed",
-        "target": {
-          "kind": "choice",
-          "index": 2
-        },
-        "to": "deck_top",
-        "rest": "deck"
-      },
-      {
-        "op": "resolve_revealed",
-        "target": {
-          "kind": "choice",
-          "index": 3
-        },
-        "to": "deck_top",
-        "rest": "deck"
-      }
-    ],
-    "targets": [
-      {
-        "kind": "revealed_card"
-      },
-      {
-        "kind": "revealed_card"
-      },
-      {
-        "kind": "revealed_card"
-      },
-      {
-        "kind": "revealed_card"
-      }
-    ],
-    "text": "Потрать 1 действие >>> Посмотри 4 верхние карты твоей колоды и поменяй их местами."
+    "text": "Потрать 1 действие >>> Посмотри 4 верхние карты твоей колоды и поменяй их местами.",
+    "mechanic": "cosmic_owl_reorder"
   }
 }

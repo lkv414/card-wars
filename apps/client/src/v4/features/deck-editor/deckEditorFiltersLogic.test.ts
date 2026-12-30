@@ -179,13 +179,29 @@ describe('filterAndSortCatalogCards', () => {
     }),
   ];
 
-  it('excludes companions and supports multi-select lands and types', () => {
+  it('excludes companions by default and includes all 10 when showCompanions is enabled', () => {
     const res = filterAndSortCatalogCards(
       sample,
       { ...BASE_CRITERIA, selectedLands: ['corn', 'good'], selectedTypes: ['creature', 'building'] },
       BASE_CTX,
     );
     expect(res.map((c) => c.id)).toEqual(['c1', 'b1']);
+
+    const withComp = filterAndSortCatalogCards(
+      sample,
+      { ...BASE_CRITERIA, showCompanions: true },
+      BASE_CTX,
+    );
+    expect(withComp.some((c) => c.id === 'comp')).toBe(true);
+
+    const realCompanions = filterAndSortCatalogCards(
+      catalogCards,
+      { ...BASE_CRITERIA, showCompanions: true },
+      BASE_CTX,
+    ).filter((c) => c.type === 'companion');
+    expect(realCompanions.length).toBe(10);
+
+    expect(countActiveFilters({ ...BASE_CRITERIA, showCompanions: true })).toBe(1);
   });
 
   it('filters creatures by attack and defense ranges and excludes non-creatures', () => {

@@ -93,6 +93,7 @@ function makeMockView(players: string[], me: string = players[0]!): PlayerView {
     pending: null,
     winners: null,
     finishReason: null,
+    eliminationOrder: [],
     journal: [],
     myWord: null,
   };

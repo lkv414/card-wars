@@ -280,6 +280,7 @@ export function createMatch(
     spellBansActive: [],
     landFlipEffects: [],
     revealed: {},
+    eliminationOrder: [],
     winners: null,
     finishReason: null,
   };

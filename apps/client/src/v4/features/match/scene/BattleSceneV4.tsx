@@ -126,8 +126,14 @@ export function BattleSceneV4({
   const patchUi = useMatchUiStore((s) => s.patch);
 
   const cardPointerGuardRef = useRef<number>(0);
+  const cardPointerActiveRef = useRef<boolean>(false);
 
   const markCardInteract = useCallback(() => {
+    cardPointerGuardRef.current = performance.now();
+  }, []);
+
+  const setCardPointerActive = useCallback((active: boolean) => {
+    cardPointerActiveRef.current = active;
     cardPointerGuardRef.current = performance.now();
   }, []);
 
@@ -222,6 +228,7 @@ export function BattleSceneV4({
         <CameraRigV4
           view={view}
           cardPointerGuardRef={cardPointerGuardRef}
+          cardPointerActiveRef={cardPointerActiveRef}
           onToggleHand={onToggleHand}
           bottomInsetPx={bottomInsetPx}
         />
@@ -258,6 +265,7 @@ export function BattleSceneV4({
             onOpenDiscard={handleOpenDiscard}
             onHoverCreature={handleHoverCreature}
             onPointerInteract={markCardInteract}
+            onPointerActiveChange={setCardPointerActive}
           />
         ))}
 

@@ -123,6 +123,7 @@ function cloneMatchState(state: MatchState): MatchState {
     borrowedCreatures: state.borrowedCreatures.length > 0 ? state.borrowedCreatures.map((b) => ({ ...b })) : [],
     zoneEntersThisTurn: { ...state.zoneEntersThisTurn },
     mulliganDecisions: { ...state.mulliganDecisions },
+    eliminationOrder: state.eliminationOrder ? state.eliminationOrder.slice() : [],
     winners: state.winners ? state.winners.slice() : null,
   };
 

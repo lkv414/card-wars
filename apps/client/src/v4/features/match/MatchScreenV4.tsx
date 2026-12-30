@@ -300,6 +300,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
               ? `Ожидание выбора игрока ${view.players[view.pending.player]?.nickname ?? ''}...`
               : null;
 
+  const isEliminatedWatching = Boolean(!isSpectator && view.status === 'running' && me?.eliminated);
   const canRematch = Boolean(mode === 'offline' || you?.isHost);
 
   return (
@@ -346,6 +347,14 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
               >
                 Выйти
               </button>
+            </div>
+          )}
+          {isEliminatedWatching && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cw-danger/60 bg-cw-surface-container/92 px-3.5 py-1.5 text-xs font-bold text-cw-text shadow-cw-panel backdrop-blur-xs">
+              <span>Вы выбыли — матч продолжается</span>
+              <Button variant="primary" size="sm" className="h-6 px-2.5 text-[11px]" onClick={onExitToMenu}>
+                В меню
+              </Button>
             </div>
           )}
           {statusText && (

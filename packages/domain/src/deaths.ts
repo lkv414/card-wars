@@ -138,6 +138,10 @@ export function eliminatePlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: Pl
   const p = player(draft, playerId);
   if (p.eliminated) return;
   p.eliminated = true;
+  if (!draft.eliminationOrder) draft.eliminationOrder = [];
+  if (!draft.eliminationOrder.includes(playerId)) {
+    draft.eliminationOrder.push(playerId);
+  }
 
   // Return any creatures temporarily borrowed BY this player back to their original owner (if alive).
   for (const b of [...draft.borrowedCreatures]) {

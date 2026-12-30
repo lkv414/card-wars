@@ -138,6 +138,7 @@ function buildView(): PlayerView {
     revealed: {},
     myPeek: [],
     pending: null,
+    eliminationOrder: [],
     winners: null,
     finishReason: null,
     journal: [],

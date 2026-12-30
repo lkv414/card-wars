@@ -558,7 +558,7 @@ describe('Issue #1 audit fixes (real catalog)', () => {
     expect(pickCard(cost2).cost).toBe(2);
 
     // Case A: opponent declines discard -> takes 5 damage
-    let s1 = makeFfaMatch(2);
+    let s1 = makeFfaMatch(2, { lands: { [P1]: ['swamp', 'swamp', 'blue', 'corn'] } });
     s1 = putInHand(s1, P1, 'bloody-bathtub-6190dd9', 'bb-a');
     s1.players[P2]!.hand = [];
     s1 = putInHand(s1, P2, cost2, 'p2-c2-a');
@@ -578,7 +578,7 @@ describe('Issue #1 audit fixes (real catalog)', () => {
     expect(s1.players[P2]!.hand.length).toBe(3);
 
     // Case B: opponent chooses discard -> picks specific 2+ card
-    let s2 = makeFfaMatch(2);
+    let s2 = makeFfaMatch(2, { lands: { [P1]: ['swamp', 'swamp', 'blue', 'corn'] } });
     s2 = putInHand(s2, P1, 'bloody-bathtub-6190dd9', 'bb-b');
     s2.players[P2]!.hand = [];
     s2 = putInHand(s2, P2, cost2, 'p2-keep');
@@ -648,5 +648,19 @@ describe('Issue #1 audit fixes (real catalog)', () => {
     const wi = pickCard('wandering-infinity-8b1d506');
     expect(wi.abilities?.[0]?.targets?.[0]?.kind).toBe('lane_creature');
     expect(wi.abilities?.[0]?.targets?.[0]?.filter?.excludeSelf).toBe(true);
+  });
+
+  it('records eliminationOrder chronologically in 3-player FFA for final rankings', () => {
+    let s = makeFfaMatch(3);
+    s = mustOk(applyCommand(s, { type: 'surrender', player: P3 }, deps));
+    expect(s.status).toBe('running');
+    expect(s.eliminationOrder).toEqual([P3]);
+    expect(viewFor(deps, s, P3).players[P3]!.eliminated).toBe(true);
+
+    s = mustOk(applyCommand(s, { type: 'surrender', player: P1 }, deps));
+    expect(s.status).toBe('finished');
+    expect(s.winners).toEqual([P2]);
+    expect(s.eliminationOrder).toEqual([P3, P1]);
+    expect(viewFor(deps, s, P1).eliminationOrder).toEqual([P3, P1]);
   });
 });

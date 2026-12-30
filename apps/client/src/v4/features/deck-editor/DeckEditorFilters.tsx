@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Layers, RotateCcw, Search, Star, Zap } from 'lucide-react';
+import { ArrowLeft, Check, Layers, RotateCcw, Search, Star, Users, Zap } from 'lucide-react';
 import { ALL_SET_FILTER_IDS, FIVE_SETS_IDS, LAND_TYPES, OFFICIAL_SETS, OTHER_CARDS_SET_ID, type HeroData, type LandType } from '@card-wars/content';
 import { LAND_META } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
@@ -75,6 +75,7 @@ export interface DeckEditorFiltersProps {
   atkFilter: AtkFilterKey;
   defFilter: DefFilterKey;
   floopOnly: boolean;
+  showCompanions: boolean;
   onlyInDeck: boolean;
   onlyFavorites: boolean;
   mechanicFilter: MechanicFilterKey;
@@ -96,6 +97,7 @@ export interface DeckEditorFiltersProps {
   onAtkFilterChange: (v: AtkFilterKey) => void;
   onDefFilterChange: (v: DefFilterKey) => void;
   onFloopOnlyChange: (v: boolean) => void;
+  onShowCompanionsChange: (v: boolean) => void;
   onOnlyInDeckChange: (v: boolean) => void;
   onOnlyFavoritesChange: (v: boolean) => void;
   onMechanicFilterChange: (v: MechanicFilterKey) => void;
@@ -115,6 +117,7 @@ export function DeckEditorFilters({
   atkFilter,
   defFilter,
   floopOnly,
+  showCompanions,
   onlyInDeck,
   onlyFavorites,
   mechanicFilter,
@@ -136,6 +139,7 @@ export function DeckEditorFilters({
   onAtkFilterChange,
   onDefFilterChange,
   onFloopOnlyChange,
+  onShowCompanionsChange,
   onOnlyInDeckChange,
   onOnlyFavoritesChange,
   onMechanicFilterChange,
@@ -331,6 +335,17 @@ export function DeckEditorFilters({
               <span className="truncate">С флюпом</span>
             </span>
             <Switch checked={floopOnly} onCheckedChange={onFloopOnlyChange} />
+          </label>
+
+          <label
+            className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0"
+            title="Показать партнёрские карты (компаньоны для режима 2×2)"
+          >
+            <span className="inline-flex items-center gap-1 min-w-0">
+              <Users className="h-3.5 w-3.5 shrink-0 text-cw-primary" aria-hidden="true" />
+              <span className="truncate">Партнёрские (2×2)</span>
+            </span>
+            <Switch checked={showCompanions} onCheckedChange={onShowCompanionsChange} />
           </label>
 
           <label className="flex items-center justify-between gap-1.5 text-[11px] lg:text-xs font-bold text-cw-text-secondary cursor-pointer min-w-0">

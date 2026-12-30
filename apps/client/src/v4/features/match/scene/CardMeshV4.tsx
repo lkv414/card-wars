@@ -157,6 +157,7 @@ export interface CardMeshV4Props {
   onToggleToken: (entry: { kind: 'creature'; instanceId: string; token: TokenKindView }) => void;
   onHoverCreature: (instanceId: string | null) => void;
   onPointerInteract: () => void;
+  onPointerActiveChange?: (active: boolean) => void;
 }
 
 /**
@@ -184,6 +185,7 @@ export function CardMeshV4({
   onToggleToken,
   onHoverCreature,
   onPointerInteract,
+  onPointerActiveChange,
 }: CardMeshV4Props) {
   const invalidate = useThree((s) => s.invalidate);
   const groupRef = useRef<THREE.Group>(null);
@@ -247,6 +249,8 @@ export function CardMeshV4({
       return;
     }
 
+    onPointerInteract();
+    onPointerActiveChange?.(true);
     const startX = e.nativeEvent.clientX;
     const startY = e.nativeEvent.clientY;
     const startTime = performance.now();
@@ -254,6 +258,8 @@ export function CardMeshV4({
     const resetDragVisual = () => {
       cleanupRef.current?.();
       cleanupRef.current = null;
+      onPointerInteract();
+      onPointerActiveChange?.(false);
       setDragPreview(null);
       useMatchUiStore.getState().patch({ unoOverDiscard: false, fieldDragGhost: null });
       if (groupRef.current) {

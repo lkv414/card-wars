@@ -28,6 +28,7 @@ export interface DeckEditorFilterCriteria {
   atkFilter: AtkFilterKey;
   defFilter: DefFilterKey;
   floopOnly: boolean;
+  showCompanions?: boolean;
   onlyInDeck: boolean;
   onlyFavorites: boolean;
   mechanicFilter: MechanicFilterKey;
@@ -198,9 +199,9 @@ export function filterAndSortCatalogCards(
   const selectedTypes = criteria.selectedTypes.length > 0 ? new Set(criteria.selectedTypes) : null;
 
   const list = cards.filter((c) => {
-    if (c.type === 'companion') return false;
+    if (c.type === 'companion' && !criteria.showCompanions) return false;
     if (criteria.onlyMyLands && c.landType !== 'rainbow' && !myLands.has(c.landType)) return false;
-    if (ctx.activePoolLimits && !ctx.activePoolLimits.has(c.id)) return false;
+    if (c.type !== 'companion' && ctx.activePoolLimits && !ctx.activePoolLimits.has(c.id)) return false;
     if (selectedLands && !selectedLands.has(c.landType)) return false;
     if (selectedTypes && !selectedTypes.has(c.type as BaseCardType)) return false;
     if (criteria.costFilter === '0' && c.cost !== 0) return false;
@@ -234,6 +235,7 @@ export function countActiveFilters(criteria: DeckEditorFilterCriteria): number {
   if (criteria.atkFilter !== 'all') count += 1;
   if (criteria.defFilter !== 'all') count += 1;
   if (criteria.floopOnly) count += 1;
+  if (criteria.showCompanions) count += 1;
   if (criteria.onlyInDeck) count += 1;
   if (criteria.onlyFavorites) count += 1;
   if (criteria.mechanicFilter !== 'all') count += 1;

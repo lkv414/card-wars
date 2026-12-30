@@ -309,6 +309,7 @@ export function viewFor(
       cardId: state.instances[instanceId]!.cardId,
     })),
     pending: state.pending ? pendingView(deps, state, me) : null,
+    eliminationOrder: state.eliminationOrder ? [...state.eliminationOrder] : [],
     winners: state.winners,
     finishReason: state.finishReason,
     journal: options.journal ?? [],

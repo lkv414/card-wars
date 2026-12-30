@@ -140,6 +140,7 @@ export interface PlayerBoardV4Props {
   onOpenDiscard: (playerId: string) => void;
   onHoverCreature: (instanceId: string | null) => void;
   onPointerInteract: () => void;
+  onPointerActiveChange?: (active: boolean) => void;
 }
 
 /**
@@ -177,6 +178,7 @@ export function PlayerBoardV4({
   onOpenDiscard,
   onHoverCreature,
   onPointerInteract,
+  onPointerActiveChange,
 }: PlayerBoardV4Props) {
   const invalidate = useThree((s) => s.invalidate);
   const [deckHovered, setDeckHovered] = useState(false);
@@ -404,6 +406,7 @@ export function PlayerBoardV4({
                     onToggleToken={onToggleToken}
                     onHoverCreature={onHoverCreature}
                     onPointerInteract={onPointerInteract}
+                    onPointerActiveChange={onPointerActiveChange}
                   />
                 </group>
               );
@@ -437,6 +440,7 @@ export function PlayerBoardV4({
                     onToggleToken={onToggleToken}
                     onHoverCreature={onHoverCreature}
                     onPointerInteract={onPointerInteract}
+                    onPointerActiveChange={onPointerActiveChange}
                   />
                 </group>
               );
@@ -676,6 +680,7 @@ export function PlayerBoardV4({
               onToggleToken={onToggleToken}
               onHoverCreature={onHoverCreature}
               onPointerInteract={onPointerInteract}
+              onPointerActiveChange={onPointerActiveChange}
             />
           )}
 

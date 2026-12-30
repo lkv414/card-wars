@@ -344,6 +344,8 @@ export interface MatchState {
   /** Creatures that entered each zone this turn: key player:zone (lemongrab_card_16). */
   zoneEntersThisTurn: Record<string, number>;
   mulliganDecisions: Record<PlayerId, 'keep' | 'mulligan' | undefined>;
+  /** Players in chronological order of elimination (first eliminated at index 0). */
+  eliminationOrder?: PlayerId[];
   winners: PlayerId[] | null;
   finishReason: FinishReason | null;
 }

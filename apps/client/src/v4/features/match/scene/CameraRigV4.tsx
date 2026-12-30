@@ -30,11 +30,13 @@ function shortestAngleDiff(from: number, to: number): number {
 export function CameraRigV4({
   view,
   cardPointerGuardRef,
+  cardPointerActiveRef,
   onToggleHand,
   bottomInsetPx = 0,
 }: {
   view: PlayerView;
   cardPointerGuardRef: React.MutableRefObject<number>;
+  cardPointerActiveRef: React.MutableRefObject<boolean>;
   onToggleHand: () => void;
   bottomInsetPx?: number;
 }) {
@@ -99,23 +101,37 @@ export function CameraRigV4({
     let startY = 0;
     let dragging = false;
 
+    const isCardGestureLocked = () => {
+      const ui = useMatchUiStore.getState();
+      return (
+        cardPointerActiveRef.current ||
+        ui.unoActiveHandId !== null ||
+        ui.fieldDragGhost !== null
+      );
+    };
+
     const onWheel = (e: WheelEvent) => {
+      if (isCardGestureLocked()) return;
       zoomRef.current = Math.max(0.65, Math.min(1.6, zoomRef.current + e.deltaY * 0.0008));
       invalidate();
     };
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
-      if (performance.now() - cardPointerGuardRef.current < 80) return;
+      if (isCardGestureLocked() || performance.now() - cardPointerGuardRef.current < 150) return;
       dragging = true;
       startX = e.clientX;
       startY = e.clientY;
     };
 
+    const onPointerCancel = () => {
+      dragging = false;
+    };
+
     const onPointerUp = (e: PointerEvent) => {
       if (!dragging) return;
       dragging = false;
-      if (performance.now() - cardPointerGuardRef.current < 160) return;
+      if (isCardGestureLocked() || performance.now() - cardPointerGuardRef.current < 250) return;
       const dir = classifySwipe(e.clientX - startX, e.clientY - startY, 54);
       if (!dir) return;
 
@@ -140,12 +156,14 @@ export function CameraRigV4({
     dom.addEventListener('wheel', onWheel, { passive: true });
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     return () => {
       dom.removeEventListener('wheel', onWheel);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
     };
-  }, [cardPointerGuardRef, gl.domElement, invalidate, setCameraSnap]);
+  }, [cardPointerActiveRef, cardPointerGuardRef, gl.domElement, invalidate, setCameraSnap]);
 
   // Keyboard shortcuts (WASD, Space home, F follow, H hand toggle)
   useEffect(() => {

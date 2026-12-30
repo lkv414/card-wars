@@ -264,6 +264,7 @@ export const PlayerViewSchema = z.object({
   /** PRIVATE peek window (Рикардио, docs §H8): only this player's own window. */
   myPeek: z.array(RevealedCardViewSchema).default([]),
   pending: PendingChoiceViewSchema.nullable(),
+  eliminationOrder: z.array(z.string()).default([]),
   winners: z.array(z.string()).nullable(),
   finishReason: z.enum(['elimination', 'surrender', 'disconnect']).nullable(),
   journal: z.array(z.string()),

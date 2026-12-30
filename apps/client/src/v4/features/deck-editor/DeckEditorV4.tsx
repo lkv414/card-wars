@@ -71,6 +71,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   const [atkFilter, setAtkFilter] = useState<AtkFilterKey>('all');
   const [defFilter, setDefFilter] = useState<DefFilterKey>('all');
   const [floopOnly, setFloopOnly] = useState(false);
+  const [showCompanions, setShowCompanions] = useState(false);
   const [onlyInDeck, setOnlyInDeck] = useState(false);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [mechanicFilter, setMechanicFilter] = useState<MechanicFilterKey>('all');
@@ -122,6 +123,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
       atkFilter,
       defFilter,
       floopOnly,
+      showCompanions,
       onlyInDeck,
       onlyFavorites,
       mechanicFilter,
@@ -137,6 +139,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
       atkFilter,
       defFilter,
       floopOnly,
+      showCompanions,
       onlyInDeck,
       onlyFavorites,
       mechanicFilter,
@@ -167,7 +170,11 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
 
   const addCard = (cardId: string) => {
     const qty = counts.get(cardId) ?? 0;
-    const maxCopies = getEffectiveCopyLimit(cardId, activePoolLimits);
+    const isCompanion = catalog.getCard(cardId)?.type === 'companion';
+    const maxCopies =
+      isCompanion && showCompanions
+        ? CONFIG.copyLimit
+        : getEffectiveCopyLimit(cardId, activePoolLimits);
     if (qty >= maxCopies) return;
     soundEngine.playCardSelect();
     setDraft((d) => ({ ...d, cards: [...d.cards, cardId] }));
@@ -294,6 +301,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
     setAtkFilter('all');
     setDefFilter('all');
     setFloopOnly(false);
+    setShowCompanions(false);
     setOnlyInDeck(false);
     setOnlyFavorites(false);
     setMechanicFilter('all');
@@ -335,6 +343,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           atkFilter={atkFilter}
           defFilter={defFilter}
           floopOnly={floopOnly}
+          showCompanions={showCompanions}
           onlyInDeck={onlyInDeck}
           onlyFavorites={onlyFavorites}
           mechanicFilter={mechanicFilter}
@@ -356,6 +365,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           onAtkFilterChange={setAtkFilter}
           onDefFilterChange={setDefFilter}
           onFloopOnlyChange={setFloopOnly}
+          onShowCompanionsChange={setShowCompanions}
           onOnlyInDeckChange={setOnlyInDeck}
           onOnlyFavoritesChange={setOnlyFavorites}
           onMechanicFilterChange={setMechanicFilter}
@@ -449,6 +459,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             atkFilter={atkFilter}
             defFilter={defFilter}
             floopOnly={floopOnly}
+            showCompanions={showCompanions}
             onlyInDeck={onlyInDeck}
             onlyFavorites={onlyFavorites}
             mechanicFilter={mechanicFilter}
@@ -469,6 +480,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             onAtkFilterChange={setAtkFilter}
             onDefFilterChange={setDefFilter}
             onFloopOnlyChange={setFloopOnly}
+            onShowCompanionsChange={setShowCompanions}
             onOnlyInDeckChange={setOnlyInDeck}
             onOnlyFavoritesChange={setOnlyFavorites}
             onMechanicFilterChange={setMechanicFilter}

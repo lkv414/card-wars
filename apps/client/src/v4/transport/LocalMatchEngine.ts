@@ -19,9 +19,8 @@ import {
   type LobbyView,
   type PlayerView,
 } from '@card-wars/protocol';
-import { decideBotCandidates } from '@card-wars/bot-core/bot';
-import { buildCounterBotDeck } from '@card-wars/bot-core/bot-deck-builder';
-import { planBotCandidates } from '@card-wars/bot-core/bot-planner';
+import { chooseBotCandidatesForDifficulty, decideBotCandidates } from '@card-wars/bot-core/bot';
+import { buildBotDeckForDifficulty } from '@card-wars/bot-core/bot-deck-builder';
 import { validateDeck } from '@card-wars/bot-core/deck';
 import { REJECT_RU } from './WebSocketTransport';
 import type { MatchTransportEvent } from './types';
@@ -43,6 +42,7 @@ export class LocalMatchEngine {
   private matchState: MatchState | null = null;
   private journal: string[] = [];
   private botCounter = 1;
+  private manualDeckBotIds = new Set<string>();
   private emit: (event: MatchTransportEvent) => void;
   private onAutosave?: (saved: OfflineMatchAutosave | null) => void;
 
@@ -99,7 +99,17 @@ export class LocalMatchEngine {
     };
   }
 
-  private buildBotDeck(opponentDecks: LobbyDeck[], seed: number): LobbyDeck {
+  private cryptoEntropy4(): [number, number, number, number] {
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      const buf = new Uint32Array(4);
+      globalThis.crypto.getRandomValues(buf);
+      return [buf[0]!, buf[1]!, buf[2]!, buf[3]!];
+    }
+    const base = Date.now() >>> 0;
+    return [base, (base * 1664525 + 1013904223) >>> 0, (base ^ 0x9e3779b9) >>> 0, (base + this.botCounter * 31) >>> 0];
+  }
+
+  private buildBotDeck(difficulty: BotDifficulty, opponentDecks: LobbyDeck[], seed: number): LobbyDeck {
     try {
       const oppSetup = opponentDecks.map((d) => ({
         heroId: d.heroId,
@@ -107,7 +117,7 @@ export class LocalMatchEngine {
         landIds: d.landIds,
         cards: d.cards,
       }));
-      const built = buildCounterBotDeck(oppSetup, { config: CONFIG, catalog }, seed);
+      const built = buildBotDeckForDifficulty(difficulty, oppSetup, { config: CONFIG, catalog }, seed);
       return {
         heroId: built.heroId,
         lands: [...built.lands],
@@ -117,6 +127,18 @@ export class LocalMatchEngine {
     } catch {
       return this.pickDefaultDeck(seed);
     }
+  }
+
+  private refreshAutoBotDecks(): void {
+    const oppDecks = this.lobby.slots
+      .filter((s): s is LobbySlot => s !== null && !s.isBot && s.deck !== null)
+      .map((s) => s.deck!);
+    const [baseSeed] = this.cryptoEntropy4();
+    this.lobby.slots.forEach((slot, idx) => {
+      if (!slot || !slot.isBot || this.manualDeckBotIds.has(slot.id)) return;
+      const diff: BotDifficulty = slot.botDifficulty ?? 'master';
+      slot.deck = this.buildBotDeck(diff, oppDecks, (baseSeed + idx * 7919) >>> 0);
+    });
   }
 
   private emitJoined(): void {
@@ -256,6 +278,7 @@ export class LocalMatchEngine {
         const oppDecks = this.lobby.slots
           .filter((s): s is LobbySlot => s !== null && !s.isBot && s.deck !== null)
           .map((s) => s.deck!);
+        const [botSeed] = this.cryptoEntropy4();
         const botSlot: LobbySlot = {
           id: botId,
           nickname: BOT_NAMES[(this.botCounter - 2) % BOT_NAMES.length]!,
@@ -263,7 +286,7 @@ export class LocalMatchEngine {
           ready: true,
           isBot: true,
           botDifficulty: 'master',
-          deck: this.buildBotDeck(oppDecks, Date.now() + this.botCounter * 31),
+          deck: this.buildBotDeck('master', oppDecks, (botSeed + this.botCounter * 31) >>> 0),
         };
         this.lobby.slots[freeIdx] = botSlot;
         this.emitLobby();
@@ -271,19 +294,34 @@ export class LocalMatchEngine {
       }
       case 'remove_bot': {
         const idx = this.lobby.slots.findIndex((s) => s?.id === command.player && s.isBot);
-        if (idx >= 0) this.lobby.slots[idx] = null;
+        if (idx >= 0) {
+          this.manualDeckBotIds.delete(command.player);
+          this.lobby.slots[idx] = null;
+        }
         this.emitLobby();
         return;
       }
       case 'set_bot_deck': {
         const slot = this.lobby.slots.find((s) => s?.id === command.player && s.isBot);
-        if (slot) slot.deck = structuredClone(command.deck);
+        if (slot) {
+          slot.deck = structuredClone(command.deck);
+          this.manualDeckBotIds.add(command.player);
+        }
         this.emitLobby();
         return;
       }
       case 'set_bot_difficulty': {
         const slot = this.lobby.slots.find((s) => s?.id === command.player && s.isBot);
-        if (slot) slot.botDifficulty = command.difficulty;
+        if (slot) {
+          slot.botDifficulty = command.difficulty;
+          if (!this.manualDeckBotIds.has(slot.id)) {
+            const oppDecks = this.lobby.slots
+              .filter((s): s is LobbySlot => s !== null && !s.isBot && s.deck !== null)
+              .map((s) => s.deck!);
+            const [seed] = this.cryptoEntropy4();
+            slot.deck = this.buildBotDeck(command.difficulty, oppDecks, seed);
+          }
+        }
         this.emitLobby();
         return;
       }
@@ -318,11 +356,13 @@ export class LocalMatchEngine {
           };
         });
         try {
+          const [s0, s1, s2, s3] = this.cryptoEntropy4();
           const { state, events } = createMatch(
             { config: CONFIG, catalog },
             {
               players,
-              seed: Date.now() & 0x7fffffff,
+              seed: s0,
+              seedEntropy: [s1, s2, s3],
               mode: this.lobby.mode.kind === 'teams' ? 'teams' : 'ffa',
               teamVariant: this.lobby.mode.kind === 'teams' ? this.lobby.mode.variant : null,
               anyLand: this.lobby.anyLand,
@@ -353,6 +393,7 @@ export class LocalMatchEngine {
         for (const s of this.lobby.slots) {
           if (s && !s.isBot) s.ready = false;
         }
+        this.refreshAutoBotDecks();
         this.onAutosave?.(null);
         this.emitLobby();
         return;
@@ -427,21 +468,13 @@ export class LocalMatchEngine {
 
     const difficulty: BotDifficulty =
       this.lobby.slots.find((s) => s?.id === actor)?.botDifficulty ?? 'master';
-    const candidates =
-      this.matchState.status === 'mulligan'
-        ? decideBotCandidates(botView, deps)
-        : difficulty === 'master'
-          ? planBotCandidates(this.matchState, actor, botView, deps)
-          : (() => {
-              const heuristic = decideBotCandidates(botView, deps);
-              if (difficulty === 'standard' || heuristic.length < 2) return heuristic;
-              const nonEndCount = heuristic.filter((c) => c.type !== 'go_battle').length;
-              const roll = ((this.matchState!.rng.s + this.matchState!.turn * 31 + actor.length) >>> 0) % 10;
-              if (nonEndCount >= 2 && roll < 4) {
-                return [heuristic[1]!, heuristic[0]!, ...heuristic.slice(2)];
-              }
-              return heuristic;
-            })();
+    const candidates = chooseBotCandidatesForDifficulty(
+      this.matchState,
+      actor,
+      botView,
+      deps,
+      difficulty,
+    );
 
     const fallbackList = candidates.length > 0 ? candidates : decideBotCandidates(botView, deps);
     for (const candidate of fallbackList) {

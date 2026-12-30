@@ -133,7 +133,7 @@ export const shuffleDiscardToDeckStep: MechanicHandler = (
   const inst = instance(draft, pick.instanceId);
   inst.location = 'deck';
   p.deck.push(pick.instanceId);
-  shuffle(draft.rng, p.deck);
+  p.deck = shuffle(draft.rng, p.deck);
   const remaining = typeof params?.remaining === 'number' ? params.remaining : 1;
   if (remaining > 1) {
     const hasSpell = p.discard.some((id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'spell');
@@ -627,7 +627,7 @@ export const pharaohDragonSwapDeckDiscard: MechanicHandler = (
   for (const id of oldDiscard) draft.instances[id]!.location = 'deck';
   p.deck = oldDiscard;
   p.discard = oldDeck;
-  shuffle(draft.rng, p.deck);
+  p.deck = shuffle(draft.rng, p.deck);
 };
 
 /** Газы тыквы (gazy-tykvy-3030da3): Раскрой 3 карты твоей колоды. Если среди них есть карты с тыквой, то возьми 1, а остальные сбрось. */
@@ -806,7 +806,7 @@ export const shockBoxStep: MechanicHandler = (
   const inst = instance(draft, pick.instanceId);
   inst.location = 'deck';
   p.deck.push(pick.instanceId);
-  shuffle(draft.rng, p.deck);
+  p.deck = shuffle(draft.rng, p.deck);
   healPlayer(draft, ctx, source.player, 1);
   const remaining = typeof params?.remaining === 'number' ? params.remaining : 1;
   if (remaining > 1 && p.discard.length > 0) {
@@ -857,12 +857,12 @@ export const slyRickDeckContest: MechanicHandler = (
     myP.hand.push(myId);
     draft.armedFreePlays.push({ player: source.player, instanceId: myId, expiresTurn: draft.turn });
     emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
-    shuffle(draft.rng, myP.deck);
-    shuffle(draft.rng, oppP.deck);
+    myP.deck = shuffle(draft.rng, myP.deck);
+    oppP.deck = shuffle(draft.rng, oppP.deck);
     return;
   }
-  shuffle(draft.rng, myP.deck);
-  shuffle(draft.rng, oppP.deck);
+  myP.deck = shuffle(draft.rng, myP.deck);
+  oppP.deck = shuffle(draft.rng, oppP.deck);
   ctx.frame.queue.push({
     player: source.player,
     beneficiary: source.player,
@@ -940,7 +940,7 @@ export const swampCycloneRecycle: MechanicHandler = (
     p.discard = p.discard.filter((id) => id !== source.instanceId);
     banishInstance(draft, ctx, source.instanceId);
   }
-  shuffle(draft.rng, p.discard);
+  p.discard = shuffle(draft.rng, p.discard);
   const take = p.discard.splice(0, Math.min(2, p.discard.length));
   for (const id of take) {
     const inst = instance(draft, id);

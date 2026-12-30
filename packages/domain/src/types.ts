@@ -1,5 +1,6 @@
 // Canonical data and state types (docs/CARDS.md, docs/RULES.md, docs/COMMANDS.md).
 
+import type { RngState } from './rng';
 import type { AbilitySpec, PendingChoice } from './mechanics/types';
 
 export type PlayerId = string;
@@ -280,7 +281,7 @@ export interface MatchState {
   activePlayer: PlayerId;
   turn: number;
   round: number;
-  rng: { s: number };
+  rng: RngState;
   instances: Record<string, CardInstance>;
   /** Spells cast during the current turn (visual "above lands until end of turn"). */
   castSpells: string[];

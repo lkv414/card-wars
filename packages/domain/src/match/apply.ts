@@ -98,7 +98,7 @@ function cloneMatchState(state: MatchState): MatchState {
     instances,
     order: state.order.slice(),
     activePlayers: state.activePlayers.slice(),
-    rng: { s: state.rng.s },
+    rng: { ...state.rng },
     castSpells: state.castSpells.slice(),
     pending: state.pending ? structuredClone(state.pending) : null,
     turnBuffs: state.turnBuffs.length > 0 ? state.turnBuffs.map((b) => ({ ...b })) : [],

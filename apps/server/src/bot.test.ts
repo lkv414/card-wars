@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createMatch, type Command, type MatchState } from '@card-wars/domain';
 import { viewFor } from '@card-wars/application';
-import { catalog, deckPresets } from '@card-wars/content';
+import { catalog, deckPresets, officialDecks } from '@card-wars/content';
 import type { PlayerView } from '@card-wars/protocol';
 import {
   ACTIVE_BOT_DATA,
+  chooseBotCandidatesForDifficulty,
   decideBotCandidates,
   decideBotCommand,
   evaluateStateForBot,
@@ -16,6 +17,7 @@ import {
   opponentZoneForView,
   planBotCandidates,
 } from './bot';
+import { buildBotDeckForDifficulty } from './bot-deck-builder';
 import { CONFIG as config } from '@card-wars/protocol';
 
 const deps = { config, catalog };
@@ -1737,5 +1739,75 @@ describe('продвинутый бот и планировщик (bot-planner)'
       player: 'p1',
       answer: { proceed: false },
     });
+  });
+});
+
+describe('уровни сложности ботов (novice / standard / master)', () => {
+  it('buildBotDeckForDifficulty выдаёт стартовую колоду новичку и контр-колоду мастеру', () => {
+    const oppDeck = {
+      heroId: officialDecks[0]!.heroId,
+      lands: [...officialDecks[0]!.lands],
+      cards: [...officialDecks[0]!.deck],
+    };
+    const noviceDeck = buildBotDeckForDifficulty('novice', [oppDeck], deps, 42);
+    const matchesOfficial = officialDecks.some(
+      (od) =>
+        od.heroId === noviceDeck.heroId &&
+        od.deck.length === noviceDeck.cards.length &&
+        od.deck.every((cid, i) => cid === noviceDeck.cards[i]),
+    );
+    expect(matchesOfficial).toBe(true);
+
+    const standardDeck = buildBotDeckForDifficulty('standard', [oppDeck], deps, 42);
+    const standardNoOpp = buildBotDeckForDifficulty('standard', [], deps, 42);
+    expect(standardDeck).toEqual(standardNoOpp);
+
+    const masterDeck = buildBotDeckForDifficulty('master', [oppDeck], deps, 42);
+    expect(masterDeck.cards.length).toBeGreaterThanOrEqual(config.deckSize);
+  });
+
+  it('novice отличается от standard и master: пропускает часть ходов и не держит идеальную кривую', () => {
+    const state = newMatch(2026);
+    const running = skipMulliganAll(state);
+    // Give p1 a playable board and multiple choices across several rng states.
+    let noviceDiffersFromStandard = 0;
+    let noviceSkipsExtra = 0;
+    for (let t = 1; t <= 20; t += 1) {
+      const probe = structuredClone(running);
+      probe.round = 2;
+      probe.turn = t;
+      probe.rng = { s: t * 99991, b: t * 1337, c: t * 7919, d: t * 31 };
+      probe.players.p1!.actions = 1;
+      probe.players.p1!.freeDrawsRemaining = 0;
+      const view = viewFor(deps, probe, 'p1');
+      const noviceCands = chooseBotCandidatesForDifficulty(probe, 'p1', view, deps, 'novice');
+      const standardCands = chooseBotCandidatesForDifficulty(probe, 'p1', view, deps, 'standard');
+      if (JSON.stringify(noviceCands[0]) !== JSON.stringify(standardCands[0])) {
+        noviceDiffersFromStandard += 1;
+      }
+      if (noviceCands[0]?.type === 'go_battle') {
+        noviceSkipsExtra += 1;
+      }
+    }
+    expect(noviceDiffersFromStandard).toBeGreaterThan(0);
+    // Also verify novice differs when it already has a creature on board with 1 action left.
+    let noviceBoardSkips = 0;
+    for (let t = 1; t <= 25; t += 1) {
+      const probe = structuredClone(running);
+      probe.round = 2;
+      probe.turn = t;
+      probe.rng = { s: t * 49999, b: t * 2333, c: t * 6547, d: t * 17 };
+      probe.players.p1!.actions = 1;
+      probe.players.p1!.freeDrawsRemaining = 0;
+      const creatureId = probe.players.p1!.deck.pop()!;
+      probe.instances[creatureId]!.location = 'field';
+      probe.instances[creatureId]!.zone = 0;
+      probe.instances[creatureId]!.slot = 'creature';
+      probe.players.p1!.zones[0]!.creature = creatureId;
+      const view = viewFor(deps, probe, 'p1');
+      const noviceCands = chooseBotCandidatesForDifficulty(probe, 'p1', view, deps, 'novice');
+      if (noviceCands[0]?.type === 'go_battle') noviceBoardSkips += 1;
+    }
+    expect(noviceBoardSkips + noviceSkipsExtra).toBeGreaterThan(0);
   });
 });

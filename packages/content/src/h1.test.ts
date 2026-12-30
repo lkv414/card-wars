@@ -508,20 +508,6 @@ describe('golden: H10 death/leave reactions (батч II)', () => {
     });
   }
 
-  /** Place a vanilla creature for p2 in the given zone. */
-  function placeOpp(state: MatchState, zone: number, damage = 0): MatchState {
-    return edit(state, (d) => {
-      const id = d.players.p2!.deck[0]!;
-      d.players.p2!.deck.splice(0, 1); // изъять из колоды, чтобы не вытянулась
-      const inst = d.instances[id]!;
-      inst.location = 'field';
-      inst.zone = zone;
-      inst.slot = 'creature';
-      inst.damage = damage;
-      d.players.p2!.zones[zone]!.creature = id;
-    });
-  }
-
   it('Бестелесый обжор: поглощает умершее призрачное существо (+1 ATK/+2 DEF навсегда)', () => {
     let s = placeOwn(newMatch(), 'lich_card_13', 0);
     s = placeOwn(s, 'lich_card_13', 1, 99); // призрачный спутник с летальным уроном
@@ -543,7 +529,7 @@ describe('golden: H10 death/leave reactions (батч II)', () => {
     s = edit(s, (d) => {
       d.instances[berserkId]!.bonusAttack = 50;
     });
-    s = placeOpp(s, 3);
+    s = placeOppCreatures(s, 'bmo_card_12', [3]);
     s = nextP1Turn(s); // в 1-м раунде первый игрок не атакует
     const gb = applyCommand(s, { type: 'go_battle', player: 'p1' }, deps);
     if (!gb.ok) throw new Error(gb.rejected.message);
@@ -617,7 +603,7 @@ describe('golden: H10 death/leave reactions (батч II)', () => {
       d.instances[frogId]!.flipped = true;
       d.instances[frogId]!.damage = 99;
     });
-    s = placeOpp(s, 3);
+    s = placeOppCreatures(s, 'bmo_card_12', [3]);
     s = forceToHand(s, 'p1', 'bmo_card_12');
     const res = applyCommand(s, {
       type: 'play_card', player: 'p1', instanceId: handIdOf(s, 'p1', 'bmo_card_12'), zone: 1,

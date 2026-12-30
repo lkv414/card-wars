@@ -840,7 +840,7 @@ export const schastevarSearchPotion: MechanicHandler = (
   const p = player(draft, source.player);
   const matches = p.deck.filter((id) => /зелье/i.test(ctx.catalog.getCard(draft.instances[id]!.cardId)?.name ?? ''));
   if (matches.length === 0) {
-    shuffle(draft.rng, p.deck);
+    p.deck = shuffle(draft.rng, p.deck);
     return;
   }
   if (matches.length === 1) {
@@ -852,7 +852,7 @@ export const schastevarSearchPotion: MechanicHandler = (
     p.hand.push(matchId);
     draft.armedFreePlays.push({ player: source.player, instanceId: matchId, expiresTurn: draft.turn });
     emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
-    shuffle(draft.rng, p.deck);
+    p.deck = shuffle(draft.rng, p.deck);
     return;
   }
   draft.revealed[source.player] = matches;
@@ -894,7 +894,7 @@ export const schastevarPickPotion: MechanicHandler = (
     emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
   }
   delete draft.revealed[source.player];
-  shuffle(draft.rng, p.deck);
+  p.deck = shuffle(draft.rng, p.deck);
 };
 
 /** Сожжение (scorch-f932702): Нанеси 2 урона выбранному существу. Если у тебя на руке не больше 1 карты, нанеси 5 урона вместо этого. */

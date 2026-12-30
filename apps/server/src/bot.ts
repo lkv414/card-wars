@@ -6,9 +6,11 @@ import type {
   EffectSpec,
   GameConfig,
   LandType,
+  MatchState,
   TargetAsk,
 } from '@card-wars/domain';
-import type { CardView, Command, HandCardView, PlayerView, TargetChoice } from '@card-wars/protocol';
+import type { BotDifficulty, CardView, Command, HandCardView, PlayerView, TargetChoice } from '@card-wars/protocol';
+import { planBotCandidates } from './bot-planner';
 import {
   learnedBoardThreat,
   learnedCardPlayValue,
@@ -25,6 +27,10 @@ export interface BotDeps {
   catalog: CardCatalog;
   config: GameConfig;
   evalWeights?: Partial<BotEvalWeights>;
+  /** Multiplier for offline-trained weights from bot-weights.json (default: 1). */
+  learnedWeightScale?: number;
+  /** Simplified beginner heuristics (no info-draw priority, no hellbent protection, basic mulligan). */
+  noviceMode?: boolean;
 }
 
 type CardSlot = 'creature' | 'building';
@@ -680,12 +686,14 @@ function scoreDiscardTarget(
   if (!meta) return 0;
   const me = view.players[view.me]!;
   const maxOppHand = maxOpponentHandCount(view);
+  const wScale = deps.learnedWeightScale ?? 1;
   let score =
     meta.cost * 3 +
     (meta.attack ?? 0) +
     (meta.defense ?? 0) +
-    learnedCardPlayValue(cardId) * 0.6 +
-    learnedHeroCardSynergy(me.heroId, cardId) * 0.5;
+    (wScale > 0
+      ? (learnedCardPlayValue(cardId) * 0.6 + learnedHeroCardSynergy(me.heroId, cardId) * 0.5) * wScale
+      : 0);
 
   const reqLands = meta.cost === 0
     ? 0
@@ -941,9 +949,10 @@ function scoreCreatureTarget(
   }
 
   if (isMine) return -1000;
+  const wScale = deps.learnedWeightScale ?? 1;
   let score = card.effAttack * 3 + remDef;
   score += creaturePassiveThreat(deps, card.cardId, view.players[pid]?.lands[zone]?.type ?? null, false);
-  score += Math.max(0, learnedBoardThreat(card.cardId)) * 0.6;
+  if (wScale > 0) score += Math.max(0, learnedBoardThreat(card.cardId)) * 0.6 * wScale;
   if (facingMine) score += 10;
   if (remDef <= 2) score += 6;
   if (card.damage > 0) score += 3;
@@ -1032,8 +1041,9 @@ function handCardDiscardValue(view: PlayerView, deps: BotDeps, card: HandCardVie
   const me = view.players[view.me]!;
   const canPay = effCost <= me.actions;
   const landsOk = view.anyLand || effCost === 0 || landRequirementMet(view, deps, meta.landType, effCost);
+  const wScale = deps.learnedWeightScale ?? 1;
   let score = (meta.attack ?? 0) + (meta.defense ?? 0) + effCost * 5;
-  score += learnedCardPlayValue(card.cardId) * 0.5;
+  if (wScale > 0) score += learnedCardPlayValue(card.cardId) * 0.5 * wScale;
   if (meta.type === 'creature') score += 8;
   if (canPay && landsOk) score += 12;
   return score;
@@ -2767,12 +2777,14 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
     if (z.creature) myBoardCardIds.push(z.creature.cardId);
     for (const b of zoneBuildings(z)) myBoardCardIds.push(b.cardId);
   }
+  const wScale = deps.learnedWeightScale ?? 1;
   const learnedBonusFor = (cardId: string): number => {
+    if (wScale <= 0) return 0;
     let bonus = learnedCardPlayValue(cardId) * 0.2 + learnedHeroCardSynergy(me.heroId, cardId) * 0.4;
     for (const boardCid of myBoardCardIds) {
       bonus += learnedPairSynergy(cardId, boardCid) * 0.6;
     }
-    return bonus;
+    return bonus * wScale;
   };
 
   const playableCards = me.revealedTopDeck
@@ -2985,6 +2997,15 @@ function isFreeInfoDrawCommand(view: PlayerView, deps: BotDeps, cmd: Command): b
 }
 
 function shouldMulligan(view: PlayerView, deps: BotDeps): boolean {
+  if (deps.noviceMode) {
+    // Beginner rule: only mulligan if there is not a single castable card of cost <= 2.
+    return !view.myHand.some((card) => {
+      const meta = cardOf(deps, card.cardId);
+      if (!meta || meta.cost > 2) return false;
+      const reqLands = meta.cost === 0 ? 0 : (meta.landType === 'rainbow' ? meta.cost : Math.max(deps.config.landRequirementPerCard, meta.cost));
+      return view.anyLand || landRequirementMet(view, deps, meta.landType, reqLands);
+    });
+  }
   let score = 0;
   let castableCost01 = 0;
   let hasCastableCost2EngineOrCreature = false;
@@ -3011,7 +3032,10 @@ function shouldMulligan(view: PlayerView, deps: BotDeps): boolean {
       continue;
     }
 
-    score += Math.max(-0.8, Math.min(1.5, learnedCardPlayValue(meta.id) * 0.15));
+    const wScale = deps.learnedWeightScale ?? 1;
+    if (wScale > 0) {
+      score += Math.max(-0.8, Math.min(1.5, learnedCardPlayValue(meta.id) * 0.15)) * wScale;
+    }
     if (meta.cost === 0) {
       castableCost01++;
       if (meta.type === 'creature') {
@@ -3126,20 +3150,132 @@ export function decideBotCandidates(view: PlayerView, deps: BotDeps): Command[] 
     ...floopCandidates(view, deps),
     ...heroAbilityCandidates(view, deps),
   ];
-  const preserveHellbent = hasHellbentSynergyOnBoard(view, deps) && view.myHand.length <= 1 && canAttackThisTurn(view);
-  if (!preserveHellbent) {
+  const preserveHellbent =
+    !deps.noviceMode &&
+    hasHellbentSynergyOnBoard(view, deps) &&
+    view.myHand.length <= 1 &&
+    canAttackThisTurn(view);
+  if (!deps.noviceMode && !preserveHellbent) {
     for (const s of scored) {
       if (isFreeInfoDrawCommand(view, deps, s.command)) {
         s.score += 22; // Information-first: resolve free draw/peek before spending actions
       }
     }
   }
-  if (!preserveHellbent && me.actions >= deps.config.extraDrawCost && me.deckCount > 5 && me.handCount < 8) {
+  if (deps.noviceMode) {
+    if (me.handCount === 0 && me.actions >= deps.config.extraDrawCost && me.deckCount > 5) {
+      scored.push({ score: 10, command: { type: 'draw_extra', player: view.me } });
+    }
+  } else if (!preserveHellbent && me.actions >= deps.config.extraDrawCost && me.deckCount > 5 && me.handCount < 8) {
     scored.push({ score: 15, command: { type: 'draw_extra', player: view.me } });
   }
 
   scored.sort((a, b) => b.score - a.score);
   return [...scored.map((s) => s.command), { type: 'go_battle', player: view.me }];
+}
+
+function noviceSeedUnit(state: MatchState, botId: string, salt: number): number {
+  const p = state.players[botId];
+  let h = (state.rng.s ^ Math.imul(state.turn + 1, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b)) >>> 0;
+  h = (h ^ Math.imul((p?.actions ?? 0) + 1, 0xc2b2ae35) ^ Math.imul((p?.hand.length ?? 0) + 3, 0x27d4eb2f)) >>> 0;
+  for (let i = 0; i < botId.length; i++) {
+    h = Math.imul(h ^ botId.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Shared difficulty dispatcher used identically by server Room and offline LocalMatchEngine:
+ * - `master`: full 1.5-ply beam search + int8 neural policy + 100% learned weights.
+ * - `standard`: single-step tactical heuristic with moderate learned weights (0.45), no lookahead/policy.
+ * - `novice`: zero learned weights, beginner mulligan/draw, noisy plays, occasional skipped optional/extra plays.
+ */
+export function chooseBotCandidatesForDifficulty(
+  state: MatchState,
+  botId: string,
+  view: PlayerView,
+  deps: BotDeps,
+  difficulty: BotDifficulty,
+): Command[] {
+  if (state.status === 'mulligan') {
+    const mullDeps =
+      difficulty === 'novice'
+        ? { ...deps, learnedWeightScale: 0, noviceMode: true }
+        : difficulty === 'standard'
+          ? { ...deps, learnedWeightScale: 0.45 }
+          : deps;
+    return decideBotCandidates(view, mullDeps);
+  }
+
+  if (difficulty === 'master') {
+    return planBotCandidates(state, botId, view, deps);
+  }
+
+  if (difficulty === 'standard') {
+    return decideBotCandidates(view, { ...deps, learnedWeightScale: 0.45 });
+  }
+
+  // Novice: no meta weights, no lookahead, deterministic seeded imperfection.
+  const heuristic = decideBotCandidates(view, { ...deps, learnedWeightScale: 0, noviceMode: true });
+  if (heuristic.length <= 1) return heuristic;
+
+  // Pending choices: sometimes skip optional triggers or pick a suboptimal target from top 4.
+  if (state.pending && state.pending.player === botId) {
+    if (state.pending.ask.kind === 'optional') {
+      const skipIdx = heuristic.findIndex(
+        (c) => c.type === 'resolve_choice' && c.answer.proceed === false,
+      );
+      if (skipIdx > 0 && noviceSeedUnit(state, botId, 11) < 0.3) {
+        const skipCmd = heuristic[skipIdx]!;
+        return [skipCmd, ...heuristic.filter((_, i) => i !== skipIdx)];
+      }
+      return heuristic;
+    }
+    const poolSize = Math.min(4, heuristic.length);
+    const chosenIdx = Math.floor(noviceSeedUnit(state, botId, 17) * poolSize);
+    if (chosenIdx > 0) {
+      return [heuristic[chosenIdx]!, ...heuristic.filter((_, i) => i !== chosenIdx)];
+    }
+    return heuristic;
+  }
+
+  // Keep mandatory setup/free-draw commands first.
+  const first = heuristic[0]!;
+  if (first.type === 'mulligan' || first.type === 'choose_word' || first.type === 'draw_free') {
+    return heuristic;
+  }
+
+  const activePlays = heuristic.filter((c) => c.type !== 'go_battle');
+  const endPlays = heuristic.filter((c) => c.type === 'go_battle');
+  if (activePlays.length === 0) return heuristic;
+
+  // Rerank active plays with wide seeded jitter so novice varies cards/zones/floops naturally.
+  const reordered = activePlays
+    .map((cmd, idx) => ({
+      cmd,
+      // Give base rank a gentle edge while allowing wide swaps across all active options.
+      score: (activePlays.length - idx) * 0.45 + noviceSeedUnit(state, botId, 31 + idx * 13) * 4.0,
+    }))
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.cmd);
+
+  // Beginner occasionally forgets a spare floop or last 1-AP play once a creature is on board.
+  const me = state.players[botId];
+  const hasBoardCreature = Boolean(me?.zones.some((z) => Boolean(z.creature)));
+  if (
+    endPlays.length > 0 &&
+    hasBoardCreature &&
+    (me?.actions ?? 0) <= 1 &&
+    noviceSeedUnit(state, botId, 97) < 0.3
+  ) {
+    return [...endPlays, ...reordered];
+  }
+
+  return [...reordered, ...endPlays];
 }
 
 /** One command for a bot that needs to act, or null when it should wait. */

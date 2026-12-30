@@ -25,6 +25,8 @@ export interface PlayerSetup {
 export interface MatchSetup {
   players: PlayerSetup[];
   seed: number;
+  /** Optional extra 96-bit entropy combined with `seed` for full 128-bit PRNG initialization. */
+  seedEntropy?: readonly [number, number, number];
   /** Defaults to FFA (docs/RULES.md). */
   mode?: MatchMode;
   /** Required for team mode; ignored for FFA. */
@@ -139,7 +141,7 @@ export function createMatch(
     });
   }
 
-  const rng = createRngState(setup.seed);
+  const rng = createRngState(setup.seed, setup.seedEntropy);
   const instances: MatchState['instances'] = {};
   const players: MatchState['players'] = {};
 

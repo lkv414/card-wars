@@ -36,9 +36,9 @@ import {
   stoppedTimer,
   type TurnTimerState,
 } from './timer';
-import { decideBotCandidates, planBotCandidates } from './bot';
+import { chooseBotCandidatesForDifficulty, decideBotCandidates } from './bot';
 import { presetDeck, validateDeck, type DeckSetup } from './deck';
-import { buildCounterBotDeck } from './bot-deck-builder';
+import { buildBotDeckForDifficulty } from './bot-deck-builder';
 
 // Room Durable Object: one instance per room code (docs/TECH.md «Сервер»).
 // Lobby (docs/NETWORK.md «Комнаты и лобби») → match → results. Everything lives
@@ -68,6 +68,7 @@ interface RoomState {
   sessions: Session[];
   nextPlayerNum: number;
   nextBotNum: number;
+  botDeckNonce?: number;
   mode: LobbyMode;
   hidden: boolean;
   anyLand: boolean;
@@ -96,6 +97,7 @@ interface RoomMeta {
   hostId: string | null;
   nextPlayerNum: number;
   nextBotNum: number;
+  botDeckNonce?: number;
   mode: LobbyMode;
   hidden: boolean;
   anyLand: boolean;
@@ -143,6 +145,7 @@ function freshState(): RoomState {
     sessions: [],
     nextPlayerNum: 1,
     nextBotNum: 1,
+    botDeckNonce: crypto.getRandomValues(new Uint32Array(1))[0]!,
     mode: { kind: 'ffa' },
     hidden: false,
     anyLand: false,
@@ -303,6 +306,7 @@ export class Room extends DurableObject {
         hostId: s.hostId,
         nextPlayerNum: s.nextPlayerNum,
         nextBotNum: s.nextBotNum,
+        botDeckNonce: s.botDeckNonce ?? 0,
         mode: s.mode,
         hidden: s.hidden,
         anyLand: s.anyLand,
@@ -1021,12 +1025,14 @@ export class Room extends DurableObject {
       state.reconnectDeadlineMs = null;
       state.botActionAt = null;
       state.botRetryCount = 0;
+      state.botDeckNonce = crypto.getRandomValues(new Uint32Array(1))[0]!;
       state.soloCleanupAt = null;
       state.finishedCleanupAt = null;
       state.finishedHardCleanupAt = null;
       for (const s of state.sessions) {
         if (!s.isBot) s.ready = false;
       }
+      this.refreshAutoBotDecks(state);
       this.updateLobbyCleanup(state, Date.now());
       await this.persist({ meta: true, sessions: true, match: true, journal: true });
       await this.scheduleAlarm(state, Date.now());
@@ -1103,6 +1109,10 @@ export class Room extends DurableObject {
         const target = this.sessionOf(state, command.player);
         if (!target?.isBot) throw new Error('Это не бот');
         target.botDifficulty = command.difficulty;
+        if (!target.botDeckManual) {
+          state.botDeckNonce = crypto.getRandomValues(new Uint32Array(1))[0]!;
+          this.refreshAutoBotDecks(state);
+        }
         break;
       }
       case 'kick': {
@@ -1160,7 +1170,7 @@ export class Room extends DurableObject {
     }
 
     const mode = state.mode;
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    const entropy = crypto.getRandomValues(new Uint32Array(4));
     const { state: match, events } = createMatch(domainDeps, {
       players: seated.map((s) => ({
         id: s.playerId,
@@ -1169,7 +1179,8 @@ export class Room extends DurableObject {
         deck: [...s.deck!.cards],
         lands: [...s.deck!.lands],
       })),
-      seed,
+      seed: entropy[0]!,
+      seedEntropy: [entropy[1]!, entropy[2]!, entropy[3]!],
       mode: mode.kind === 'teams' ? 'teams' : 'ffa',
       teamVariant: mode.kind === 'teams' ? mode.variant : null,
       anyLand: Boolean(state.anyLand),
@@ -1237,12 +1248,14 @@ export class Room extends DurableObject {
 
   private refreshAutoBotDecks(state: RoomState): void {
     if (state.phase !== 'lobby') return;
+    const nonce = state.botDeckNonce ?? 0;
     for (const s of state.sessions) {
       if (!s.isBot || s.botDeckManual) continue;
+      const difficulty: BotDifficulty = s.botDifficulty ?? 'master';
       const opps = this.enemyDecksForBot(state, s);
       const sig = opps.map((d) => `${d.heroId}:${d.lands.join(',')}:${d.cards.slice(0, 12).join(',')}`).join('|');
-      const seed = this.hashSeed(`${s.playerId}:${s.seat}:${state.mode.kind}:${sig}`);
-      s.deck = buildCounterBotDeck(opps, domainDeps, seed);
+      const seed = this.hashSeed(`${nonce}:${difficulty}:${s.playerId}:${s.seat}:${state.mode.kind}:${sig}`);
+      s.deck = buildBotDeckForDifficulty(difficulty, opps, domainDeps, seed);
     }
   }
 
@@ -1252,20 +1265,7 @@ export class Room extends DurableObject {
     view: ReturnType<typeof viewFor>,
     difficulty: BotDifficulty,
   ) {
-    if (difficulty === 'master') {
-      return planBotCandidates(match, botId, view, { catalog, config });
-    }
-    const heuristic = decideBotCandidates(view, { catalog, config });
-    if (difficulty === 'standard' || heuristic.length < 2) {
-      return heuristic;
-    }
-    // Novice: deterministic gentle imperfection when multiple active plays exist
-    const nonEndCount = heuristic.filter((c) => c.type !== 'go_battle').length;
-    const roll = ((match.rng.s + match.turn * 31 + botId.length) >>> 0) % 10;
-    if (nonEndCount >= 2 && roll < 4) {
-      return [heuristic[1]!, heuristic[0]!, ...heuristic.slice(2)];
-    }
-    return heuristic;
+    return chooseBotCandidatesForDifficulty(match, botId, view, { catalog, config }, difficulty);
   }
 
   private addBot(state: RoomState): void {

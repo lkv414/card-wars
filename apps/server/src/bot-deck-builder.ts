@@ -1,5 +1,6 @@
 import type { CardCatalog, CardData, GameConfig, HeroData, LandType } from '@card-wars/domain';
-import { cards as allCatalogCards, deckPresets, heroes as allCatalogHeroes } from '@card-wars/content';
+import type { BotDifficulty } from '@card-wars/protocol';
+import { cards as allCatalogCards, deckPresets, heroes as allCatalogHeroes, officialDecks } from '@card-wars/content';
 import {
   learnedBoardThreat,
   learnedCardPlayValue,
@@ -431,4 +432,37 @@ export function buildCounterBotDeck(
   const check = validateDeck(deck, deps);
   if (check.ok) return check.deck;
   return presetDeck(deckPresets[0]!);
+}
+
+/**
+ * Assemble an auto-deck matching the bot's difficulty tier:
+ * - `novice`: random thematic starter deck from `officialDecks` (zero counter-picking).
+ * - `standard`: cohesive legal deck without opponent counter-picking.
+ * - `master`: full opponent-aware counter-deck.
+ */
+export function buildBotDeckForDifficulty(
+  difficulty: BotDifficulty,
+  opponentDecks: DeckSetup[],
+  deps: { config: GameConfig; catalog: CardCatalog },
+  seed: number,
+): DeckSetup {
+  if (difficulty === 'novice') {
+    const pool = officialDecks;
+    if (pool.length > 0) {
+      const idx = (seed >>> 0) % pool.length;
+      const chosen = pool[idx]!;
+      const deck: DeckSetup = {
+        heroId: chosen.heroId,
+        lands: [...chosen.lands],
+        cards: [...chosen.deck],
+      };
+      const check = validateDeck(deck, deps);
+      if (check.ok) return check.deck;
+    }
+    return presetDeck(deckPresets[(seed >>> 0) % deckPresets.length]!);
+  }
+  if (difficulty === 'standard') {
+    return buildCounterBotDeck([], deps, seed);
+  }
+  return buildCounterBotDeck(opponentDecks, deps, seed);
 }

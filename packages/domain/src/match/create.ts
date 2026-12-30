@@ -41,6 +41,8 @@ export interface MatchSetup {
   instantStart?: boolean;
   /** Require player to claim their 1 free draw per turn manually (`draw_free`, 0 AP). */
   manualFreeDraw?: boolean;
+  /** Deterministic calendar flag for 31-day-month card effects (defaults to true in domain/tests). */
+  is31DayMonth?: boolean;
 }
 
 /**
@@ -101,6 +103,12 @@ export function createMatch(
         case 'copy_limit_exceeded':
           invalid(`deck of ${p.id} exceeds copy limit for ${issue.cardId}`);
           break;
+        case 'creature_attack_exceeds_hero_limit':
+          invalid(`deck of ${p.id} contains creature ${issue.cardId} with attack ${issue.attack} > ${issue.maxAttack}`);
+          break;
+        case 'missing_required_research_notes':
+          invalid(`deck of ${p.id} needs ${issue.required} research note cards (cost ${issue.exactCost}), has ${issue.actual}`);
+          break;
       }
     }
   }
@@ -157,6 +165,33 @@ export function createMatch(
       deck.push(id);
     });
     const shuffled = shuffle(rng, deck);
+    // Extract hero starting research notes (e.g. Betty) before dealing the starting hand.
+    const rn = deps.catalog.getHero(p.heroId)?.deckRules?.startingResearchNotes;
+    let researchNotes: string[] | undefined;
+    if (rn) {
+      const seen = new Set<string>();
+      const picked: string[] = [];
+      const keptDeck: string[] = [];
+      for (const id of shuffled) {
+        const card = deps.catalog.getCard(instances[id]!.cardId);
+        const matches =
+          picked.length < rn.count &&
+          card !== undefined &&
+          card.type === rn.cardType &&
+          card.cost === rn.exactCost &&
+          (!rn.distinct || !seen.has(card.id));
+        if (matches) {
+          seen.add(card.id);
+          picked.push(id);
+          instances[id]!.location = 'removed';
+        } else {
+          keptDeck.push(id);
+        }
+      }
+      shuffled.length = 0;
+      shuffled.push(...keptDeck);
+      researchNotes = picked;
+    }
     const hand = shuffled.splice(0, config.startingHandSize);
     for (const id of hand) instances[id]!.location = 'hand';
     const teamId = mode === 'teams' ? teamIdByPlayer[p.id]! : null;
@@ -171,10 +206,16 @@ export function createMatch(
       hand,
       discard: [],
       lands: p.lands.map((type) => ({ type, frozen: false, flipped: false, iceTokens: 0 })),
-      zones: Array.from({ length: config.landsPerPlayer }, () => ({ creature: null, building: null, buildings: [] })),
+      zones: Array.from({ length: config.landsPerPlayer }, () => ({
+        creature: null,
+        creatures: [],
+        building: null,
+        buildings: [],
+      })),
       companion: null,
       actions: 0,
       burnTokens: 0,
+      ...(researchNotes ? { researchNotes } : {}),
       mulligansUsed: 0,
       mulliganLocked: false,
       freeDrawsRemaining: 0,
@@ -198,6 +239,8 @@ export function createMatch(
     manualAttackOrder: Boolean(setup.manualAttackOrder),
     instantStart: Boolean(setup.instantStart),
     manualFreeDraw: Boolean(setup.manualFreeDraw),
+    is31DayMonth: setup.is31DayMonth ?? true,
+    topDeckPlayPlayers: [],
     combatCursor: null,
     startTurnCursor: null,
     endingTurn: false,

@@ -1,5 +1,5 @@
 ﻿import { DomainError } from '../errors';
-import { instance, player, zoneBuildings } from '../util';
+import { instance, player, zoneBuildings, zoneCreatures } from '../util';
 import type { Ctx } from '../util';
 import type { MatchState, PlayerId } from '../types';
 import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
@@ -196,7 +196,7 @@ export function legalChoicesForAsk(
         const p = draft.players[pid];
         if (!p) continue;
         for (const z of p.zones) {
-          if (z.creature) candidates.push({ kind: 'creature', instanceId: z.creature });
+          for (const cid of zoneCreatures(z)) candidates.push({ kind: 'creature', instanceId: cid });
         }
       }
       break;
@@ -216,7 +216,7 @@ export function legalChoicesForAsk(
         const p = draft.players[pid];
         if (!p || p.eliminated) continue;
         for (const z of p.zones) {
-          if (z.creature) candidates.push({ kind: 'creature', instanceId: z.creature });
+          for (const cid of zoneCreatures(z)) candidates.push({ kind: 'creature', instanceId: cid });
           for (const bid of zoneBuildings(z)) {
             candidates.push({ kind: 'creature', instanceId: bid });
           }
@@ -251,7 +251,7 @@ export function legalChoicesForAsk(
         const p = draft.players[pid];
         if (!p || p.eliminated) continue;
         for (const z of p.zones) {
-          if (z.creature) candidates.push({ kind: 'card', instanceId: z.creature });
+          for (const cid of zoneCreatures(z)) candidates.push({ kind: 'card', instanceId: cid });
           for (const bid of zoneBuildings(z)) {
             candidates.push({ kind: 'card', instanceId: bid });
           }
@@ -850,18 +850,22 @@ export function resolveTarget(
     case 'this_lane_creature':
     case 'this_lane_own_creature': {
       if (srcZone === null) return [];
-      const id = player(draft, source.player).zones[srcZone]?.creature;
-      return id ? [{ kind: 'creature', instanceId: id }] : [];
+      return zoneCreatures(player(draft, source.player).zones[srcZone]!).map((id) => ({
+        kind: 'creature' as const,
+        instanceId: id,
+      }));
     }
     case 'this_lane_creatures': {
       if (srcZone === null) return [];
       const out: ResolvedTarget[] = [];
-      const ownId = player(draft, source.player).zones[srcZone]?.creature;
-      if (ownId) out.push({ kind: 'creature', instanceId: ownId });
+      for (const ownId of zoneCreatures(player(draft, source.player).zones[srcZone]!)) {
+        out.push({ kind: 'creature', instanceId: ownId });
+      }
       const opp = opponentZoneFor(draft, source.player, srcZone);
       if (opp) {
-        const oppId = player(draft, opp.player).zones[opp.zone]?.creature;
-        if (oppId) out.push({ kind: 'creature', instanceId: oppId });
+        for (const oppId of zoneCreatures(player(draft, opp.player).zones[opp.zone]!)) {
+          out.push({ kind: 'creature', instanceId: oppId });
+        }
       }
       return out;
     }
@@ -890,7 +894,7 @@ export function resolveTarget(
       if (!picked) return [];
       const out: ResolvedTarget[] = [];
       for (const zone of draft.players[picked.playerId]!.zones) {
-        if (zone.creature) out.push({ kind: 'creature', instanceId: zone.creature });
+        for (const cid of zoneCreatures(zone)) out.push({ kind: 'creature', instanceId: cid });
       }
       return out;
     }
@@ -907,8 +911,10 @@ export function resolveTarget(
     }
     case 'payload_zone_own_creatures': {
       if (!payload?.player || payload.zone === undefined || payload.zone === null) return [];
-      const id = draft.players[payload.player]!.zones[payload.zone]?.creature;
-      return id ? [{ kind: 'creature', instanceId: id }] : [];
+      return zoneCreatures(draft.players[payload.player]!.zones[payload.zone]!).map((id) => ({
+        kind: 'creature' as const,
+        instanceId: id,
+      }));
     }
     case 'payload_killer': {
       if (!payload?.killerInstanceId) return [];
@@ -922,12 +928,12 @@ export function resolveTarget(
       let best: string | null = null;
       let bestAtk = Infinity;
       for (const zone of draft.players[source.player]!.zones) {
-        const id = zone.creature;
-        if (!id) continue;
-        const atk = computeEff(draft, ctx, id).attack;
-        if (atk < bestAtk) {
-          bestAtk = atk;
-          best = id;
+        for (const id of zoneCreatures(zone)) {
+          const atk = computeEff(draft, ctx, id).attack;
+          if (atk < bestAtk) {
+            bestAtk = atk;
+            best = id;
+          }
         }
       }
       return best ? [{ kind: 'creature', instanceId: best }] : [];
@@ -946,8 +952,10 @@ export function resolveTarget(
       if (srcZone === null) return [];
       const target = opponentZoneFor(draft, source.player, srcZone);
       if (!target) return [];
-      const id = player(draft, target.player).zones[target.zone]?.creature;
-      return id ? [{ kind: 'creature', instanceId: id }] : [];
+      return zoneCreatures(player(draft, target.player).zones[target.zone]!).map((id) => ({
+        kind: 'creature' as const,
+        instanceId: id,
+      }));
     }
     case 'this_lane_opponent_building': {
       if (srcZone === null) return [];
@@ -971,8 +979,9 @@ export function resolveTarget(
       const out: ResolvedTarget[] = [];
       for (const z of [srcZone - 1, srcZone + 1]) {
         if (z < 0 || z >= zones.length) continue;
-        const id = zones[z]?.creature;
-        if (id) out.push({ kind: 'creature', instanceId: id });
+        for (const id of zoneCreatures(zones[z]!)) {
+          out.push({ kind: 'creature', instanceId: id });
+        }
       }
       return out;
     }
@@ -1087,8 +1096,7 @@ export function resolveTarget(
 
 function creaturesOf(draft: MatchState, playerId: PlayerId): ResolvedTarget[] {
   return player(draft, playerId)
-    .zones.map((z) => z.creature)
-    .filter((id): id is string => id !== null)
+    .zones.flatMap((z) => zoneCreatures(z))
     .map((id) => ({ kind: 'creature' as const, instanceId: id }));
 }
 

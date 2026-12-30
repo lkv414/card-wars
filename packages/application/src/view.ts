@@ -1,4 +1,5 @@
 import {
+  canPlayTopOfDeck,
   computeCombatForecast,
   computeEff,
   evaluateFloop,
@@ -10,6 +11,7 @@ import {
   pendingDamageDistribution,
   pendingTokenRemoval,
   zoneBuildings,
+  zoneCreatures,
 } from '@card-wars/domain';
 import type { DomainDeps, MatchState, PlayerId } from '@card-wars/domain';
 import type { CardView, HandCardView, PendingChoiceView, PlayerPublicView, PlayerView, RevealedCardView, TeamView } from '@card-wars/protocol';
@@ -179,9 +181,11 @@ export function viewFor(
         };
       }),
       zones: p.zones.map((zone, zoneIdx) => {
+        const creatures = zoneCreatures(zone).map((cid) => cardView(deps, state, cid, muted, me));
         const buildings = zoneBuildings(zone).map((bid) => cardView(deps, state, bid, muted, me));
         return {
-          creature: zone.creature ? cardView(deps, state, zone.creature, muted, me) : null,
+          creature: creatures[0] ?? null,
+          creatures,
           building: buildings[0] ?? null,
           buildings,
           facing: opponentZoneFor(state, pid, zoneIdx),
@@ -212,6 +216,25 @@ export function viewFor(
       freeDrawsRemaining: p.freeDrawsRemaining ?? 0,
       heroAbilityUsesThisTurn,
       heroOncePerGameUsed,
+      ...(canPlayTopOfDeck(state, deps, pid) && p.deck.length > 0
+        ? {
+            revealedTopDeck: (() => {
+              const topId = p.deck[0]!;
+              const topInst = state.instances[topId]!;
+              if (pid !== me) return { instanceId: topId, cardId: topInst.cardId };
+              const hints = handCardHints(state, deps, me, topId);
+              return {
+                instanceId: topId,
+                cardId: topInst.cardId,
+                baseCost: hints.baseCost,
+                effectiveCost: hints.effectiveCost,
+                ...(hints.rumbleZones.length > 0 ? { rumbleZones: hints.rumbleZones } : {}),
+                ...(hints.frozenBypassZones.length > 0 ? { frozenBypassZones: hints.frozenBypassZones } : {}),
+                ...(hints.effectReasons.length > 0 ? { effectReasons: hints.effectReasons } : {}),
+              };
+            })(),
+          }
+        : {}),
     };
   }
 

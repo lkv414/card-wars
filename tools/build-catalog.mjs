@@ -88,6 +88,9 @@ const cards = rawCards
     } else if (type === 'creature' && card.description && /^поглощение(?:\s|$)/i.test(card.description.trim())) {
       record.absorb = true;
     }
+    if (card.coOccupant) {
+      record.coOccupant = true;
+    }
 
     return record;
   })
@@ -104,6 +107,7 @@ const heroes = rawHeroes
     if (hero.ability) record.ability = hero.ability;
     if (hero.abilities && hero.abilities.length) record.abilities = hero.abilities;
     if (hero.wordSetup) record.wordSetup = hero.wordSetup;
+    if (hero.deckRules) record.deckRules = hero.deckRules;
     return record;
   })
   .sort((a, b) => a.id.localeCompare(b.id));

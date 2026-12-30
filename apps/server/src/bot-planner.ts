@@ -235,7 +235,8 @@ function hasHellbentOnState(state: MatchState, botId: string, deps: BotDeps): bo
   if (!me) return false;
   for (const z of me.zones) {
     const instIds: string[] = [];
-    if (z.creature) instIds.push(z.creature);
+    const creatures = z.creatures?.length ? z.creatures : (z.creature ? [z.creature] : []);
+    instIds.push(...creatures);
     const buildings = z.buildings?.length ? z.buildings : (z.building ? [z.building] : []);
     instIds.push(...buildings);
     for (const instId of instIds) {
@@ -312,7 +313,8 @@ function hasComplexCombatTriggers(state: MatchState, botId: string, deps: BotDep
     }
     for (const z of p.zones) {
       const ids: string[] = [];
-      if (z.creature) ids.push(z.creature);
+      const creatures = z.creatures?.length ? z.creatures : (z.creature ? [z.creature] : []);
+      ids.push(...creatures);
       const buildings = z.buildings?.length ? z.buildings : (z.building ? [z.building] : []);
       ids.push(...buildings);
       for (const id of ids) {

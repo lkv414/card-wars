@@ -62,6 +62,7 @@ export type ZoneFacingView = z.infer<typeof ZoneFacingViewSchema>;
 
 export const ZoneViewSchema = z.object({
   creature: CardViewSchema.nullable(),
+  creatures: z.array(CardViewSchema).optional(),
   building: CardViewSchema.nullable(),
   buildings: z.array(CardViewSchema).default([]),
   facing: ZoneFacingViewSchema.nullable().optional(),
@@ -136,6 +137,7 @@ export const PlayerPublicViewSchema = z.object({
   freeDrawsRemaining: z.number().default(0),
   heroAbilityUsesThisTurn: z.number().default(0),
   heroOncePerGameUsed: z.boolean().default(false),
+  revealedTopDeck: HandCardViewSchema.nullable().optional(),
 });
 
 export const DamageDistributionViewSchema = z.object({

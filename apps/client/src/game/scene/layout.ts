@@ -66,6 +66,18 @@ export interface SeatPose {
  * 1 building is centered; >=2 buildings stagger cleanly side-by-side (-X earlier/bottom, +X latest/top)
  * with subtle vertical & Z separation so every building is visible and independently clickable.
  */
+/** Local offset for creature co-occupancy (e.g. Holographic Bunny / Crust Crusher). */
+export function creatureSlotOffset(index: number, count: number): [number, number, number] {
+  if (count <= 1) return [0, 0, 0];
+  const clampedCount = Math.max(2, count);
+  const maxHalfSpan = LAND_W / 2 - CARD_W / 2 - 4;
+  const step = Math.min(48, (maxHalfSpan * 2) / (clampedCount - 1));
+  const offsetX = (index - (clampedCount - 1) / 2) * step;
+  const offsetY = index * (CARD_T + 0.8);
+  const offsetZ = (index - (clampedCount - 1) / 2) * 3;
+  return [offsetX, offsetY, offsetZ];
+}
+
 export function buildingSlotOffset(index: number, count: number): [number, number, number] {
   if (count <= 1) return [0, 0, 0];
   const clampedCount = Math.max(2, count);
@@ -403,9 +415,18 @@ export function worldOfInstance(
     if (!p || p.eliminated) continue;
     for (let z = 0; z < p.zones.length; z++) {
       const zone = p.zones[z]!;
-      if (zone.creature?.instanceId === instanceId) {
-        const pos = worldOfSlot(view, pid, z, 'creature');
-        return pos ? [pos[0], 40, pos[2]] : null;
+      const creatures = zone.creatures?.length ? zone.creatures : (zone.creature ? [zone.creature] : []);
+      const cIdx = creatures.findIndex((c) => c.instanceId === instanceId);
+      if (cIdx >= 0) {
+        if (creatures.length === 1) {
+          const pos = worldOfSlot(view, pid, z, 'creature');
+          return pos ? [pos[0], 40, pos[2]] : null;
+        }
+        const t = zoneWorldTransform(view, pid, z);
+        if (!t) return null;
+        const [ox, , oz] = creatureSlotOffset(cIdx, creatures.length);
+        const world = localToWorld(t, ox, slotLocalZ('creature') + oz);
+        return [world.x, 40, world.z];
       }
       const buildings = zone.buildings && zone.buildings.length > 0
         ? zone.buildings

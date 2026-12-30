@@ -308,12 +308,12 @@ export const pimmRedirectFreezeStep: MechanicHandler = (draft, ctx, source, para
 export const bettyNotesPlay: MechanicHandler = (draft, ctx, source) => {
   const p = player(draft, source.player);
   if (!p.researchNotes) {
-    // Initialize up to 5 distinct spells from deck on first activation
+    // Fallback for synthetic unit tests created without hero deckRules
     const seen = new Set<string>();
     const notes: string[] = [];
     for (const id of [...p.deck]) {
       const c = ctx.catalog.getCard(draft.instances[id]!.cardId);
-      if (c?.type === 'spell' && !seen.has(c.id)) {
+      if (c?.type === 'spell' && c.cost === 1 && !seen.has(c.id)) {
         seen.add(c.id);
         notes.push(id);
         p.deck = p.deck.filter((x) => x !== id);
@@ -327,9 +327,11 @@ export const bettyNotesPlay: MechanicHandler = (draft, ctx, source) => {
   const idx = Math.floor(rngNext(draft.rng) * p.researchNotes.length);
   const chosenId = p.researchNotes.splice(idx, 1)[0]!;
   const inst = instance(draft, chosenId);
+  emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: [inst.cardId] });
   inst.location = 'hand';
   p.hand.push(chosenId);
-  draft.armedFreePlays.push({ player: source.player, maxCost: 99, expiresTurn: draft.turn });
+  // Arm free play specifically for this revealed Research Note card.
+  draft.armedFreePlays.push({ player: source.player, instanceId: chosenId, expiresTurn: draft.turn });
   emit(ctx, { type: 'card_drawn', player: source.player, count: 1 });
 };
 

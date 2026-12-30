@@ -73,7 +73,9 @@ export function buildSandboxMatch(layout: SandboxLayout, deps: DomainDeps): Matc
   const spells = catalogCards.filter((c) => c.type === 'spell');
   const companions = catalogCards.filter((c) => c.type === 'companion');
 
-  const safeHero = (idx: number) => catalogHeroes[idx % catalogHeroes.length]!.id;
+  const unrestrictedHeroes = catalogHeroes.filter((h) => !h.deckRules);
+  const heroPool = unrestrictedHeroes.length > 0 ? unrestrictedHeroes : catalogHeroes;
+  const safeHero = (idx: number) => heroPool[idx % heroPool.length]!.id;
   const dummyDeck = (offset: number): string[] => {
     const ids: string[] = [];
     const pool = allCreatures.length > 0 ? allCreatures : catalogCards;

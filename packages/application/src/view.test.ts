@@ -379,4 +379,35 @@ describe('journalLines', () => {
     const p2View = viewFor(deps, edited, 'p2');
     expect(p2View.pending?.validTargets).toBeUndefined();
   });
+
+  it('раскрывает revealedTopDeck только при активной ауре и отдаёт co-occupant creatures', () => {
+    const base = newMatch();
+    const hiddenView = viewFor(deps, base, 'p1');
+    expect(hiddenView.players.p1!.revealedTopDeck).toBeUndefined();
+    expect(hiddenView.players.p2!.revealedTopDeck).toBeUndefined();
+
+    const active = JSON.parse(JSON.stringify(base)) as MatchState;
+    active.topDeckPlayPlayers = ['p1'];
+    const c1 = active.players.p1!.deck[0]!;
+    const c2 = active.players.p1!.deck[1]!;
+    const c3 = active.players.p1!.deck[2]!;
+    active.players.p1!.deck = [c1];
+    active.instances[c2]!.location = 'field';
+    active.instances[c2]!.zone = 0;
+    active.instances[c2]!.slot = 'creature';
+    active.instances[c3]!.location = 'field';
+    active.instances[c3]!.zone = 0;
+    active.instances[c3]!.slot = 'creature';
+    active.players.p1!.zones[0]!.creature = c2;
+    active.players.p1!.zones[0]!.creatures = [c2, c3];
+
+    const v1 = viewFor(deps, active, 'p1');
+    const v2 = viewFor(deps, active, 'p2');
+    expect(v1.players.p1!.revealedTopDeck?.instanceId).toBe(c1);
+    expect(v1.players.p1!.revealedTopDeck?.effectiveCost).toBeDefined();
+    expect(v2.players.p1!.revealedTopDeck?.instanceId).toBe(c1);
+    expect(v2.players.p1!.revealedTopDeck?.effectiveCost).toBeUndefined();
+    expect(v2.players.p2!.revealedTopDeck).toBeUndefined();
+    expect(v1.players.p1!.zones[0]!.creatures?.map((c) => c.instanceId)).toEqual([c2, c3]);
+  });
 });

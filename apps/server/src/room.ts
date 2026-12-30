@@ -1177,6 +1177,10 @@ export class Room extends DurableObject {
       lethalExceedsDefense: Boolean(state.lethalExceedsDefense),
       instantStart: true,
       manualFreeDraw: true,
+      is31DayMonth: (() => {
+        const d = new Date();
+        return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() === 31;
+      })(),
     });
 
     state.match = match;

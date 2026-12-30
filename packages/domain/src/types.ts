@@ -26,6 +26,19 @@ export interface CardData {
   rumble?: boolean;
   /** Keyword «Поглощение»: when replaced, stacks under the new creature. */
   absorb?: boolean;
+  /** Co-occupancy: may share a land zone with another creature (e.g. Holographic Bunny / Crust Crusher). */
+  coOccupant?: boolean;
+}
+
+export interface HeroDeckRules {
+  maxCreatureAttack?: number;
+  minDeckSizeDelta?: number;
+  startingResearchNotes?: {
+    count: number;
+    cardType: CardType;
+    exactCost: number;
+    distinct: boolean;
+  };
 }
 
 export interface HeroData {
@@ -38,6 +51,8 @@ export interface HeroData {
   abilities?: AbilitySpec[];
   /** Match-start word choice boundaries (Колдунья-охотница, docs §H7) — hero data, not a global constant. */
   wordSetup?: { min: number; max: number; label?: string };
+  /** Hero-specific deck-building & match-start rules (data-driven, no hardcoded hero IDs). */
+  deckRules?: HeroDeckRules;
 }
 
 // --- Match state ---
@@ -69,6 +84,8 @@ export interface LandState {
 
 export interface ZoneState {
   creature: string | null;
+  /** Multiple creatures in the same zone (co-occupancy); `creature` mirrors `creatures[0] ?? null`. */
+  creatures?: string[];
   building: string | null;
   /** Multiple buildings in the same zone (Здоровенный лесоруб); `building` mirrors `buildings[0] ?? null`. */
   buildings?: string[];
@@ -209,6 +226,8 @@ export interface TurnBuff {
 export interface CombatCursor {
   attackerIndex: number;
   zoneIndex: number;
+  /** Index within `zoneCreatures(zone)` for co-occupant creatures (defaults to 0). */
+  creatureSlotIndex?: number;
   zoneOrder?: number[];
   stage: 'attack_trigger' | 'after_damage';
   strikeId?: string;
@@ -237,6 +256,10 @@ export interface MatchState {
   instantStart?: boolean;
   /** Require player to claim their 1 free draw per turn manually (`draw_free`, 0 AP). */
   manualFreeDraw?: boolean;
+  /** Deterministic calendar flag (populated by server/client adapters from clock; defaults true). */
+  is31DayMonth?: boolean;
+  /** Players permitted to play the revealed top card of their deck until end of turn (+1 AP). */
+  topDeckPlayPlayers?: PlayerId[];
   /** Optional per-player attack order for the current combat phase. */
   combatAttackOrder?: Record<PlayerId, number[]>;
   /** Saved combat progress when combat pauses on draft.pending. */

@@ -24,10 +24,12 @@ import type { AbilitySpec, QueuedAbility } from '../mechanics/types';
 import type { CardInstance, MatchState, PlayerId, PlayerState, TeamState, ZoneState } from '../types';
 
 function cloneZone(z: ZoneState): ZoneState {
-  if (z.buildings) {
-    return { creature: z.creature, building: z.building, buildings: z.buildings.slice() };
-  }
-  return { creature: z.creature, building: z.building };
+  return {
+    creature: z.creature,
+    building: z.building,
+    ...(z.creatures ? { creatures: z.creatures.slice() } : {}),
+    ...(z.buildings ? { buildings: z.buildings.slice() } : {}),
+  };
 }
 
 function clonePlayer(p: PlayerState): PlayerState {
@@ -111,6 +113,7 @@ function cloneMatchState(state: MatchState): MatchState {
     landFlipEffects: state.landFlipEffects.length > 0 ? state.landFlipEffects.map((f) => ({ ...f })) : [],
     revealed: cloneRecordOfArrays(state.revealed),
     peeks: cloneRecordOfArrays(state.peeks),
+    ...(state.topDeckPlayPlayers ? { topDeckPlayPlayers: state.topDeckPlayPlayers.slice() } : {}),
     abilityUses: { ...state.abilityUses },
     abilityUseCounts: { ...state.abilityUseCounts },
     chosenWord: { ...state.chosenWord },

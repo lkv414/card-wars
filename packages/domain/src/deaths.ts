@@ -1,7 +1,7 @@
 import type { Draft } from 'immer';
 import { dealToPlayer, killInstance, resetInstanceState } from './damage';
 import { finishMatch } from './finish';
-import { emit, inPlayInstanceIds, instance, player, zoneBuildings } from './util';
+import { emit, inPlayInstanceIds, instance, player, zoneBuildings, zoneCreatures } from './util';
 import type { Ctx } from './util';
 import { opponentsOf, teamOf } from './zones';
 import { computeEff } from './stats';
@@ -190,15 +190,16 @@ export function eliminatePlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: Pl
   };
 
   for (const zone of p.zones) {
-    if (zone.creature) {
-      dropStack(draft, zone.creature);
-      const inst = instance(draft, zone.creature);
+    for (const cid of zoneCreatures(zone)) {
+      dropStack(draft, cid);
+      const inst = instance(draft, cid);
       revertLinkedLandOnElim(inst);
       inst.location = 'removed';
       inst.zone = null;
       inst.slot = null;
-      zone.creature = null;
     }
+    zone.creature = null;
+    zone.creatures = [];
     for (const bid of zoneBuildings(zone)) {
       dropStack(draft, bid);
       const inst = instance(draft, bid);

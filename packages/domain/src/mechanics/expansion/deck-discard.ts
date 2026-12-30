@@ -1,5 +1,5 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer } from '../../damage';
+import { dealToCreature } from '../../damage';
 import { processDeaths } from '../../deaths';
 import { drawCards, discardTopDeck } from '../../draw';
 import { rngInt, shuffle } from '../../rng';
@@ -1010,17 +1010,162 @@ export const swampStalkerOnDiscardPlay: MechanicHandler = (
 /** Хитрые Сделки (tricky-deals-650c0e8): Каждый соперник должен угадать, выше или ниже общая стоимость карт в твоей руке по сравнению с общей стоимостью карт в его руке. */
 export const trickyDealsHandComparison: MechanicHandler = (
   draft: Draft<MatchState>,
+  _ctx: Ctx,
+  source: EffectSource,
+): void => {
+  const opps = opponentsOf(draft, source.player);
+  if (opps.length === 0) return;
+  const firstOpp = opps[0]!;
+  _ctx.frame.queue.push({
+    player: firstOpp,
+    beneficiary: firstOpp,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Хитрые Сделки',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'choose_option',
+          options: ['Выше', 'Ниже'],
+          label: 'Общая стоимость карт в руке соперника выше или ниже твоей?',
+        },
+      ],
+      mechanic: 'tricky_deals_guess_step',
+      params: { caster: source.player, remaining: opps.slice(1), guesses: [] },
+      text: 'Угадай, выше или ниже общая стоимость карт в руке соперника по сравнению с твоей.',
+    },
+  });
+};
+
+export const trickyDealsGuessStep: MechanicHandler = (
+  draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
-  _params: Record<string, unknown> | undefined,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const caster = params?.caster as PlayerId | undefined;
+  if (!caster || !draft.players[caster]) return;
+  const remaining = Array.isArray(params?.remaining) ? (params.remaining as PlayerId[]) : [];
+  const prevGuesses = Array.isArray(params?.guesses)
+    ? (params.guesses as Array<{ opponent: PlayerId; guess: string }>)
+    : [];
+  const pick = choices?.[0];
+  const guess = pick?.kind === 'option' ? pick.option : 'Выше';
+  const guesses = [...prevGuesses, { opponent: source.player, guess }];
+
+  if (remaining.length > 0) {
+    const nextOpp = remaining[0]!;
+    ctx.frame.queue.push({
+      player: nextOpp,
+      beneficiary: nextOpp,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Хитрые Сделки',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [
+          {
+            kind: 'choose_option',
+            options: ['Выше', 'Ниже'],
+            label: 'Общая стоимость карт в руке соперника выше или ниже твоей?',
+          },
+        ],
+        mechanic: 'tricky_deals_guess_step',
+        params: { caster, remaining: remaining.slice(1), guesses },
+        text: 'Угадай, выше или ниже общая стоимость карт в руке соперника по сравнению с твоей.',
+      },
+    });
+    return;
+  }
+
+  const handCostSum = (pid: PlayerId): number =>
+    (draft.players[pid]?.hand ?? []).reduce(
+      (sum, id) => sum + (ctx.catalog.getCard(draft.instances[id]!.cardId)?.cost ?? 0),
+      0,
+    );
+
+  // Reveal all participants' hands.
+  for (const pid of [caster, ...guesses.map((g) => g.opponent)]) {
+    const p = draft.players[pid];
+    if (p && p.hand.length > 0) {
+      emit(ctx, { type: 'cards_revealed', player: pid, cardIds: p.hand.map((id) => draft.instances[id]!.cardId) });
+    }
+  }
+
+  const casterSum = handCostSum(caster);
+  let correctCount = 0;
+  let wrongCount = 0;
+  for (const g of guesses) {
+    const oppSum = handCostSum(g.opponent);
+    const correct =
+      (g.guess === 'Выше' && casterSum > oppSum) ||
+      (g.guess === 'Ниже' && casterSum < oppSum);
+    if (correct) correctCount += 1;
+    else wrongCount += 1;
+  }
+
+  if (wrongCount > 0) {
+    const cp = player(draft, caster);
+    cp.actions += wrongCount;
+    emit(ctx, { type: 'actions_changed', player: caster, actions: cp.actions });
+  }
+
+  const hasAnyCreature = alivePlayerIds(draft).some((pid) =>
+    draft.players[pid]!.zones.some((z) => Boolean(z.creature || (z.creatures && z.creatures.length > 0))),
+  );
+  if (!hasAnyCreature) return;
+
+  for (let i = 0; i < wrongCount; i++) {
+    ctx.frame.queue.push({
+      player: caster,
+      beneficiary: caster,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Хитрые Сделки',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'any_creature', label: 'Сними 3 урона с выбранного существа' }],
+        mechanic: 'tricky_deals_heal_step',
+        params: { amount: 3 },
+        text: 'Сними 3 урона с выбранного существа.',
+      },
+    });
+  }
+  for (let i = 0; i < correctCount; i++) {
+    ctx.frame.queue.push({
+      player: caster,
+      beneficiary: caster,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Хитрые Сделки',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [{ kind: 'any_creature', label: 'Снять 5 урона с выбранного существа?' }],
+        mechanic: 'tricky_deals_heal_step',
+        params: { amount: 5 },
+        text: 'Ты можешь снять 5 урона с выбранного существа.',
+      },
+    });
+  }
+};
+
+export const trickyDealsHealStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  _source: EffectSource,
+  params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
   const pick = choices?.[0];
-  if (pick && pick.kind === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, 5, source.instanceId);
-  } else {
-    const opps = opponentsOf(draft, source.player);
-    for (const opp of opps) dealToPlayer(draft, ctx, opp, 5, source.instanceId);
+  if (pick?.kind === 'creature') {
+    healCreature(draft, ctx, pick.instanceId, Number(params?.amount ?? 3));
   }
 };
 

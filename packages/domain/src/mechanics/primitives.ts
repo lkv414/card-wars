@@ -1,6 +1,5 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, healPlayer as damageHealPlayer, resetInstanceState } from '../damage';
-import { rngNext } from '../rng';
+import { dealToCreature, dealToPlayer, flipCoin, healPlayer as damageHealPlayer, resetInstanceState } from '../damage';
 import type { MatchState, PlayerId } from '../types';
 import type { Ctx } from '../util';
 import { clearZoneSlot, emit, instance, player, zoneBuildings } from '../util';
@@ -260,12 +259,7 @@ export function discardCardFromHand(draft: Draft<MatchState>, ctx: Ctx, playerId
   noteDiscard(draft, ctx, playerId, { instanceId: instId, cardId: inst.cardId, from: 'hand' });
 }
 
-export function flipCoin(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): 'heads' | 'tails' {
-  const result = rngNext(draft.rng) < 0.5 ? 'heads' : 'tails';
-  emit(ctx, { type: 'coin_flipped', player: playerId, result });
-  enqueueTrigger(draft, ctx, 'on_coin_flip', { player: playerId });
-  return result;
-}
+export { flipCoin };
 
 export function banishInstance(draft: Draft<MatchState>, ctx: Ctx, instId: string): void {
   const inst = draft.instances[instId];

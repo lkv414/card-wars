@@ -30,8 +30,8 @@ export { isLethalDamage } from './deaths';
 export { mirrorZoneIndex } from './zones';
 export { pendingDamageDistribution, pendingTokenRemoval, type PendingDamageDistribution, type PendingTokenRemoval } from './mechanics/dispatch';
 export { legalChoicesForAsk } from './mechanics/resolve';
-export { mutedInstanceIds } from './mechanics/modifiers';
-export { zoneBuildings, addBuildingToZone, clearZoneSlot } from './util';
+export { canPlayTopOfDeck, mutedInstanceIds } from './mechanics/modifiers';
+export { zoneBuildings, zoneCreatures, addBuildingToZone, addCreatureToZone, clearZoneSlot } from './util';
 export type {
   AbilitySpec,
   AdditionalCost,

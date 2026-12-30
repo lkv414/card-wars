@@ -149,7 +149,11 @@ export function BattleSceneV4({
     if (!unoActiveHandId || unoHoverZone === null) {
       return { color: null, label: null };
     }
-    const handCard = view.myHand.find((c) => c.instanceId === unoActiveHandId);
+    const handCard =
+      view.myHand.find((c) => c.instanceId === unoActiveHandId) ??
+      (view.players[view.me]?.revealedTopDeck?.instanceId === unoActiveHandId
+        ? view.players[view.me]!.revealedTopDeck!
+        : undefined);
     if (!handCard) return { color: null, label: null };
     const meta = catalog.getCard(handCard.cardId);
     const land = view.players[view.me]?.lands[unoHoverZone];

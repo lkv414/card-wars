@@ -15,7 +15,7 @@ import {
 import { opponentZoneFor, teammatesOf } from '../zones';
 import { rngInt } from '../rng';
 import type { Ctx } from '../util';
-import { emit, instance, player } from '../util';
+import { emit, instance, player, zoneCreatures } from '../util';
 import type { DomainDeps } from '../commands';
 import { currentLives } from '../damage';
 import type { CombatCursor, MatchState, PlayerId } from '../types';
@@ -51,8 +51,7 @@ export function computeCombatForecast(
 
   const entries: CombatForecastEntry[] = [];
   for (let z = 0; z < attacker.zones.length; z += 1) {
-    const attackerId = attacker.zones[z]!.creature;
-    if (!attackerId) continue;
+    for (const attackerId of zoneCreatures(attacker.zones[z]!)) {
     const attackerInst = state.instances[attackerId];
     if (!attackerInst || attackerInst.flipped) continue;
     if (attacksSuppressed(state, deps, attackerId)) continue;
@@ -173,6 +172,7 @@ export function computeCombatForecast(
         isFace: false,
       });
     }
+    }
   }
 
   return entries;
@@ -256,32 +256,48 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
       for (let zi = startZi; zi < zoneOrder.length; zi++) {
         if ((draft as MatchState).status === 'finished') break;
         const z = zoneOrder[zi]!;
+        const zoneCreatureIds = zoneCreatures(attacker.zones[z]!);
+        const startCi =
+          cursor && cursor.attackerIndex === ai && cursor.zoneIndex === zi
+            ? (cursor.creatureSlotIndex ?? 0)
+            : 0;
 
-        // If resuming from `after_damage` of this zone, finish SBA and advance to next zone.
-        if (cursor && cursor.attackerIndex === ai && cursor.zoneIndex === zi && cursor.stage === 'after_damage') {
+        for (let ci = startCi; ci < zoneCreatureIds.length; ci++) {
+        if ((draft as MatchState).status === 'finished') break;
+        // If resuming from `after_damage` of this creature, finish SBA and advance.
+        if (
+          cursor &&
+          cursor.attackerIndex === ai &&
+          cursor.zoneIndex === zi &&
+          (cursor.creatureSlotIndex ?? 0) === ci &&
+          cursor.stage === 'after_damage'
+        ) {
           cursor = null;
           draft.combatCursor = null;
           afterEffects(draft, ctx);
           if ((draft as MatchState).status === 'finished') return;
           if (draft.pending) {
-            draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, zoneOrder, stage: 'after_damage' };
+            draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, creatureSlotIndex: ci, zoneOrder, stage: 'after_damage' };
             return;
           }
           continue;
         }
 
         const resumingAttackTrigger = Boolean(
-          cursor && cursor.attackerIndex === ai && cursor.zoneIndex === zi && cursor.stage === 'attack_trigger',
+          cursor &&
+            cursor.attackerIndex === ai &&
+            cursor.zoneIndex === zi &&
+            (cursor.creatureSlotIndex ?? 0) === ci &&
+            cursor.stage === 'attack_trigger',
         );
         if (resumingAttackTrigger) {
           cursor = null;
           draft.combatCursor = null;
         }
 
-        const attackerInstanceId = attacker.zones[z]!.creature;
-        if (!attackerInstanceId) continue;
+        const attackerInstanceId = zoneCreatureIds[ci]!;
         const attackerInstance = instance(draft, attackerInstanceId);
-        if (attackerInstance.flipped) continue;
+        if (attackerInstance.location !== 'field' || attackerInstance.flipped) continue;
         if (!resumingAttackTrigger && attacksSuppressed(draft, ctx, attackerInstanceId)) continue;
 
         let target = opponentZoneFor(draft, attackerId, z);
@@ -340,6 +356,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
             draft.combatCursor = {
               attackerIndex: ai,
               zoneIndex: zi,
+              creatureSlotIndex: ci,
               zoneOrder,
               stage: 'attack_trigger',
             };
@@ -352,7 +369,7 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
           afterEffects(draft, ctx);
           if ((draft as MatchState).status === 'finished') return;
           if (draft.pending) {
-            draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, zoneOrder, stage: 'after_damage' };
+            draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, creatureSlotIndex: ci, zoneOrder, stage: 'after_damage' };
             return;
           }
           continue;
@@ -576,8 +593,9 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
           return;
         }
         if (draft.pending) {
-          draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, zoneOrder, stage: 'after_damage' };
+          draft.combatCursor = { attackerIndex: ai, zoneIndex: zi, creatureSlotIndex: ci, zoneOrder, stage: 'after_damage' };
           return;
+        }
         }
       }
     }

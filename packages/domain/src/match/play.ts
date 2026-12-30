@@ -3,12 +3,12 @@ import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
 import { currentLives, killInstance, resetInstanceState, setLives } from '../damage';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
-import { addBuildingToZone, cardOf, clearZoneSlot, emit, instance, moveId, player, zoneBuildings } from '../util';
+import { addBuildingToZone, addCreatureToZone, cardOf, clearZoneSlot, emit, instance, moveId, player, zoneBuildings, zoneCreatures } from '../util';
 import type { CardData, CardInstance, MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
-import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, hasLivingSandsRestrict, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
+import { analyzePlayedCardCostModifier, canPlayTopOfDeck, conditionsHold, consumeDiscount, frozenPlayPermitted, hasLivingSandsRestrict, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
 import { triggerCoolConeTax, triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
@@ -139,8 +139,9 @@ export function handCardHints(
   }
 
   const baseCost = card.cost ?? 0;
+  const isTopDeck = inst.location === 'deck' && p.deck[0] === instanceId && canPlayTopOfDeck(state, deps, playerId);
   const mod = analyzePlayedCardCostModifier(state, deps, playerId, card, instanceId);
-  let effectiveCost = Math.max(0, baseCost + mod.total);
+  let effectiveCost = Math.max(0, baseCost + mod.total + (isTopDeck ? 1 : 0));
   const armIdx = findMatchingArmedFreePlayIndex(state, deps, playerId, card, instanceId);
   const effectReasons: Array<{ kind: HandCardEffectKind; label: string }> = [];
 
@@ -149,24 +150,29 @@ export function handCardHints(
     effectiveCost = 0;
     const sourceNote = armed.name ? ` («${armed.name}»)` : '';
     effectReasons.push({ kind: 'free', label: `Бесплатный розыгрыш${sourceNote}` });
-  } else if (mod.total !== 0) {
-    const isFreeNow = baseCost > 0 && effectiveCost === 0;
-    const netKind: HandCardEffectKind = isFreeNow
-      ? 'free'
-      : effectiveCost < baseCost
-        ? 'discount'
-        : 'increase';
-    for (const r of mod.reasons) {
-      effectReasons.push({
-        kind: r.delta < 0 ? (isFreeNow ? 'free' : 'discount') : 'increase',
-        label: r.label,
-      });
+  } else {
+    if (isTopDeck) {
+      effectReasons.push({ kind: 'increase', label: 'С верха колоды (+1 ОД)' });
     }
-    if (effectReasons.length === 0 && effectiveCost !== baseCost) {
-      effectReasons.push({
-        kind: netKind,
-        label: isFreeNow ? 'Бесплатный розыгрыш' : `Изменение стоимости (${baseCost} → ${effectiveCost})`,
-      });
+    if (mod.total !== 0) {
+      const isFreeNow = baseCost > 0 && effectiveCost === 0;
+      const netKind: HandCardEffectKind = isFreeNow
+        ? 'free'
+        : effectiveCost < baseCost
+          ? 'discount'
+          : 'increase';
+      for (const r of mod.reasons) {
+        effectReasons.push({
+          kind: r.delta < 0 ? (isFreeNow ? 'free' : 'discount') : 'increase',
+          label: r.label,
+        });
+      }
+      if (effectReasons.length === 0 && effectiveCost !== baseCost) {
+        effectReasons.push({
+          kind: netKind,
+          label: isFreeNow ? 'Бесплатный розыгрыш' : `Изменение стоимости (${baseCost} → ${effectiveCost})`,
+        });
+      }
     }
   }
 
@@ -236,13 +242,18 @@ export function handlePlayCard(
   requireActiveMain(draft, playerId);
   const p = player(draft, playerId);
   const inst = instance(draft, instanceId);
-  if (inst.location !== 'hand' || inst.controller !== playerId) {
+  const isTopDeck =
+    inst.location === 'deck' &&
+    inst.controller === playerId &&
+    p.deck[0] === instanceId &&
+    canPlayTopOfDeck(draft, ctx, playerId);
+  if ((inst.location !== 'hand' || inst.controller !== playerId) && !isTopDeck) {
     throw new DomainError('card_not_in_hand', `instance ${instanceId} is not in ${playerId}'s hand`);
   }
   const card = cardOf(ctx, inst);
 
   // Cost modifiers are scanned live (Остролист, Домик из разного дерева — docs/MECHANICS-V2.md §3).
-  let effectiveCost = Math.max(0, card.cost + playedCardCostModifier(draft, ctx, playerId, card, instanceId));
+  let effectiveCost = Math.max(0, card.cost + playedCardCostModifier(draft, ctx, playerId, card, instanceId) + (isTopDeck ? 1 : 0));
 
   // Rumble / Slam discount: if creature has 'rumble' property, discount replacement cost by the replaced creature's cost.
   const hasRumble = Boolean(card.rumble);
@@ -328,7 +339,9 @@ export function handlePlayCard(
     inst.zone = null;
     inst.slot = null;
     inst.playedTurn = draft.turn;
-    p.hand.splice(p.hand.indexOf(instanceId), 1);
+    const sourcePile = isTopDeck ? p.deck : p.hand;
+    sourcePile.splice(sourcePile.indexOf(instanceId), 1);
+    if (isTopDeck) bumpCounter(draft, 'non_hand_play', playerId);
     p.companion = instanceId;
     draft.turnPlayedCardIds.push(card.id);
     emit(ctx, {
@@ -338,8 +351,8 @@ export function handlePlayCard(
       cardId: card.id,
       replacedInstanceId: replaced ?? null,
     });
-    enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, replaced: Boolean(replaced) });
-    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost });
+    enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, replaced: Boolean(replaced), ...(isTopDeck ? { fromNonHand: true } : {}) });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, ...(isTopDeck ? { fromNonHand: true } : {}) });
     afterEffects(draft, ctx);
     return;
   }
@@ -390,7 +403,9 @@ export function handlePlayCard(
     }
     consumeDiscount(draft, playerId, card);
     emit(ctx, { type: 'spell_cast', player: playerId, instanceId, cardId: card.id });
-    p.hand.splice(p.hand.indexOf(instanceId), 1);
+    const sourcePile = isTopDeck ? p.deck : p.hand;
+    sourcePile.splice(sourcePile.indexOf(instanceId), 1);
+    if (isTopDeck) bumpCounter(draft, 'non_hand_play', playerId);
     inst.location = 'cast';
     draft.castSpells.push(instanceId);
     draft.turnPlayedCardIds.push(card.id);
@@ -421,8 +436,9 @@ export function handlePlayCard(
       player: playerId,
       targetInstanceId: spellTarget?.instanceId,
       cost: card.cost, // printed cost (Связь: «заклинание стоимостью 0»)
+      ...(isTopDeck ? { fromNonHand: true } : {}),
     });
-    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, ...(isTopDeck ? { fromNonHand: true } : {}) });
     afterEffects(draft, ctx);
     if (!draft.pending && inst.location === 'cast') {
       inst.location = 'discard';
@@ -573,12 +589,17 @@ export function handlePlayCard(
     destroyInstanceWithTriggers(draft, ctx, pickId);
   }
 
-  // Replacement, Поглощение stack, and Здоровенный лесоруб multi-building per zone.
+  // Replacement, Поглощение stack, co-occupancy (Holographic Bunny / Crust Crusher), and multi-building per zone.
   const zoneState = p.zones[zone]!;
   const allowExtraBuilding = slot === 'building' && zoneAllowsExtraBuilding(draft, ctx, playerId, zone, muted);
+  const existingCreatures = slot === 'creature' ? zoneCreatures(zoneState) : [];
+  const allowCoOccupant =
+    slot === 'creature' &&
+    existingCreatures.length === 1 &&
+    (Boolean(card.coOccupant) || Boolean(ctx.catalog.getCard(draft.instances[existingCreatures[0]!]!.cardId)?.coOccupant));
   const replaced =
     slot === 'creature'
-      ? zoneState.creature
+      ? (allowCoOccupant ? null : (existingCreatures[0] ?? null))
       : allowExtraBuilding
         ? null
         : (zoneBuildings(zoneState)[0] ?? null);
@@ -653,9 +674,11 @@ export function handlePlayCard(
   inst.slot = slot;
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
-  p.hand.splice(p.hand.indexOf(instanceId), 1);
+  const sourcePile = isTopDeck ? p.deck : p.hand;
+  sourcePile.splice(sourcePile.indexOf(instanceId), 1);
+  if (isTopDeck) bumpCounter(draft, 'non_hand_play', playerId);
   if (slot === 'creature') {
-    zoneState.creature = instanceId;
+    addCreatureToZone(zoneState, instanceId);
   } else {
     addBuildingToZone(zoneState, instanceId);
   }
@@ -676,8 +699,8 @@ export function handlePlayCard(
     draft.zoneEntersThisTurn[enterKey] = (draft.zoneEntersThisTurn[enterKey] ?? 0) + 1;
     if (card.cost >= 2) bumpCounter(draft, 'creature_cost_2_plus_played', playerId);
   }
-  enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, zone, replaced: Boolean(replaced) });
-  enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone, replaced: Boolean(replaced) });
+  enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId, cardId: card.id, player: playerId, zone, replaced: Boolean(replaced), ...(isTopDeck ? { fromNonHand: true } : {}) });
+  enqueueTrigger(draft, ctx, 'on_card_played', { instanceId, cardId: card.id, player: playerId, cost: effectiveCost, zone, replaced: Boolean(replaced), ...(isTopDeck ? { fromNonHand: true } : {}) });
   if (replaced) {
     enqueueLeavePlay(draft, ctx, replaced, replacedCardId ?? '', playerId, zone, replacedWasMuted, replacedBurns, replacedWasFlipped, replacedLinkedLand, inst.id);
   }

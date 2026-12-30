@@ -86,8 +86,9 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   const [inspected, setInspected] = useState<CardDetailTarget | null>(null);
 
   const hero = catalog.getHero(draft.heroId) ?? heroes[0]!;
+  const minDeckSize = CONFIG.deckSize + (hero?.deckRules?.minDeckSizeDelta ?? 0);
   const isDirty = serialize(draft) !== initialSig;
-  const isValid = draft.cards.length >= CONFIG.deckSize;
+  const isValid = draft.cards.length >= minDeckSize;
 
   const favoriteSet = useMemo(() => {
     const set = new Set<string>();
@@ -311,7 +312,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
             {draft.name.trim() || 'Новая колода'}
           </div>
           <div className="text-[11px] font-bold text-cw-text-muted cw-tabular">
-            {draft.cards.length}/{CONFIG.deckSize}+
+            {draft.cards.length}/{minDeckSize}+
           </div>
         </div>
         <Button variant="primary" size="sm" onClick={handleSave}>
@@ -379,6 +380,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
         <DeckEditorDeckPanel
           name={draft.name}
           cardsList={draft.cards}
+          minDeckSize={minDeckSize}
           unplayableCount={unplayableCount}
           isValid={isValid}
           physicalPoolLimits={activePoolLimits}
@@ -419,6 +421,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
           <DeckEditorDeckPanel
             name={draft.name}
             cardsList={draft.cards}
+            minDeckSize={minDeckSize}
             unplayableCount={unplayableCount}
             isValid={isValid}
             physicalPoolLimits={activePoolLimits}

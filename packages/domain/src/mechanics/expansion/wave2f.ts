@@ -1,8 +1,7 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer, resetInstanceState } from '../../damage';
+import { dealToCreature, dealToPlayer, flipCoin, resetInstanceState } from '../../damage';
 import { destroyInstanceWithTriggers } from '../../deaths';
 import { drawCards } from '../../draw';
-import { rngNext } from '../../rng';
 import { computeEff } from '../../stats';
 import type { LandType, MatchState, PlayerId } from '../../types';
 import { addBuildingToZone, clearZoneSlot, emit, instance, player, zoneBuildings } from '../../util';
@@ -42,9 +41,7 @@ export const livingSandsRedirectStep: MechanicHandler = (draft, _ctx, _source, p
 
 /** Ancient Comet: flip a coin; heads = 2 dmg to all own creatures; tails = +2 ATK this turn to all own creatures. */
 export const ancientCometCoinflip: MechanicHandler = (draft, ctx, source): void => {
-  const heads = rngNext(draft.rng) < 0.5;
-  emit(ctx, { type: 'coin_flipped', player: source.player, result: heads ? 'heads' : 'tails' });
-  enqueueTrigger(draft, ctx, 'on_coin_flip', { player: source.player });
+  const heads = flipCoin(draft, ctx, source.player, 'tails') === 'heads';
   const p = player(draft, source.player);
   const ownCreatures = p.zones.map((z) => z.creature).filter((id): id is string => Boolean(id));
   if (heads) {

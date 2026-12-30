@@ -538,7 +538,14 @@ function forSourceRaw(
     const zones = p.zones;
     for (let zi = 0; zi < zones.length; zi++) {
       const zone = zones[zi]!;
-      if (zone.creature) visitInstanceAbilities(draft, ctx, pid, zone.creature, fn);
+      const cList = zone.creatures;
+      if (cList && cList.length > 0) {
+        for (let ci = 0; ci < cList.length; ci++) {
+          visitInstanceAbilities(draft, ctx, pid, cList[ci]!, fn);
+        }
+      } else if (zone.creature) {
+        visitInstanceAbilities(draft, ctx, pid, zone.creature, fn);
+      }
       const bList = zone.buildings;
       if (bList && bList.length > 0) {
         for (let bi = 0; bi < bList.length; bi++) {
@@ -2081,4 +2088,34 @@ export function attackMods(
     if (coversInstance(draft, ctx, modSource, effect.target, attackerId, undefined)) out.push(effect);
   }
   return out;
+}
+
+/** Whether `playerId` may reveal and play the top card of their deck (+1 AP cost, `fromNonHand`). */
+export function canPlayTopOfDeck(
+  state: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): boolean {
+  const p = state.players[playerId];
+  if (!p || p.eliminated) return false;
+  if (state.topDeckPlayPlayers?.includes(playerId)) return true;
+  if (p.hand.length > 1) return false;
+  const muted = mutedInstanceIds(state, ctx);
+  for (const z of p.zones) {
+    const ids = [...(z.creatures ?? (z.creature ? [z.creature] : [])), ...zoneBuildings(z)];
+    for (const cid of ids) {
+      if (muted.has(cid)) continue;
+      const card = ctx.catalog.getCard(state.instances[cid]!.cardId);
+      if (card?.abilities?.some((a) => a.mechanic === 'flickerbug_deck_play')) {
+        return true;
+      }
+    }
+  }
+  if (p.companion && !muted.has(p.companion)) {
+    const card = ctx.catalog.getCard(state.instances[p.companion]!.cardId);
+    if (card?.abilities?.some((a) => a.mechanic === 'flickerbug_deck_play')) {
+      return true;
+    }
+  }
+  return false;
 }

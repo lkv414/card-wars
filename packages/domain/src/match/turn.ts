@@ -4,7 +4,7 @@ import { currentLives, dealToCreature, dealToPlayer, resetInstanceState } from '
 import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
 import { finishMatch } from '../finish';
 import type { Ctx } from '../util';
-import { emit, player, zoneBuildings } from '../util';
+import { emit, player, zoneBuildings, zoneCreatures } from '../util';
 import type { MatchState, PlayerId } from '../types';
 import { opponentsOf, teamOf } from '../zones';
 import { banishInstance } from '../mechanics/primitives';
@@ -55,7 +55,7 @@ function startPlayerTurn(
       if (!inst.noReady) inst.flipped = false;
     };
     for (const zone of p.zones) {
-      ready(zone.creature);
+      for (const cid of zoneCreatures(zone)) ready(cid);
       for (const bid of zoneBuildings(zone)) ready(bid);
     }
     ready(p.companion);
@@ -79,8 +79,8 @@ function startPlayerTurn(
     });
     if (!skipCreatureBurn) {
       for (const zone of p.zones) {
-        if (zone.creature) {
-          const cInst = draft.instances[zone.creature];
+        for (const cid of zoneCreatures(zone)) {
+          const cInst = draft.instances[cid];
           const burns = cInst?.burnTokens ?? 0;
           if (burns > 0) {
             if (hasFlameKingOpp) {
@@ -90,7 +90,7 @@ function startPlayerTurn(
                 enqueueTrigger(draft, ctx, 'on_timeout', { player: pid, targetPlayer: pid, instanceId: bottomId });
               }
             } else {
-              dealToCreature(draft, ctx, zone.creature, burns, null);
+              dealToCreature(draft, ctx, cid, burns, null);
             }
           }
         }
@@ -356,6 +356,7 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
   draft.armedReplacements = draft.armedReplacements.filter((a) => a.expiresTurn > draft.turn);
   draft.armedCombatSaves = (draft.armedCombatSaves ?? []).filter((a) => a.expiresTurn > draft.turn);
   draft.rainbowHandCardIds = (draft.rainbowHandCardIds ?? []).filter((a) => a.expiresTurn > draft.turn);
+  draft.topDeckPlayPlayers = [];
   delete draft.combatAttackOrder;
   delete draft.combatTargetOverride;
   draft.combatCursor = null;

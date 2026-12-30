@@ -81,10 +81,11 @@ export function UnoHand2D({
   const [dragGhost, setDragGhost] = useState<ActiveDragState | null>(null);
   const [reorderState, setReorderState] = useState<{ id: string; xOffset: number } | null>(null);
 
-  const orderedCards = useMemo(
-    () => orderHandCards(view.myHand, handOrder),
-    [view.myHand, handOrder],
-  );
+  const topDeckCard = view.players[view.me]?.revealedTopDeck ?? null;
+  const orderedCards = useMemo(() => {
+    const hand = orderHandCards(view.myHand, handOrder);
+    return topDeckCard ? [...hand, topDeckCard] : hand;
+  }, [view.myHand, handOrder, topDeckCard]);
   const total = orderedCards.length;
   const maxWidth = typeof window !== 'undefined' && window.innerWidth < 760 ? 520 : 760;
   const isShort = typeof window !== 'undefined' && window.innerHeight < 560;
@@ -150,7 +151,11 @@ export function UnoHand2D({
         soundEngine.playCardSelect();
         setUnoActive(drag.instanceId);
         setDragGhost({ ...drag });
-      } else if (Math.abs(dx) >= REORDER_START_PX && total > 1) {
+      } else if (
+        Math.abs(dx) >= REORDER_START_PX &&
+        total > 1 &&
+        drag.instanceId !== topDeckCard?.instanceId
+      ) {
         drag.mode = 'reorder';
         const rect = containerRef.current?.getBoundingClientRect();
         const centerX = rect ? rect.left + rect.width / 2 : e.clientX;
@@ -377,8 +382,13 @@ export function UnoHand2D({
                 />
 
                 {/* Compact cost / discount / bypass pill */}
-                {(vis.costBadgeText || vis.frozenBadgeText) && (
-                  <div className="absolute top-1 left-1 flex items-center gap-1 pointer-events-none">
+                {(vis.costBadgeText || vis.frozenBadgeText || card.instanceId === topDeckCard?.instanceId) && (
+                  <div className="absolute top-1 left-1 flex flex-wrap items-center gap-1 pointer-events-none">
+                    {card.instanceId === topDeckCard?.instanceId && (
+                      <span className="rounded bg-amber-600/95 px-1.5 py-0.5 text-[9px] font-extrabold leading-none text-white">
+                        Колода · +1 ОД
+                      </span>
+                    )}
                     {vis.costBadgeText && (
                       <span
                         className="rounded px-1.5 py-0.5 text-[10px] font-extrabold leading-none"

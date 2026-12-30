@@ -672,14 +672,16 @@ export const holyKnightMonthBuff: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  choices: TargetChoice[] | undefined,
+  _choices: TargetChoice[] | undefined,
+  payload: TriggerPayload | undefined,
 ): void => {
-  const pick = choices?.[0];
-  if (pick && pick.kind === 'creature') {
-    addBonus(draft, ctx, pick.instanceId, 1, 0);
-  } else if (source.instanceId) {
-    addBonus(draft, ctx, source.instanceId, 1, 0);
-  }
+  if (draft.is31DayMonth === false) return;
+  if (!source.instanceId) return;
+  const selfInst = draft.instances[source.instanceId];
+  if (!selfInst || selfInst.location !== 'field') return;
+  const deadCardId = payload?.cardId;
+  if (!deadCardId || ctx.catalog.getCard(deadCardId)?.type !== 'creature') return;
+  addBonus(draft, ctx, source.instanceId, 1, 0);
 };
 
 /** Горячие прыгуны (hot-jumpers-5f30437): Когда ты поджигаешь существо, положи ♆ на горячих прыгунов. */

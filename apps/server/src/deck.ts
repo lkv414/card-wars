@@ -34,6 +34,10 @@ export function validateDeck(
         return { ok: false, error: `Неизвестная карта: ${issue.cardId}` };
       case 'copy_limit_exceeded':
         return { ok: false, error: `Больше ${issue.limit} копий карты ${issue.cardId}` };
+      case 'creature_attack_exceeds_hero_limit':
+        return { ok: false, error: `Существа с атакой больше ${issue.maxAttack} запрещены для этого героя` };
+      case 'missing_required_research_notes':
+        return { ok: false, error: `Для этого героя нужно минимум ${issue.required} разных заклинаний за ${issue.exactCost} ОД (сейчас ${issue.actual})` };
     }
   }
   const lands = deck.lands as LandType[];

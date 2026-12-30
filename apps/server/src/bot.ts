@@ -2775,7 +2775,10 @@ function playCandidates(view: PlayerView, deps: BotDeps): ScoredCommand[] {
     return bonus;
   };
 
-  for (const card of view.myHand) {
+  const playableCards = me.revealedTopDeck
+    ? [...view.myHand, me.revealedTopDeck]
+    : view.myHand;
+  for (const card of playableCards) {
     const meta = cardOf(deps, card.cardId);
     if (!meta) continue;
     const baseEffective = freeIds.has(card.instanceId) ? 0 : (card.effectiveCost ?? meta.cost);

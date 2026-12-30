@@ -201,7 +201,11 @@ export function useMatchController(): MatchController {
   const playHandCard = useCallback(
     (instanceId: string, zone?: number) => {
       if (!view || !isMainPhase) return;
-      const handCard = view.myHand.find((c) => c.instanceId === instanceId);
+      const handCard =
+        view.myHand.find((c) => c.instanceId === instanceId) ??
+        (view.players[view.me]?.revealedTopDeck?.instanceId === instanceId
+          ? view.players[view.me]!.revealedTopDeck!
+          : undefined);
       if (!handCard) return;
       const meta = catalog.getCard(handCard.cardId);
       if (!meta) return;
@@ -244,7 +248,11 @@ export function useMatchController(): MatchController {
       if (activeUnfreeze) {
         if (activeUnfreeze.playInstanceId) {
           const playId = activeUnfreeze.playInstanceId;
-          const handCard = view.myHand.find((c) => c.instanceId === playId);
+          const handCard =
+            view.myHand.find((c) => c.instanceId === playId) ??
+            (view.players[view.me]?.revealedTopDeck?.instanceId === playId
+              ? view.players[view.me]!.revealedTopDeck!
+              : undefined);
           patchUi({ unfreezeMode: null });
           if (handCard) {
             const nextTargeting = startForActive(

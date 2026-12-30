@@ -94,6 +94,12 @@ export function validateSavedDeck(deck: SavedDeck): string[] {
       case 'copy_limit_exceeded':
         errors.push(`Больше ${issue.limit} копий одной карты`);
         break;
+      case 'creature_attack_exceeds_hero_limit':
+        errors.push(`Существа с атакой больше ${issue.maxAttack} запрещены для этого героя`);
+        break;
+      case 'missing_required_research_notes':
+        errors.push(`Для этого героя нужно минимум ${issue.required} разных заклинаний за ${issue.exactCost} ОД (сейчас ${issue.actual})`);
+        break;
     }
   }
   return [...new Set(errors)];

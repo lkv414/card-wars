@@ -140,6 +140,12 @@ export function opponentZoneForView(
   return null;
 }
 
+function zoneCreaturesView(zone: PlayerView['players'][string]['zones'][number] | undefined): CardView[] {
+  if (!zone) return [];
+  if (zone.creatures && zone.creatures.length > 0) return zone.creatures;
+  return zone.creature ? [zone.creature] : [];
+}
+
 function laneOf(
   view: PlayerView,
   sourceInstanceId: string | null,
@@ -151,7 +157,7 @@ function laneOf(
       if (!p) continue;
       for (let z = 0; z < p.zones.length; z++) {
         const zone = p.zones[z]!;
-        if (zone.creature?.instanceId === sourceInstanceId) return { player: pid, zone: z };
+        if (zoneCreaturesView(zone).some((c) => c.instanceId === sourceInstanceId)) return { player: pid, zone: z };
         if (zoneBuildings(zone).some((b) => b.instanceId === sourceInstanceId)) return { player: pid, zone: z };
       }
     }
@@ -164,7 +170,7 @@ function laneOf(
     for (const pid of view.order) {
       const p = view.players[pid];
       if (!p) continue;
-      const idx = p.zones.findIndex((z) => z.creature?.instanceId === first.instanceId);
+      const idx = p.zones.findIndex((z) => zoneCreaturesView(z).some((c) => c.instanceId === first.instanceId));
       if (idx >= 0) return { player: pid, zone: idx };
     }
   }
@@ -179,7 +185,7 @@ function fieldCreatures(view: PlayerView, pid: string): TargetChoice[] {
   const p = view.players[pid];
   if (!p || p.eliminated) return [];
   return p.zones
-    .flatMap((z) => (z.creature ? [z.creature.instanceId] : []))
+    .flatMap((z) => zoneCreaturesView(z).map((c) => c.instanceId))
     .map((instanceId) => ({ kind: 'creature' as const, instanceId }));
 }
 
@@ -250,9 +256,10 @@ export function validTargets(
         const p = view.players[pid];
         if (!p) continue;
         for (const z of p.zones) {
-          if (z.creature?.instanceId === instanceId) {
+          const cHit = zoneCreaturesView(z).find((x) => x.instanceId === instanceId);
+          if (cHit) {
             ownerPid = pid;
-            cv = z.creature;
+            cv = cHit;
             break;
           }
           const b = zoneBuildings(z).find((x) => x.instanceId === instanceId);
@@ -316,10 +323,12 @@ export function validTargets(
       const lane = laneIndex(view, sourceInstanceId, collected);
       if (lane === null) return [];
       return view.order
-        .flatMap((pid) => {
-          const zone = view.players[pid]!.zones[lane];
-          return zone?.creature ? [{ kind: 'creature' as const, instanceId: zone.creature.instanceId }] : [];
-        })
+        .flatMap((pid) =>
+          zoneCreaturesView(view.players[pid]!.zones[lane]).map((c) => ({
+            kind: 'creature' as const,
+            instanceId: c.instanceId,
+          })),
+        )
         .filter((c) => passes(c));
     }
     case 'lane_opponent_creature': {
@@ -327,10 +336,12 @@ export function validTargets(
       if (lane === null) return [];
       return view.order
         .filter((pid) => isOpponent(view, pid))
-        .flatMap((pid) => {
-          const zone = view.players[pid]!.zones[lane];
-          return zone?.creature ? [{ kind: 'creature' as const, instanceId: zone.creature.instanceId }] : [];
-        })
+        .flatMap((pid) =>
+          zoneCreaturesView(view.players[pid]!.zones[lane]).map((c) => ({
+            kind: 'creature' as const,
+            instanceId: c.instanceId,
+          })),
+        )
         .filter((c) => passes(c));
     }
     case 'opponent_player':
@@ -396,7 +407,12 @@ export function validTargets(
       if (lane === null) return [];
       return [lane - 1, lane + 1]
         .filter((z) => z >= 0 && z < me.zones.length)
-        .flatMap((z) => (me.zones[z]!.creature ? [{ kind: 'creature' as const, instanceId: me.zones[z]!.creature!.instanceId }] : []))
+        .flatMap((z) =>
+          zoneCreaturesView(me.zones[z]).map((c) => ({
+            kind: 'creature' as const,
+            instanceId: c.instanceId,
+          })),
+        )
         .filter((c) => passes(c));
     }
     case 'adjacent_any_creature': {
@@ -407,8 +423,9 @@ export function validTargets(
         const p = view.players[pid]!;
         for (const z of [lane - 1, lane + 1]) {
           if (z < 0 || z >= p.zones.length) continue;
-          const creature = p.zones[z]!.creature;
-          if (creature) out.push({ kind: 'creature', instanceId: creature.instanceId });
+          for (const creature of zoneCreaturesView(p.zones[z])) {
+            out.push({ kind: 'creature', instanceId: creature.instanceId });
+          }
         }
       }
       return out.filter((c) => passes(c));
@@ -580,7 +597,8 @@ function findCardId(view: PlayerView, instanceId: string): string | undefined {
   for (const pid of view.order) {
     const p = view.players[pid]!;
     for (const zone of p.zones) {
-      if (zone.creature?.instanceId === instanceId) return zone.creature.cardId;
+      const c = zoneCreaturesView(zone).find((x) => x.instanceId === instanceId);
+      if (c) return c.cardId;
       const b = zoneBuildings(zone).find((x) => x.instanceId === instanceId);
       if (b) return b.cardId;
     }
@@ -595,7 +613,8 @@ function findFlipped(view: PlayerView, instanceId: string): boolean {
   for (const pid of view.order) {
     const p = view.players[pid]!;
     for (const zone of p.zones) {
-      if (zone.creature?.instanceId === instanceId) return zone.creature.flipped;
+      const c = zoneCreaturesView(zone).find((x) => x.instanceId === instanceId);
+      if (c) return c.flipped;
       const b = zoneBuildings(zone).find((x) => x.instanceId === instanceId);
       if (b) return b.flipped;
     }
@@ -896,7 +915,7 @@ export function resolveTokenRemovalSpec(
       const p = view.players[pid];
       if (!p || p.eliminated) continue;
       p.zones.forEach((z, zone) => {
-        if (z.creature) collectCreature(z.creature, pid, zone);
+        for (const c of zoneCreaturesView(z)) collectCreature(c, pid, zone);
         collectLand(pid, zone);
       });
       collectPlayer(pid);
@@ -908,7 +927,8 @@ export function resolveTokenRemovalSpec(
         const p = view.players[pid];
         if (!p || p.eliminated) continue;
         p.zones.forEach((z, zone) => {
-          if (z.creature?.instanceId === picked.instanceId) collectCreature(z.creature, pid, zone);
+          const c = zoneCreaturesView(z).find((x) => x.instanceId === picked.instanceId);
+          if (c) collectCreature(c, pid, zone);
         });
       }
     } else if (picked?.kind === 'landscape') {
@@ -921,14 +941,15 @@ export function resolveTokenRemovalSpec(
       const p = view.players[pid];
       if (!p || p.eliminated) continue;
       p.zones.forEach((z, zone) => {
-        if (z.creature?.instanceId === sourceInstanceId) collectCreature(z.creature, pid, zone);
+        const c = zoneCreaturesView(z).find((x) => x.instanceId === sourceInstanceId);
+        if (c) collectCreature(c, pid, zone);
       });
     }
   } else if (ref.kind === 'each_creature_opponent') {
     for (const pid of view.order) {
       if (!isOpponent(view, pid)) continue;
       view.players[pid]!.zones.forEach((z, zone) => {
-        if (z.creature) collectCreature(z.creature, pid, zone);
+        for (const c of zoneCreaturesView(z)) collectCreature(c, pid, zone);
       });
     }
   } else if (ref.kind === 'each_own_land_and_hero') {
@@ -938,19 +959,19 @@ export function resolveTokenRemovalSpec(
   } else if (ref.kind === 'each_own_creature_and_land') {
     const me = view.players[view.me];
     me?.zones.forEach((z, zone) => {
-      if (z.creature) collectCreature(z.creature, view.me, zone);
+      for (const c of zoneCreaturesView(z)) collectCreature(c, view.me, zone);
       collectLand(view.me, zone);
     });
   } else if (ref.kind === 'each_creature_yours') {
     view.players[view.me]?.zones.forEach((z, zone) => {
-      if (z.creature) collectCreature(z.creature, view.me, zone);
+      for (const c of zoneCreaturesView(z)) collectCreature(c, view.me, zone);
     });
   } else if (ref.kind === 'each_creature') {
     for (const pid of view.order) {
       const p = view.players[pid];
       if (!p || p.eliminated) continue;
       p.zones.forEach((z, zone) => {
-        if (z.creature) collectCreature(z.creature, pid, zone);
+        for (const c of zoneCreaturesView(z)) collectCreature(c, pid, zone);
       });
     }
   } else if (ref.kind === 'each_opponent_land') {
@@ -969,11 +990,13 @@ export function resolveTokenRemovalSpec(
     if (lane) {
       const opp = opponentZoneForView(view, lane.player, lane.zone);
       if (ref.kind === 'this_lane_creatures') {
-        const ownC = view.players[lane.player]?.zones[lane.zone]?.creature;
-        if (ownC) collectCreature(ownC, lane.player, lane.zone);
+        for (const ownC of zoneCreaturesView(view.players[lane.player]?.zones[lane.zone])) {
+          collectCreature(ownC, lane.player, lane.zone);
+        }
         if (opp) {
-          const oppC = view.players[opp.player]?.zones[opp.zone]?.creature;
-          if (oppC) collectCreature(oppC, opp.player, opp.zone);
+          for (const oppC of zoneCreaturesView(view.players[opp.player]?.zones[opp.zone])) {
+            collectCreature(oppC, opp.player, opp.zone);
+          }
         }
       } else {
         collectLand(lane.player, lane.zone);

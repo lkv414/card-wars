@@ -237,6 +237,9 @@ function landCountsOf(lands: PhysicalLand[]): Map<PhysicalLand, number> {
 }
 
 function heroMaxAttackLimit(hero: HeroData): number | null {
+  if (hero.deckRules?.maxCreatureAttack !== undefined) {
+    return hero.deckRules.maxCreatureAttack;
+  }
   const txt = abilityTextOf(hero);
   const match = txt.match(/атакой больше (\d+)/);
   return match ? Number.parseInt(match[1]!, 10) : null;
@@ -319,8 +322,10 @@ export function buildCounterBotDeck(
 
   const chosenHero = heroRanked[Math.floor(rand() * Math.min(3, heroRanked.length))]?.hero ?? allCatalogHeroes[0]!;
   const maxAtk = heroMaxAttackLimit(chosenHero);
+  const targetDeckSize = config.deckSize + (chosenHero.deckRules?.minDeckSizeDelta ?? 0);
+  const researchNotesRule = chosenHero.deckRules?.startingResearchNotes;
 
-  // 3) Greedily assemble 40 castable cards with curve targets & live pair synergies.
+  // 3) Greedily assemble castable cards with curve targets & live pair synergies.
   const usablePool =
     maxAtk === null
       ? castablePool
@@ -340,6 +345,23 @@ export function buildCounterBotDeck(
   const chosenCards: string[] = [];
   const counts = new Map<string, number>();
   const costCounts = new Map<number, number>();
+  const uniqueChosen: string[] = [];
+
+  if (researchNotesRule) {
+    const noteCandidates = [...usablePool]
+      .filter((c) => c.type === researchNotesRule.cardType && c.cost === researchNotesRule.exactCost)
+      .sort((a, b) => (baseScores.get(b.id) ?? 0) - (baseScores.get(a.id) ?? 0));
+    const seenNotes = new Set<string>();
+    for (const c of noteCandidates) {
+      if (seenNotes.size >= researchNotesRule.count) break;
+      if (researchNotesRule.distinct && seenNotes.has(c.id)) continue;
+      seenNotes.add(c.id);
+      chosenCards.push(c.id);
+      counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
+      costCounts.set(c.cost, (costCounts.get(c.cost) ?? 0) + 1);
+      uniqueChosen.push(c.id);
+    }
+  }
   const curveCap = (cost: number): number => {
     if (cost === 0) return 12;
     if (cost === 1) return 22;
@@ -355,8 +377,7 @@ export function buildCounterBotDeck(
     return 0;
   };
 
-  const uniqueChosen: string[] = [];
-  while (chosenCards.length < config.deckSize) {
+  while (chosenCards.length < targetDeckSize) {
     let bestCard: CardData | null = null;
     let bestScore = -Infinity;
 
@@ -375,7 +396,7 @@ export function buildCounterBotDeck(
     if (!bestCard) break;
     const rankPos = bestScore;
     const curCopies = counts.get(bestCard.id) ?? 0;
-    const remaining = config.deckSize - chosenCards.length;
+    const remaining = targetDeckSize - chosenCards.length;
     const wantedTotalCopies = rankPos >= 14 ? Math.min(config.copyLimit, 3) : rankPos >= 8 ? 2 : 1;
     const addQty = Math.min(
       remaining,
@@ -390,15 +411,15 @@ export function buildCounterBotDeck(
     counts.set(bestCard.id, curCopies + addQty);
   }
 
-  // Deterministic refill if curve caps ever prevented reaching deckSize.
-  if (chosenCards.length < config.deckSize) {
+  // Deterministic refill if curve caps ever prevented reaching targetDeckSize.
+  if (chosenCards.length < targetDeckSize) {
     const fallbackSorted = [...usablePool].sort((a, b) => (baseScores.get(b.id) ?? 0) - (baseScores.get(a.id) ?? 0));
     for (const c of fallbackSorted) {
-      while (chosenCards.length < config.deckSize && (counts.get(c.id) ?? 0) < config.copyLimit) {
+      while (chosenCards.length < targetDeckSize && (counts.get(c.id) ?? 0) < config.copyLimit) {
         chosenCards.push(c.id);
         counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
       }
-      if (chosenCards.length >= config.deckSize) break;
+      if (chosenCards.length >= targetDeckSize) break;
     }
   }
 

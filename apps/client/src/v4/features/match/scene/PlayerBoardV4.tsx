@@ -18,6 +18,7 @@ import {
   NO_RAYCAST,
   buildingSlotOffset,
   clearLivePlayerAnchors,
+  creatureSlotOffset,
   deckWorldTransform,
   discardWorldTransform,
   heroLocalFor,
@@ -90,6 +91,11 @@ function getPileBadgeTexture(text: string, bg: string): THREE.CanvasTexture {
     badgeCache.delete(oldestKey);
   }
   return tex;
+}
+
+function zoneCreaturesView(zone: ZoneView): CardView[] {
+  if (zone.creatures && zone.creatures.length > 0) return zone.creatures;
+  return zone.creature ? [zone.creature] : [];
 }
 
 function zoneBuildings(zone: ZoneView): CardView[] {
@@ -296,6 +302,7 @@ export function PlayerBoardV4({
 
   const heroLoc = heroLocalFor(view);
   const backTex = cardBackTexture();
+  const topDeckTex = player.revealedTopDeck ? cardTexture(player.revealedTopDeck.cardId) : backTex;
   const heroTex = heroTexture(player.heroId);
   const topDiscard = player.discard[player.discard.length - 1];
   const deckLayers = Math.max(1, Math.min(18, Math.ceil(player.deckCount / 3)));
@@ -318,6 +325,7 @@ export function PlayerBoardV4({
         const zoneView = player.zones[z];
         const zt = targetZones[z];
         if (!land || !zoneView || !zt) return null;
+        const creatures = zoneCreaturesView(zoneView);
         const buildings = zoneBuildings(zoneView);
 
         return (
@@ -345,38 +353,43 @@ export function PlayerBoardV4({
               onPointerInteract={onPointerInteract}
             />
 
-            {zoneView.creature && (
-              <CardMeshV4
-                view={view}
-                card={zoneView.creature}
-                slotZ={slotLocalZ('creature')}
-                isOwn={isOwn}
-                isTargetable={isCreatureTargetable(zoneView.creature.instanceId)}
-                canFloop={Boolean(isOwn && isMainPhase && zoneView.creature.canFloop)}
-                canDiscard={canDiscardField}
-                isCreature
-                removableTokens={creatureRemovableTokens(zoneView.creature.instanceId)}
-                draftRemovedByToken={creatureDraftMap(zoneView.creature.instanceId)}
-                draftDamage={
-                  isTargetableForDamageDist(zoneView.creature.instanceId) && damageDraft
-                    ? damageDraft[zoneView.creature.instanceId]
-                    : undefined
-                }
-                onInspect={onInspect}
-                onFloop={onFloop}
-                onDiscard={onDiscardField}
-                onDiscardBlocked={onDiscardBlocked}
-                onPickTarget={onPickTarget}
-                onPickUnderlyingLand={
-                  isLandTargetable(z)
-                    ? () => onPickTarget({ kind: 'landscape', player: pid, zone: z })
-                    : undefined
-                }
-                onToggleToken={onToggleToken}
-                onHoverCreature={onHoverCreature}
-                onPointerInteract={onPointerInteract}
-              />
-            )}
+            {creatures.map((c, cIdx) => {
+              const [ox, oy, oz] = creatureSlotOffset(cIdx, creatures.length);
+              return (
+                <group key={c.instanceId} position={[ox, oy, oz]}>
+                  <CardMeshV4
+                    view={view}
+                    card={c}
+                    slotZ={slotLocalZ('creature')}
+                    isOwn={isOwn}
+                    isTargetable={isCreatureTargetable(c.instanceId)}
+                    canFloop={Boolean(isOwn && isMainPhase && c.canFloop)}
+                    canDiscard={canDiscardField}
+                    isCreature
+                    removableTokens={creatureRemovableTokens(c.instanceId)}
+                    draftRemovedByToken={creatureDraftMap(c.instanceId)}
+                    draftDamage={
+                      isTargetableForDamageDist(c.instanceId) && damageDraft
+                        ? damageDraft[c.instanceId]
+                        : undefined
+                    }
+                    onInspect={onInspect}
+                    onFloop={onFloop}
+                    onDiscard={onDiscardField}
+                    onDiscardBlocked={onDiscardBlocked}
+                    onPickTarget={onPickTarget}
+                    onPickUnderlyingLand={
+                      isLandTargetable(z)
+                        ? () => onPickTarget({ kind: 'landscape', player: pid, zone: z })
+                        : undefined
+                    }
+                    onToggleToken={onToggleToken}
+                    onHoverCreature={onHoverCreature}
+                    onPointerInteract={onPointerInteract}
+                  />
+                </group>
+              );
+            })}
 
             {buildings.map((b, bIdx) => {
               const [ox, oy, oz] = buildingSlotOffset(bIdx, buildings.length);
@@ -500,7 +513,7 @@ export function PlayerBoardV4({
               >
                 <planeGeometry args={[CARD_W, CARD_H]} />
                 <meshLambertMaterial
-                  map={backTex}
+                  map={topDeckTex}
                   emissive={hasFreeDraw ? '#4ade80' : '#000000'}
                   emissiveIntensity={hasFreeDraw ? (deckHovered ? 0.35 : 0.2) : 0}
                 />

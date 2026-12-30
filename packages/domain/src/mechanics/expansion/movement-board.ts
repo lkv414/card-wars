@@ -1022,7 +1022,7 @@ export const dirtyPlayCoinflip: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
-  const result = flipCoin(draft, ctx, source.player);
+  const result = flipCoin(draft, ctx, source.player, 'heads');
   if (result === 'heads') {
     const oppPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player');
     const oppId = oppPick?.playerId ?? opponentsOf(draft, source.player)[0];
@@ -2719,7 +2719,7 @@ export const whimsOfFateCoinflip: MechanicHandler = (
   source: EffectSource,
 ): void => {
   const p = player(draft, source.player);
-  const result = flipCoin(draft, ctx, source.player);
+  const result = flipCoin(draft, ctx, source.player, 'tails');
   if (result === 'heads') {
     if (p.zones.some((z) => Boolean(z.creature))) {
       ctx.frame.queue.push({
@@ -2943,13 +2943,17 @@ export const winterWeaverCycle: MechanicHandler = (
   }
 };
 
-/** Рентгеновское зрение (x-ray-vision-53a683b): подсистема постоянного розыгрыша с верха колоды (Wave 3). */
+/** Рентгеновское зрение (x-ray-vision-53a683b): До конца хода раскрой верхнюю карту твоей колоды. Ты можешь разыгрывать раскрытые карты. Карты, разыгранные таким способом, стоят на 1 действие больше в этом ходу. */
 export const xRayVisionPlay: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
   source: EffectSource,
 ): void => {
   const p = player(draft, source.player);
+  const existing = draft.topDeckPlayPlayers ?? [];
+  if (!existing.includes(source.player)) {
+    draft.topDeckPlayPlayers = [...existing, source.player];
+  }
   const revealed = p.deck.slice(0, 1);
   if (revealed.length > 0) {
     emit(ctx, { type: 'cards_revealed', player: source.player, cardIds: revealed.map((id) => draft.instances[id]?.cardId ?? id) });

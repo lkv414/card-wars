@@ -10,6 +10,7 @@ import { computeDeckSummary } from '../decks/deckSummary';
 export interface DeckEditorDeckPanelProps {
   name: string;
   cardsList: string[];
+  minDeckSize?: number;
   unplayableCount: number;
   isValid: boolean;
   physicalPoolLimits?: ReadonlyMap<string, number> | null;
@@ -27,6 +28,7 @@ export interface DeckEditorDeckPanelProps {
 export function DeckEditorDeckPanel({
   name,
   cardsList,
+  minDeckSize = CONFIG.deckSize,
   unplayableCount,
   isValid,
   physicalPoolLimits,
@@ -97,7 +99,7 @@ export function DeckEditorDeckPanel({
                 : 'bg-cw-surface-input text-cw-text-secondary border border-cw-border'
             }`}
           >
-            {cardsList.length}/{CONFIG.deckSize}
+            {cardsList.length}/{minDeckSize}
           </span>
           <div className="flex items-center gap-0.5 shrink-0">
             <button

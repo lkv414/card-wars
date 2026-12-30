@@ -96,6 +96,64 @@ export function healPlayer(
   return healed;
 }
 
+function hasHomeFieldReroll(
+  draft: Draft<MatchState>,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): boolean {
+  const p = draft.players[playerId];
+  if (!p || p.eliminated) return false;
+  const muted = mutedInstanceIds(draft, ctx);
+  for (const z of p.zones) {
+    const ids = [...(z.creatures ?? (z.creature ? [z.creature] : [])), ...zoneBuildings(z)];
+    for (const cid of ids) {
+      if (muted.has(cid)) continue;
+      const card = ctx.catalog.getCard(draft.instances[cid]!.cardId);
+      if (card?.abilities?.some((a) => a.mechanic === 'home_field_coinflip_reroll')) {
+        return true;
+      }
+    }
+  }
+  if (p.companion && !muted.has(p.companion)) {
+    const card = ctx.catalog.getCard(draft.instances[p.companion]!.cardId);
+    if (card?.abilities?.some((a) => a.mechanic === 'home_field_coinflip_reroll')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Deterministic coin flip honoring Home Field (Домашнее Поле):
+ * when controller has <= 10 lives, flips a second time, lets them pick the
+ * preferred outcome, and heals 1 life if both flips match.
+ */
+export function flipCoin(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  playerId: PlayerId,
+  preferred: 'heads' | 'tails' = 'heads',
+  effectiveLivesOverride?: number,
+): 'heads' | 'tails' {
+  const r1: 'heads' | 'tails' = rngNext(draft.rng) < 0.5 ? 'heads' : 'tails';
+  emit(ctx, { type: 'coin_flipped', player: playerId, result: r1 });
+  enqueueTrigger(draft, ctx, 'on_coin_flip', { player: playerId });
+  const lives =
+    effectiveLivesOverride !== undefined
+      ? Math.min(currentLives(draft, playerId), effectiveLivesOverride)
+      : currentLives(draft, playerId);
+  if (lives <= 10 && hasHomeFieldReroll(draft, ctx, playerId)) {
+    const r2: 'heads' | 'tails' = rngNext(draft.rng) < 0.5 ? 'heads' : 'tails';
+    emit(ctx, { type: 'coin_flipped', player: playerId, result: r2 });
+    enqueueTrigger(draft, ctx, 'on_coin_flip', { player: playerId });
+    if (r2 === r1) {
+      healPlayer(draft, ctx, playerId, 1);
+    }
+    return r1 === preferred || r2 === preferred ? preferred : r2;
+  }
+  return r1;
+}
+
 /**
  * Damage to a creature: redirects and immunity scanned live (docs/MECHANICS-V2.md
  * §2A), then shield absorbs first (docs/RULES.md). Death is checked
@@ -110,12 +168,15 @@ export function dealToCreature(
   pierce = false,
   fromAttack = false,
   depth = 0,
+  visited?: Set<string>,
 ): void {
   if (amount <= 0) return;
   if (depth < 3) {
     const redirect = damageRedirectTarget(draft, ctx, targetId);
-    if (redirect && redirect !== targetId) {
-      dealToCreature(draft, ctx, redirect, amount, sourceInstanceId, pierce, fromAttack, depth + 1);
+    if (redirect && redirect !== targetId && !visited?.has(redirect)) {
+      const nextVisited = new Set(visited);
+      nextVisited.add(targetId);
+      dealToCreature(draft, ctx, redirect, amount, sourceInstanceId, pierce, fromAttack, depth + 1, nextVisited);
       return;
     }
   }
@@ -274,9 +335,7 @@ export function dealToPlayer(
       lives = 10;
     } else if (heroMech === 'king_of_mars_coin_save') {
       targetP.heroOncePerGameUsed = true;
-      const heads = rngNext(draft.rng) < 0.5;
-      emit(ctx, { type: 'coin_flipped', player: targetId, result: heads ? 'heads' : 'tails' });
-      enqueueTrigger(draft, ctx, 'on_coin_flip', { player: targetId });
+      const heads = flipCoin(draft, ctx, targetId, 'heads', lives) === 'heads';
       if (heads) {
         for (const pid of draft.order) {
           const pl = draft.players[pid];

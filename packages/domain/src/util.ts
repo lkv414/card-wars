@@ -42,6 +42,23 @@ export function cardOf(ctx: Pick<Ctx, 'config' | 'catalog'>, inst: CardInstance)
   return card;
 }
 
+/** All creature instance IDs currently in a zone (supports co-occupancy). */
+export function zoneCreatures(zone: Pick<ZoneState, 'creature' | 'creatures'>): string[] {
+  const list = zone.creatures ? [...zone.creatures] : [];
+  if (zone.creature && !list.includes(zone.creature)) {
+    list.unshift(zone.creature);
+  }
+  return list;
+}
+
+/** Add a creature instance ID to a zone while keeping `creature` and `creatures` synchronized. */
+export function addCreatureToZone(zone: ZoneState, id: string): void {
+  const list = zoneCreatures(zone);
+  if (!list.includes(id)) list.push(id);
+  zone.creatures = list;
+  zone.creature = list[0] ?? null;
+}
+
 /** All building instance IDs currently in a zone (supports multi-building via Здоровенный лесоруб). */
 export function zoneBuildings(zone: Pick<ZoneState, 'building' | 'buildings'>): string[] {
   const list = zone.buildings ? [...zone.buildings] : [];
@@ -66,7 +83,7 @@ export function inPlayInstanceIds(draft: Draft<MatchState>): string[] {
     const p = draft.players[pid]!;
     if (p.eliminated) continue;
     for (const zone of p.zones) {
-      if (zone.creature) ids.push(zone.creature);
+      for (const cid of zoneCreatures(zone)) ids.push(cid);
       for (const bid of zoneBuildings(zone)) ids.push(bid);
     }
     if (p.companion) ids.push(p.companion);
@@ -88,7 +105,9 @@ export function clearZoneSlot(
   id: string,
 ): void {
   if (slot === 'creature') {
-    if (zone.creature === id) zone.creature = null;
+    const list = zoneCreatures(zone).filter((c) => c !== id);
+    zone.creatures = list;
+    zone.creature = list[0] ?? null;
     return;
   }
   const list = zoneBuildings(zone).filter((b) => b !== id);

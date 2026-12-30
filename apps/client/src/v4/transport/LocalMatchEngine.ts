@@ -330,6 +330,10 @@ export class LocalMatchEngine {
               lethalExceedsDefense: this.lobby.lethalExceedsDefense,
               instantStart: true,
               manualFreeDraw: true,
+              is31DayMonth: (() => {
+                const d = new Date();
+                return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() === 31;
+              })(),
             },
           );
           this.matchState = state;

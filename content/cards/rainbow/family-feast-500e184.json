@@ -19,13 +19,19 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "charlie_bike_for_two",
+      "mechanic": "family_feast_draw",
       "targets": [
         {
-          "kind": "own_creature"
+          "kind": "any_player",
+          "filter": {
+            "excludeSelf": true
+          }
         },
         {
-          "kind": "any_player"
+          "kind": "own_landscape",
+          "filter": {
+            "flipped": false
+          }
         }
       ],
       "text": "Выбери другого игрока и землю под твоим контролем. Возьми 1 карту за каждое его существо, которое соответствует той земле."

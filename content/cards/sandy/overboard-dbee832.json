@@ -19,13 +19,13 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "text": "Верни на руку выбранное существо, которым ты владеешь, разыграй его бесплатно.",
+      "mechanic": "overboard_bounce_free_play",
       "targets": [
         {
           "kind": "any_creature"
         }
       ],
-      "mechanic": "return_cost_actions"
+      "text": "Верни на руку выбранное существо, которым ты владеешь, разыграй его бесплатно."
     }
   ]
 }

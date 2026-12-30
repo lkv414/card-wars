@@ -1,7 +1,7 @@
 import type { Draft } from 'immer';
 import { drawCards } from '../draw';
 import { currentLives, dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
-import { afterEffects } from '../deaths';
+import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
 import { finishMatch } from '../finish';
 import type { Ctx } from '../util';
 import { emit, player, zoneBuildings } from '../util';
@@ -149,6 +149,60 @@ function startPlayerTurn(
       draft.spellBansArmed = draft.spellBansArmed.filter((x) => x !== pid);
       draft.spellBansActive = draft.spellBansActive.filter((b) => b.player !== pid);
       draft.spellBansActive.push({ player: pid, turn: draft.turn });
+    }
+
+    // Attached «Огонёк Чувств» (feeling_flame_burn): at start of owner's turn, offer shifting to an adjacent creature & burning it.
+    for (const hostPid of draft.order) {
+      const hp = draft.players[hostPid];
+      if (!hp || hp.eliminated) continue;
+      for (let zIdx = 0; zIdx < hp.zones.length; zIdx++) {
+        const hostId = hp.zones[zIdx]?.creature;
+        if (!hostId) continue;
+        const hostInst = draft.instances[hostId];
+        if (!hostInst?.attached?.length) continue;
+        for (const attId of hostInst.attached) {
+          const attInst = draft.instances[attId];
+          if (!attInst || attInst.controller !== pid) continue;
+          const attCard = ctx.catalog.getCard(attInst.cardId);
+          if (!attCard?.abilities?.some((a) => a.mechanic === 'feeling_flame_burn')) continue;
+          const adjIds = [zIdx - 1, zIdx + 1]
+            .filter((nz) => nz >= 0 && nz < hp.zones.length)
+            .map((nz) => hp.zones[nz]?.creature)
+            .filter((cid): cid is string => Boolean(cid));
+          if (adjIds.length === 0) continue;
+          const adjSet = new Set(adjIds);
+          const excludeIds: string[] = [];
+          for (const oid of draft.order) {
+            const op = draft.players[oid];
+            if (!op || op.eliminated) continue;
+            for (const oz of op.zones) {
+              if (oz.creature && !adjSet.has(oz.creature)) excludeIds.push(oz.creature);
+            }
+          }
+          ctx.frame.queue.push({
+            player: pid,
+            beneficiary: pid,
+            instanceId: attId,
+            cardId: attInst.cardId,
+            abilityIndex: 0,
+            syntheticTitle: attCard.name,
+            syntheticAbility: {
+              kind: 'passive',
+              optional: true,
+              targets: [
+                {
+                  kind: 'any_creature',
+                  filter: { excludeIds },
+                  label: 'Переложить Огонёк Чувств под соседнее существо и поджечь его?',
+                },
+              ],
+              mechanic: 'feeling_flame_shift_step',
+              params: { hostId },
+              text: 'Переложить эту карту под соседнее существо и поджечь его?',
+            },
+          });
+        }
+      }
     }
 
     // Start-of-turn & start-of-next-turn triggers run BEFORE free draw (PDF «Мятный Батлер / Призмо», стр. 1).
@@ -347,6 +401,18 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
   draft.borrowedCreatures = [];
 
   for (const inst of Object.values(draft.instances)) {
+    if (inst.banishAtEndOfTurn === draft.turn) {
+      delete inst.banishAtEndOfTurn;
+      if (inst.location === 'field' || inst.location === 'companion') {
+        banishInstance(draft, ctx, inst.id);
+      }
+    }
+    if (inst.destroyAtEndOfTurn === draft.turn) {
+      delete inst.destroyAtEndOfTurn;
+      if (inst.location === 'field' || inst.location === 'companion') {
+        destroyInstanceWithTriggers(draft, ctx, inst.id);
+      }
+    }
     if (inst.movedThisTurn) delete inst.movedThisTurn;
     if (inst.enteredThisTurn) delete inst.enteredThisTurn;
     if (inst.absorbThisTurn) delete inst.absorbThisTurn;

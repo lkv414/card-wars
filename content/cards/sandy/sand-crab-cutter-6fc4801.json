@@ -19,24 +19,21 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
+      "mechanic": "sand_crab_cutter_damage",
+      "text": "Песчаный краб резак наносит 2 урона существу в этой зоне, за каждое существо, которое вошло в игру в соседнюю зону в этом ходу."
+    },
+    {
+      "kind": "passive",
+      "trigger": "on_enters_play",
       "conditions": [
         {
           "kind": "if_payload_other"
         },
         {
-          "kind": "while_own_turn"
-        },
-        {
           "kind": "if_payload_zone_adjacent"
         }
       ],
-      "effect": {
-        "op": "deal_damage",
-        "target": {
-          "kind": "triggering_instance"
-        },
-        "amount": 2
-      },
+      "mechanic": "sand_crab_cutter_damage",
       "text": "Песчаный краб резак наносит 2 урона существу в этой зоне, за каждое существо, которое вошло в игру в соседнюю зону в этом ходу."
     }
   ]

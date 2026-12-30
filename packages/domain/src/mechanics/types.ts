@@ -61,6 +61,8 @@ export interface TriggerPayload {
   linkedLand?: { player: PlayerId; zone: number };
   /** on_leave_play: instance that replaced this card in its zone. */
   replacedByInstanceId?: string;
+  /** on_spell_cast: cast from outside hand (Лаборант). */
+  fromNonHand?: boolean;
   /** on_companion_event: the wrapped partner event (docs §H16). */
   companionEvent?: Trigger;
 }
@@ -280,6 +282,7 @@ export type TurnCounterKind =
   | 'line_change'
   | 'cards_drawn'
   | 'cards_discarded'
+  | 'creature_discarded'
   | 'creature_cost_2_plus_played'
   | 'damage_dealt_to_enemy'
   | 'creature_attack'
@@ -393,6 +396,10 @@ export type StatAmount =
   | { kind: 'chosen_card_cost'; index: number }
   /** Sum of the source team's companion card costs (grand_prix_card_7, docs §H16). */
   | { kind: 'team_companion_cost' }
+  /** Count of teamwork/companion cards controlled by the source team (Дрессированная кукузебра). */
+  | { kind: 'team_companion_count' }
+  /** Trigger payload count (on_draw count — Синий Огр Тусовщик). */
+  | { kind: 'payload_count'; amount: number }
   /** Ladder on the owner's life total (tree_trunks_card_39, docs §H16). */
   | { kind: 'lives_ladder'; threshold: number; high: number; low: number };
 
@@ -527,6 +534,8 @@ export type ConditionSpec =
   | { kind: 'while_target_moved_this_turn' }
   /** The trigger payload is about this very instance (Усталый библиотекарь). */
   | { kind: 'if_payload_instance_self' }
+  /** The triggering spell was cast from outside hand (Лаборант). */
+  | { kind: 'if_payload_non_hand' }
   /** Any opponent holds at least N cards (ftg_card_64-style start-of-turn damage). */
   | { kind: 'while_opponents_hand_at_least'; min: number }
   /** The event happened in a zone adjacent to the source's own (Песочный краб рубака, docs §H14). */

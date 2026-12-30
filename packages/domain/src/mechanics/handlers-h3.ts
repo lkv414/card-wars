@@ -63,15 +63,27 @@ export const startTurnMoveOrDiscard: MechanicHandler = (draft, ctx, source, para
 
 /** «Когда … вступает в игру, перемести его на пустую землю» (поп-десанты). */
 export const enterMoveToEmpty: MechanicHandler = (draft, ctx, source, params) => {
-  if (!moveToEmptyZone(draft, ctx, source, false)) return;
-  if (params?.flipLand === true && source.instanceId) {
-    const inst = instance(draft, source.instanceId);
-    if (inst.zone !== null) {
-      const land = player(draft, inst.controller).lands[inst.zone]!;
-      land.flipped = true;
-      emit(ctx, { type: 'land_changed', player: inst.controller, zone: inst.zone, change: 'flipped' });
-    }
-  }
+  const id = source.instanceId;
+  if (!id) return;
+  const hasEmpty = draft.order.some(
+    (pid) => !draft.players[pid]?.eliminated && draft.players[pid]!.zones.some((z) => !z.creature),
+  );
+  if (!hasEmpty) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: id,
+    cardId: draft.instances[id]?.cardId ?? null,
+    abilityIndex: 0,
+    syntheticTitle: 'Десант',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'landscape', filter: { empty: true }, label: 'Выбери пустую землю для перемещения' }],
+      mechanic: 'enter_move_to_empty_step',
+      params: { flipLand: Boolean(params?.flipLand) },
+      text: 'Перемести это существо на любую пустую землю.',
+    },
+  });
 };
 
 /** «Выбери существо и нанеси себе урон равный остатку DEF, затем уничтожь его». */
@@ -161,23 +173,70 @@ export const stealAndPlayFromHand: MechanicHandler = (draft, ctx, source, _param
   victim.hand = victim.hand.filter((id) => id !== stolen);
   const inst = instance(draft, stolen);
   const card = ctx.catalog.getCard(inst.cardId);
+  if (!card) return;
   inst.controller = source.player;
   const me = player(draft, source.player);
-  if (card?.type === 'creature' || card?.type === 'building') {
-    const slot = card.type === 'building' ? 'building' : 'creature';
-    const zone = me.zones.findIndex((z) => !z[slot]);
-    if (zone >= 0) {
-      inst.location = 'field';
-      inst.zone = zone;
-      inst.slot = slot;
-      inst.enteredThisTurn = true;
-      me.zones[zone]![slot] = stolen;
-      emit(ctx, {
-        type: 'card_played', player: source.player, instanceId: stolen, cardId: inst.cardId,
-        zone, slot, replacedInstanceId: null,
-      });
-      return;
+  if (card.type === 'spell') {
+    inst.location = 'discard';
+    inst.zone = null;
+    inst.slot = null;
+    me.discard.push(stolen);
+    emit(ctx, { type: 'spell_cast', player: source.player, instanceId: stolen, cardId: card.id });
+    draft.castSpells.push(stolen);
+    draft.turnPlayedCardIds.push(card.id);
+    bumpCounter(draft, 'non_hand_play', source.player);
+    bumpCounter(draft, 'spell_cast', source.player);
+    enqueueTrigger(draft, ctx, 'on_spell_cast', { instanceId: stolen, cardId: card.id, player: source.player, fromNonHand: true });
+    enqueueTrigger(draft, ctx, 'on_card_played', { instanceId: stolen, cardId: card.id, player: source.player, cost: 0 });
+    for (const ab of card.abilities ?? []) {
+      if (ab.kind === 'passive' && ab.trigger === 'on_cast') {
+        ctx.frame.queue.push({
+          player: source.player,
+          instanceId: stolen,
+          cardId: card.id,
+          abilityIndex: (card.abilities ?? []).indexOf(ab),
+          trigger: 'on_cast',
+          payload: { instanceId: stolen, cardId: card.id, player: source.player },
+        });
+      }
     }
+    return;
+  }
+  if (card.type === 'companion' && draft.mode === 'teams') {
+    inst.location = 'companion';
+    inst.zone = null;
+    inst.slot = null;
+    inst.playedTurn = draft.turn;
+    me.companion = stolen;
+    emit(ctx, { type: 'companion_played', player: source.player, instanceId: stolen, cardId: card.id, replacedInstanceId: null });
+    enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: stolen, cardId: card.id, player: source.player });
+    return;
+  }
+  const slot: 'creature' | 'building' = card.type === 'building' ? 'building' : 'creature';
+  const hasEmpty = me.zones.some((z) => (slot === 'building' ? !z.building : !z.creature));
+  if (hasEmpty) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: source.instanceId,
+      cardId: card.id,
+      abilityIndex: 0,
+      syntheticTitle: 'Амбар истины',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [
+          {
+            kind: 'own_landscape',
+            filter: slot === 'creature' ? { empty: true } : { noBuilding: true },
+            label: `Куда разыграть украденную карту «${card.name}»?`,
+          },
+        ],
+        mechanic: 'truth_silo_place_step',
+        params: { stolenId: stolen, victimId: picked.playerId },
+        text: 'Выбери зону для украденной карты.',
+      },
+    });
+    return;
   }
   inst.location = 'discard';
   inst.zone = null;

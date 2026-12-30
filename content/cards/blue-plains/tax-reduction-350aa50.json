@@ -19,74 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "targets": [
-        {
-          "kind": "choose_option",
-          "options": [
-            "own",
-            "opponent",
-            "both",
-            "skip"
-          ],
-          "label": "Поменять местами строения: свои / противника / обе пары / пропустить"
-        },
-        {
-          "kind": "own_building"
-        },
-        {
-          "kind": "own_building"
-        },
-        {
-          "kind": "opponent_building"
-        },
-        {
-          "kind": "opponent_building"
-        }
-      ],
-      "effect": [
-        {
-          "op": "swap_field_cards",
-          "a": {
-            "kind": "choice",
-            "index": 1
-          },
-          "b": {
-            "kind": "choice",
-            "index": 2
-          },
-          "conditions": [
-            {
-              "kind": "if_option",
-              "index": 0,
-              "options": [
-                "own",
-                "both"
-              ]
-            }
-          ]
-        },
-        {
-          "op": "swap_field_cards",
-          "a": {
-            "kind": "choice",
-            "index": 3
-          },
-          "b": {
-            "kind": "choice",
-            "index": 4
-          },
-          "conditions": [
-            {
-              "kind": "if_option",
-              "index": 0,
-              "options": [
-                "opponent",
-                "both"
-              ]
-            }
-          ]
-        }
-      ],
+      "mechanic": "tax_reduction_move_buildings",
       "text": "Можешь переместить каждое здание под твоим контролем на любую зону под контролем. Можешь перестить каждое здание под контролем соперника на любую зону под его контролем."
     }
   ]

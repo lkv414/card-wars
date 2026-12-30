@@ -18,18 +18,24 @@
   "abilities": [
     {
       "kind": "passive",
-      "trigger": "on_companion_event",
+      "trigger": "on_spell_cast",
       "oncePerTurn": true,
       "conditions": [
         {
           "kind": "if_payload_land_type",
           "landType": "rainbow"
+        },
+        {
+          "kind": "if_payload_ally"
         }
       ],
       "mechanic": "arm_free_play",
       "params": {
+        "cardType": "spell",
         "landType": "rainbow",
-        "costFromPayload": true
+        "exactCostFromPayload": true,
+        "forPartner": true,
+        "expires": "this_turn"
       },
       "text": "Первый раз, когда ты или твой напарник разыгрываете радужное заклинание в свой ход, твой напарник может разыграть бесплатно радужное заклинание с той же стоимостью."
     }

@@ -19,13 +19,16 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "mechanic": "each_draw_creature_of_type",
+      "mechanic": "dark_deal_steal",
       "targets": [
         {
-          "kind": "any_player"
+          "kind": "own_creature"
         },
         {
-          "kind": "own_landscape"
+          "kind": "any_player",
+          "filter": {
+            "excludeSelf": true
+          }
         }
       ],
       "text": "Уничтожь существо под твоим контролем. Раскрой верхнюю карту с колоды другого игрока. Она теряет свой тип земли и становится радужной картой. Ты можешь разыграть её бесплатно."

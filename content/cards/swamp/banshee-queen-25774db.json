@@ -19,13 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
-      "optional": true,
-      "effect": {
-        "op": "remove_token",
-        "target": {
-          "kind": "adjacent_own_land"
-        }
-      },
+      "mechanic": "banshee_remove_adjacent_token",
       "text": "Когда королева банши входит в игру, можешь сбросить любой жетон с соседней земли."
     }
   ]

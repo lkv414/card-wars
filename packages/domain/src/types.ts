@@ -101,6 +101,10 @@ export interface CardInstance {
   absorbThisTurn?: boolean;
   /** Land linked by on_enters_play flip (Каменный дрифтер / Камнемес) for on_leave_play revert. */
   linkedLand?: { player: PlayerId; zone: number };
+  /** Banish this instance at the end of the given turn (Нейромант). */
+  banishAtEndOfTurn?: number;
+  /** Destroy this instance at the end of the given turn (Форма феникса). */
+  destroyAtEndOfTurn?: number;
   /** Chosen land type override (e.g. Chameleon). */
   chosenLandType?: LandType;
   /** Chosen letter (e.g. Corn Chancellor). */
@@ -296,6 +300,7 @@ export interface MatchState {
     maxCost?: number;
     exactCost?: number;
     name?: string;
+    matchAnyInPlayName?: boolean;
     expiresTurn: number;
   }>;
   /** Armed combat lethal-save (Сено на выброс): heals all damage instead of dying in combat. */

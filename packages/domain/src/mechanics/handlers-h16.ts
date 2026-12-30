@@ -13,7 +13,8 @@ import type { EffectSource, MechanicHandler } from './registry';
 import { bumpCounter, noteDiscard } from './effects';
 import { enqueueLeavePlay, enqueueTrigger } from './dispatch';
 import { countsAsTypes, landCountModifier, zoneAllowsExtraBuilding } from './modifiers';
-import { freezeLand, unfreezeLand } from './primitives';
+import { freezeLand } from './primitives';
+import { queueMusicalChairsStep } from './expansion/wave2f';
 import type { TargetFilter } from './types';
 
 const land = (draft: MatchState, pid: PlayerId, zone: number) => draft.players[pid]!.lands[zone]!;
@@ -112,17 +113,21 @@ function deckRemove(draft: Draft<MatchState>, playerId: PlayerId, instanceId: st
 export const drawDiscardRainbowAction: MechanicHandler = (draft, ctx, source) => {
   drawCards(draft, ctx, source.player, 1);
   const p = player(draft, source.player);
-  const id = pickRandom(draft.rng, p.hand);
-  if (!id) return;
-  const inst = instance(draft, id);
-  inst.location = 'discard';
-  p.hand = p.hand.filter((x) => x !== id);
-  p.discard.push(id);
-  emit(ctx, { type: 'card_discarded', player: source.player, instanceId: id, cardId: inst.cardId, from: 'hand' });
-  noteDiscard(draft, ctx, source.player, { instanceId: id, cardId: inst.cardId, from: 'hand' });
-  if (ctx.catalog.getCard(inst.cardId)?.landType === 'rainbow') {
-    p.actions += 1;
-  }
+  if (p.hand.length === 0) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null,
+    abilityIndex: 0,
+    syntheticTitle: 'Хорёк скрипач',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: 'Выбери карту для сброса (радужная даст +1 ОД)' }],
+      mechanic: 'fiddle_ferret_discard_step',
+      text: 'Сбрось 1 карту. Если она радужная — получи 1 действие.',
+    },
+  });
 };
 
 /** fiona_card_23: сбрось карту руки — верни себя из сброса в руку (Невыносимый опоссум). */
@@ -336,14 +341,27 @@ export const eachDrawCreatureOfType: MechanicHandler = (draft, ctx, _source, _pa
 
 /** jake_2v2_card_34 / grand_prix_card_6: вооружить бесплатный розыгрыш. */
 export const armFreePlay: MechanicHandler = (draft, ctx, source, params, _choices, payload) => {
+  const actor = payload?.player ?? source.player;
+  const recipient = params?.forPartner === true
+    ? (teammatesOf(draft, actor)[0] ?? source.player)
+    : source.player;
+  const cardType = params?.cardType as import('../types').CardType | undefined;
+  const exactCost = params?.exactCostFromPayload
+    ? payload?.cost
+    : (params?.exactCost as number | undefined);
   draft.armedFreePlays.push({
-    player: source.player,
+    player: recipient,
+    cardType,
     landType: params?.landType as string | undefined,
-    maxCost: params?.costFromPayload ? payload?.cost : (params?.maxCost as number | undefined),
-    name: params?.nameRequired && source.instanceId
+    exactCost,
+    maxCost: params?.costFromPayload && !params?.exactCostFromPayload
+      ? payload?.cost
+      : (params?.maxCost as number | undefined),
+    matchAnyInPlayName: Boolean(params?.matchAnyInPlayName),
+    name: params?.nameRequired && !params?.matchAnyInPlayName && source.instanceId
       ? ctx.catalog.getCard(instance(draft, source.instanceId).cardId)?.name
       : undefined,
-    expiresTurn: draft.turn + 1,
+    expiresTurn: params?.expires === 'this_turn' ? draft.turn : draft.turn + 1,
   });
 };
 
@@ -423,14 +441,33 @@ export const drawTwoCostMatch: MechanicHandler = (draft, ctx, source, params, ch
 };
 
 /** charlie_card_22: приватно посмотреть верх колоды выбранного игрока и разложить. */
-export const peekReorder: MechanicHandler = (draft, _ctx, source, params, choices) => {
+export const peekReorder: MechanicHandler = (draft, ctx, source, params, choices) => {
   const count = Number(params?.count ?? 4);
+  const drawCount = Number(params?.draw ?? 0);
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'player') throw new DomainError('invalid_choice', 'needs a player');
   const target = draft.players[pick.playerId]!;
   const window = target.deck.slice(0, count);
-  // Приватное окно владельца (docs §H16): reorder-UI отложен, порядок не меняется.
+  if (window.length <= 1) {
+    if (drawCount > 0) drawCards(draft, ctx, source.player, drawCount);
+    return;
+  }
   draft.peeks[source.player] = [...window];
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: 'Передача мудрости',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'peek_card', label: 'Выбери карту №1 сверху' }],
+      mechanic: 'peek_reorder_place_step',
+      params: { targetPlayer: pick.playerId, remaining: window, placed: [], drawCount },
+      text: 'Разложи карты на верху колоды в нужном порядке.',
+    },
+  });
 };
 
 /** monika_card_11: заморозить землю; её жетоны — по 1 на свои земли без жетонов. */
@@ -695,31 +732,8 @@ export function laneStrikeAllCore(
 }
 
 /** ftg_card_67 (Музыкальный стул): сменить до 2 своих земель на типы, которых нет среди всех земель в игре (без rainbow). */
-export const swapLandsReserves: MechanicHandler = (draft, ctx, source, _params, choices) => {
-  const p = player(draft, source.player);
-  const physicalTypes = new Set<string>(['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava']);
-  for (let i = 0; i + 1 < (choices?.length ?? 0); i += 2) {
-    const zoneAsk = choices![i]!;
-    const typeAsk = choices![i + 1]!;
-    if (zoneAsk.kind !== 'landscape' || typeAsk.kind !== 'option') continue;
-    if (zoneAsk.player !== source.player) continue;
-    if (!physicalTypes.has(typeAsk.option)) continue;
-    const present = new Set<string>();
-    for (const pid of alivePlayerIds(draft)) {
-      for (const l of draft.players[pid]!.lands) {
-        present.add(l.type);
-      }
-    }
-    if (present.has(typeAsk.option)) continue;
-    const idx = zoneAsk.zone;
-    if (idx < 0 || idx >= p.lands.length) continue;
-    const l = p.lands[idx]!;
-    if (l.type === typeAsk.option) continue;
-    l.type = typeAsk.option as LandType;
-    unfreezeLand(draft, ctx, source.player, idx);
-    l.flipped = false;
-    emit(ctx, { type: 'land_changed', player: source.player, zone: idx, change: 'type_changed' });
-  }
+export const swapLandsReserves: MechanicHandler = (draft, ctx, source) => {
+  queueMusicalChairsStep(draft, ctx, source, 1);
 };
 
 /** jake_2v2_card_5: каждое свое существо наносит свой ATK существу противника на линии. */

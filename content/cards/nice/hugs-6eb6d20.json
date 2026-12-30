@@ -19,23 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "effect": [
-        {
-          "op": "destroy",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          }
-        },
-        {
-          "op": "destroy",
-          "target": {
-            "kind": "choice",
-            "index": 1
-          }
-        }
-      ],
-      "text": "Уничтожь выбранное существо под твоим контролем, а затем уничтожь выбранное существо под контролем соперника в его зоне.",
+      "mechanic": "hugs_mutual_destroy",
       "targets": [
         {
           "kind": "own_creature"
@@ -43,7 +27,8 @@
         {
           "kind": "lane_opponent_creature"
         }
-      ]
+      ],
+      "text": "Уничтожь выбранное существо под твоим контролем, а затем уничтожь выбранное существо под контролем соперника в его зоне."
     }
   ]
 }

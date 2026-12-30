@@ -233,10 +233,23 @@ export const fieryCraterRemoveBurnDamage: MechanicHandler = (
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
+  const trPick = choices?.find((c): c is Extract<TargetChoice, { kind: 'token_removal' }> => c.kind === 'token_removal');
+  if (trPick && trPick.removals.length > 0) {
+    const r = trPick.removals[0]!;
+    if (r.kind !== 'creature' || !r.instanceId || r.token !== 'burn') return;
+    const inst = instance(draft, r.instanceId);
+    if ((inst.burnTokens ?? 0) <= 0) return;
+    inst.burnTokens = Math.max(0, (inst.burnTokens ?? 0) - 1);
+    emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
+    dealToCreature(draft, ctx, r.instanceId, 3, source.instanceId);
+    return;
+  }
   const pick = choices?.[0];
   if (pick && pick.kind === 'creature') {
     const inst = instance(draft, pick.instanceId);
-    if ((inst.burnTokens ?? 0) > 0) inst.burnTokens! -= 1;
+    if ((inst.burnTokens ?? 0) <= 0) return;
+    inst.burnTokens = (inst.burnTokens ?? 0) - 1;
+    emit(ctx, { type: 'burn_changed', instanceId: inst.id, cardId: inst.cardId, burnTokens: inst.burnTokens ?? 0 });
     dealToCreature(draft, ctx, pick.instanceId, 3, source.instanceId);
   }
 };

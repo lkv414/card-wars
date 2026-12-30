@@ -21,13 +21,29 @@
       "effect": {
         "op": "stat_buff",
         "target": {
-          "kind": "this_lane_creature"
+          "kind": "this_lane_own_creature"
         },
         "stat": "defense",
         "amount": 2,
         "duration": "aura"
       },
-      "text": "Существа под твоим контролем в этой зоне получают +2 к защите. Если ты контролируешь существо со словом «свинья» в названии в этой зоне, оно получает +5 к защите."
+      "text": "Существа под твоим контролем в этой зоне получают +2 к защите."
+    },
+    {
+      "kind": "passive",
+      "effect": {
+        "op": "stat_buff",
+        "target": {
+          "kind": "this_lane_own_creature"
+        },
+        "filter": {
+          "nameContains": "свинья"
+        },
+        "stat": "defense",
+        "amount": 3,
+        "duration": "aura"
+      },
+      "text": "Если ты контролируешь существо со словом «свинья» в названии в этой зоне, оно получает +5 к защите."
     }
   ]
 }

@@ -21,6 +21,7 @@ import {
   healCreature,
   healPlayer,
 } from './primitives';
+import { queuePhoenixFormStep } from './expansion/wave2f';
 import type { MechanicHandler } from './registry';
 
 function oncePerTurn(draft: Draft<MatchState>, key: string): boolean {
@@ -58,7 +59,7 @@ export const prizrachnayaPechnayaBurn: MechanicHandler = (draft, ctx, source, _p
   }
 };
 
-export const friendlyShotActions: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+export const friendlyShotActions: MechanicHandler = (draft, _ctx, source, _p, _c, payload) => {
   if (!payload?.player) return;
   const me = draft.players[source.player]!;
   const isMeOrAlly =
@@ -69,14 +70,33 @@ export const friendlyShotActions: MechanicHandler = (draft, ctx, source, _p, _c,
   const land = owner?.lands[payload.zone];
   if (!land || land.iceTokens <= 0) return;
   if (!oncePerTurn(draft, `friendly_shot:${source.player}`)) return;
-  me.actions += 1;
-  emit(ctx, { type: 'actions_changed', player: source.player, actions: me.actions });
+  me.nextTurnActionDelta = (me.nextTurnActionDelta ?? 0) + 1;
+  if (me.teamId) {
+    for (const pid of alivePlayerIds(draft)) {
+      if (pid !== source.player && draft.players[pid]?.teamId === me.teamId) {
+        draft.players[pid]!.nextTurnActionDelta = (draft.players[pid]!.nextTurnActionDelta ?? 0) + 1;
+      }
+    }
+  }
 };
 
 export const feelingFlameBurn: MechanicHandler = (draft, ctx, source, _p, choices) => {
   const pick = choices?.[0];
-  if (pick?.kind === 'creature') {
-    burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+  if (!pick || pick.kind !== 'creature') return;
+  const host = draft.instances[pick.instanceId];
+  if (!host || host.location !== 'field') return;
+  burnCreature(draft, ctx, pick.instanceId, 1, source.player);
+  const flameId = source.instanceId;
+  if (flameId) {
+    const flameInst = draft.instances[flameId];
+    if (flameInst) {
+      const p = player(draft, source.player);
+      p.discard = p.discard.filter((id) => id !== flameId);
+      flameInst.location = 'field';
+      flameInst.zone = host.zone;
+      flameInst.slot = null;
+      host.attached = [...(host.attached ?? []), flameId];
+    }
   }
 };
 
@@ -99,26 +119,7 @@ export const phoenixFireStormBurn: MechanicHandler = (draft, ctx, source) => {
 };
 
 export const phoenixFormResurrect: MechanicHandler = (draft, ctx, source) => {
-  const p = player(draft, source.player);
-  const deadCreatures = p.discard.filter((id) => ctx.catalog.getCard(draft.instances[id]!.cardId)?.type === 'creature');
-  let placed = 0;
-  for (const id of deadCreatures.slice(-2)) {
-    const emptyZone = p.zones.findIndex((z) => z.creature === null);
-    if (emptyZone < 0) break;
-    p.discard = p.discard.filter((x) => x !== id);
-    const inst = instance(draft, id);
-    inst.location = 'field';
-    inst.zone = emptyZone;
-    inst.slot = 'creature';
-    inst.damage = 0;
-    inst.flipped = false;
-    p.zones[emptyZone]!.creature = id;
-    emit(ctx, { type: 'card_moved', player: source.player, instanceId: id, fromZone: -1, toZone: emptyZone });
-    bumpCounter(draft, 'creature_entered', source.player);
-    enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: id, cardId: inst.cardId, player: source.player, zone: emptyZone });
-    placed++;
-  }
-  void placed;
+  queuePhoenixFormStep(draft, ctx, source, 1);
 };
 
 /** === 49 HERO MECHANICS === */

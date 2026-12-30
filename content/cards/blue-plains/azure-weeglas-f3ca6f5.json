@@ -19,19 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_enters_play",
-      "effect": {
-        "op": "draw_cards",
-        "target": {
-          "kind": "each_player"
-        },
-        "count": {
-          "kind": "per_played_name",
-          "matchers": [
-            "шееглаз"
-          ],
-          "amount": 1
-        }
-      },
+      "mechanic": "azure_weeglas_draw",
       "text": "Когда лазурный шееглаз входит в игру, каждый игрок берёт карту за каждое существо под своим контролем с «шееглаз» в названии."
     }
   ]

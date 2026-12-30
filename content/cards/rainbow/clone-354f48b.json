@@ -21,7 +21,8 @@
       "trigger": "on_cast",
       "mechanic": "arm_free_play",
       "params": {
-        "nameRequired": true
+        "matchAnyInPlayName": true,
+        "expires": "this_turn"
       },
       "text": "Разыграй своё следующее существо или строение бесплатно, если существо или строение с таким названием уже в игре."
     }

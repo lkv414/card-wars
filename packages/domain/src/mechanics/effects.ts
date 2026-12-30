@@ -16,6 +16,7 @@ import {
   countsAsTypes,
   conditionsHold,
   frozenPlayPermitted,
+  hasLivingSandsRestrict,
   isMuted,
   landFlipProtected,
   playRestricted,
@@ -143,8 +144,12 @@ function playFreeCard(
 ): void {
   const p = player(draft, source.player);
   const inst = instance(draft, playedId);
-  if (inst.location !== 'hand') {
+  const fromNonHand = inst.location !== 'hand';
+  if (fromNonHand) {
     bumpCounter(draft, 'non_hand_play', source.player);
+  }
+  if (card.type === 'creature' && hasLivingSandsRestrict(draft, ctx, source.player)) {
+    throw new DomainError('condition_not_met', 'cannot play creatures while Living Sands is in play');
   }
   if (card.type === 'spell' && draft.spellBansActive.some((b) => b.player === source.player && b.turn === draft.turn)) {
     throw new DomainError('spells_banned', 'spells cannot be played this turn');
@@ -161,7 +166,7 @@ function playFreeCard(
     draft.turnPlayedCardIds.push(card.id);
     bumpCounter(draft, 'spell_cast', source.player);
     if (card.landType !== 'blue') bumpCounter(draft, 'card_played_non_blue', source.player);
-    enqueueTrigger(draft, ctx, 'on_spell_cast', { instanceId: playedId, cardId: card.id, player: source.player });
+    enqueueTrigger(draft, ctx, 'on_spell_cast', { instanceId: playedId, cardId: card.id, player: source.player, fromNonHand });
     enqueueTrigger(draft, ctx, 'on_card_played', { instanceId: playedId, cardId: card.id, player: source.player, cost: 0 });
     const casts = (card.abilities ?? []).filter((a) => a.kind === 'passive' && a.trigger === 'on_cast');
     for (const ability of casts) {
@@ -1510,6 +1515,9 @@ export function noteDiscard(
     });
   }
   const discardedCard = ctx.catalog.getCard(card.cardId);
+  if (discardedCard?.type === 'creature') {
+    bumpCounter(draft, 'creature_discarded', playerId);
+  }
   const abilities = discardedCard?.abilities ?? [];
   if (!draft.players[playerId]?.eliminated) {
     for (let abilityIndex = 0; abilityIndex < abilities.length; abilityIndex += 1) {

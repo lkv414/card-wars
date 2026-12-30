@@ -25,7 +25,7 @@
           "kind": "this_creature"
         },
         "amount": {
-          "kind": "team_companion_cost"
+          "kind": "team_companion_count"
         },
         "duration": "aura"
       },

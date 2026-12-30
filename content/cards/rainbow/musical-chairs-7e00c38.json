@@ -19,42 +19,6 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "targets": [
-        {
-          "kind": "own_landscape"
-        },
-        {
-          "kind": "choose_option",
-          "options": [
-            "corn",
-            "blue",
-            "good",
-            "ice",
-            "sand",
-            "swamp",
-            "rainbow",
-            "lava"
-          ],
-          "label": "Новый тип земли (не представленный в игре)"
-        },
-        {
-          "kind": "own_landscape"
-        },
-        {
-          "kind": "choose_option",
-          "options": [
-            "corn",
-            "blue",
-            "good",
-            "ice",
-            "sand",
-            "swamp",
-            "rainbow",
-            "lava"
-          ],
-          "label": "Новый тип второй земли"
-        }
-      ],
       "mechanic": "swap_lands_reserves",
       "text": "Замени до 2 своих земель на те, что не участвуют в игре."
     }

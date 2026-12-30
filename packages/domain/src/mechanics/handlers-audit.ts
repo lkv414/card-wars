@@ -342,23 +342,7 @@ export const reaperDiscardAndMoveLaneCreature: MechanicHandler = (
   }
   const creaturePick = choices?.find((c): c is Extract<TargetChoice, { kind: 'creature' }> => c.kind === 'creature');
   if (creaturePick) {
-    const inst = instance(draft, creaturePick.instanceId);
-    const ctrlP = draft.players[inst.controller];
-    if (ctrlP && !ctrlP.eliminated && inst.location === 'field' && inst.zone !== null) {
-      for (const destZ of [inst.zone - 1, inst.zone + 1]) {
-        if (destZ >= 0 && destZ < ctrlP.zones.length && !ctrlP.zones[destZ]!.creature) {
-          const fromZ = inst.zone;
-          ctrlP.zones[fromZ]!.creature = null;
-          inst.zone = destZ;
-          inst.movedThisTurn = true;
-          ctrlP.zones[destZ]!.creature = inst.id;
-          emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: destZ });
-          bumpCounter(draft, 'line_change', inst.controller);
-          enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: inst.controller, zone: destZ });
-          break;
-        }
-      }
-    }
+    queueShiftCreatureAdjacent(draft, ctx, source, creaturePick.instanceId, 'Жнец');
     return;
   }
   const sZone = sourceZone(draft, source);
@@ -1144,19 +1128,72 @@ export const bombHealOrDamageIfFourDamage: MechanicHandler = (
 /** Браслет дружбы (fiona_card_7) */
 export const swapDamage: MechanicHandler = (
   draft: Draft<MatchState>,
-  _ctx: Ctx,
-  _source: EffectSource,
+  ctx: Ctx,
+  source: EffectSource,
   _params: Record<string, unknown> | undefined,
   choices: TargetChoice[] | undefined,
 ): void => {
   const pickA = choices?.[0];
   const pickB = choices?.[1];
   if (!pickA || !pickB || pickA.kind !== 'creature' || pickB.kind !== 'creature') return;
+  if (pickA.instanceId === pickB.instanceId) return;
   const instA = instance(draft, pickA.instanceId);
   const instB = instance(draft, pickB.instanceId);
-  const temp = instA.damage;
-  instA.damage = instB.damage;
-  instB.damage = temp;
+  const total = instA.damage + instB.damage;
+  if (total === 0) return;
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: source.instanceId,
+    cardId: source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null,
+    abilityIndex: 0,
+    syntheticTitle: 'Браслет дружбы',
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'damage_distribution',
+          mode: 'reassign',
+          label: `Распредели ${total} урона между выбранными существами`,
+        },
+      ],
+      mechanic: 'swap_damage_apply_step',
+      params: { a: pickA.instanceId, b: pickB.instanceId },
+      text: 'Поменяй любое количество урона между двумя существами под твоим контролем.',
+    },
+  });
+};
+
+export const swapDamageApplyStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  _source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const aId = params?.a as string | undefined;
+  const bId = params?.b as string | undefined;
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'amounts' }> => c.kind === 'amounts');
+  if (!aId || !bId || !pick || pick.values.length !== 2) return;
+  const instA = draft.instances[aId];
+  const instB = draft.instances[bId];
+  if (!instA || !instB || instA.location !== 'field' || instB.location !== 'field') return;
+  const total = instA.damage + instB.damage;
+  const va = pick.values[0]!;
+  const vb = pick.values[1]!;
+  if (va < 0 || vb < 0 || !Number.isInteger(va) || !Number.isInteger(vb) || va + vb !== total) return;
+  const prevA = instA.damage;
+  const prevB = instB.damage;
+  instA.damage = va;
+  instB.damage = vb;
+  if (va < prevA) {
+    emit(ctx, { type: 'creature_healed', instanceId: aId, amount: prevA - va });
+    enqueueTrigger(draft, ctx, 'on_heal', { player: instA.controller, instanceId: aId, amount: prevA - va });
+  }
+  if (vb < prevB) {
+    emit(ctx, { type: 'creature_healed', instanceId: bId, amount: prevB - vb });
+    enqueueTrigger(draft, ctx, 'on_heal', { player: instB.controller, instanceId: bId, amount: prevB - vb });
+  }
 };
 
 /** Хлопковый король: пассивная аура защиты хлопковым (tree_trunks_card_4) */

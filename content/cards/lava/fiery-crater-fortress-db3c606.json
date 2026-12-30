@@ -22,7 +22,16 @@
       "mechanic": "fiery_crater_remove_burn_damage",
       "targets": [
         {
-          "kind": "any_creature"
+          "kind": "token_removal",
+          "tokenRemoval": {
+            "mode": "exact_k",
+            "tokenTypes": [
+              "burn"
+            ],
+            "min": 1,
+            "max": 1
+          },
+          "label": "Сбрось 1 жетон ожога с существа"
         }
       ],
       "text": "Сбрось жетон ожога с существа и ФЛЮП >>> Нанеси 3 урона тому существу."

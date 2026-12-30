@@ -248,15 +248,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "redistribute_damage_between_two",
-        "targets": [
-          {
-            "kind": "own_creature"
-          },
-          {
-            "kind": "own_creature"
-          }
-        ],
+        "mechanic": "ancient_comet_coinflip",
         "text": "Подкинь монету. Если тебе выпал орёл, нанеси 2 урона всем существам под твоим контролем. Если тебе выпала решка, все существа под твоим контролем получают +2 к атаке в этом ходу."
       }
     ],
@@ -668,19 +660,7 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "effect": {
-          "op": "draw_cards",
-          "target": {
-            "kind": "each_player"
-          },
-          "count": {
-            "kind": "per_played_name",
-            "matchers": [
-              "шееглаз"
-            ],
-            "amount": 1
-          }
-        },
+        "mechanic": "azure_weeglas_draw",
         "text": "Когда лазурный шееглаз входит в игру, каждый игрок берёт карту за каждое существо под своим контролем с «шееглаз» в названии."
       }
     ],
@@ -841,13 +821,7 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "optional": true,
-        "effect": {
-          "op": "remove_token",
-          "target": {
-            "kind": "adjacent_own_land"
-          }
-        },
+        "mechanic": "banshee_remove_adjacent_token",
         "text": "Когда принцесса банши входит в игру, можешь сбросить любой жетон с соседней земли."
       }
     ],
@@ -867,13 +841,7 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "optional": true,
-        "effect": {
-          "op": "remove_token",
-          "target": {
-            "kind": "adjacent_own_land"
-          }
-        },
+        "mechanic": "banshee_remove_adjacent_token",
         "text": "Когда королева банши входит в игру, можешь сбросить любой жетон с соседней земли."
       }
     ],
@@ -1232,7 +1200,21 @@
       {
         "kind": "passive",
         "mechanic": "beetroot_attack_and_draw",
-        "text": "Битрот получает +1 к атаке за каждую карту на твоей руке. Когда битрот побеждает существо, возьми 1 карту."
+        "text": "Битрот получает +1 к атаке за каждую карту на твоей руке."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_death",
+        "conditions": [
+          {
+            "kind": "if_payload_killer_self"
+          }
+        ],
+        "effect": {
+          "op": "draw_cards",
+          "count": 1
+        },
+        "text": "Когда битрот побеждает существо, возьми 1 карту."
       }
     ],
     "deckSet": "3Л"
@@ -1587,16 +1569,8 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
-        "effect": {
-          "op": "gain_actions",
-          "amount": 1
-        },
-        "text": "Когда лавинопард метели входит в игру, возьми 2 карты, если другой игрок не заморозит одну землю под своим контролем.",
-        "conditions": [
-          {
-            "kind": "while_lane_empty_opponent"
-          }
-        ]
+        "mechanic": "blizzard_leopard_tax",
+        "text": "Когда лавинопард метели входит в игру, возьми 2 карты, если другой игрок не заморозит одну землю под своим контролем."
       }
     ]
   },
@@ -1718,22 +1692,14 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "on_creature_attacked",
-        "conditions": [
-          {
-            "kind": "if_payload_zone_own_creature"
-          }
-        ],
         "effect": {
-          "op": "stat_buff",
+          "op": "damage_bonus",
           "target": {
-            "kind": "this_lane_own_creature"
+            "kind": "this_lane_opponent_creature"
           },
-          "stat": "attack",
-          "amount": 1,
-          "duration": "permanent"
+          "amount": 1
         },
-        "text": "Каждый раз когда твоё существо в этой зоне атакуют, оно получает +1 к атаке."
+        "text": "Каждый раз когда существо под контролем соперника в этой зоне получает урон, увеличьте его на 1."
       }
     ]
   },
@@ -2010,7 +1976,10 @@
           "duration": "this_turn",
           "modifier": {
             "op": "attack_mod",
-            "amount": 1,
+            "amount": {
+              "kind": "payload_count",
+              "amount": 1
+            },
             "target": {
               "kind": "this_creature"
             }
@@ -2787,65 +2756,7 @@
       {
         "kind": "passive",
         "trigger": "start_of_turn",
-        "targets": [
-          {
-            "kind": "choose_option",
-            "options": [
-              "discard",
-              "destroy"
-            ],
-            "label": "Сбрось 2 карты или уничтожь Рубленный стейк"
-          },
-          {
-            "kind": "own_hand_card"
-          },
-          {
-            "kind": "own_hand_card"
-          }
-        ],
-        "effect": [
-          {
-            "op": "discard_chosen",
-            "card": {
-              "kind": "choice",
-              "index": 1
-            },
-            "conditions": [
-              {
-                "kind": "if_option",
-                "index": 0,
-                "option": "discard"
-              }
-            ]
-          },
-          {
-            "op": "discard_chosen",
-            "card": {
-              "kind": "choice",
-              "index": 2
-            },
-            "conditions": [
-              {
-                "kind": "if_option",
-                "index": 0,
-                "option": "discard"
-              }
-            ]
-          },
-          {
-            "op": "destroy",
-            "target": {
-              "kind": "this_creature"
-            },
-            "conditions": [
-              {
-                "kind": "if_option",
-                "index": 0,
-                "option": "destroy"
-              }
-            ]
-          }
-        ],
+        "mechanic": "butcher_steak_upkeep",
         "text": "В начале твоего хода (после того как ты взял карту во второй фазе хода) сбрось 2 карты или уничтожь антрекота-мясника."
       }
     ],
@@ -3211,14 +3122,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "effect": {
-          "op": "heal",
-          "target": {
-            "kind": "choice",
-            "index": 0
-          },
-          "amount": 3
-        },
+        "mechanic": "champions_emblem_heal",
         "targets": [
           {
             "kind": "any_creature"
@@ -3538,7 +3442,8 @@
         "trigger": "on_cast",
         "mechanic": "arm_free_play",
         "params": {
-          "nameRequired": true
+          "matchAnyInPlayName": true,
+          "expires": "this_turn"
         },
         "text": "Разыграй своё следующее существо или строение бесплатно, если существо или строение с таким названием уже в игре."
       }
@@ -3627,18 +3532,24 @@
     "abilities": [
       {
         "kind": "passive",
-        "trigger": "on_companion_event",
+        "trigger": "on_spell_cast",
         "oncePerTurn": true,
         "conditions": [
           {
             "kind": "if_payload_land_type",
             "landType": "rainbow"
+          },
+          {
+            "kind": "if_payload_ally"
           }
         ],
         "mechanic": "arm_free_play",
         "params": {
+          "cardType": "spell",
           "landType": "rainbow",
-          "costFromPayload": true
+          "exactCostFromPayload": true,
+          "forPartner": true,
+          "expires": "this_turn"
         },
         "text": "Первый раз, когда ты или твой напарник разыгрываете радужное заклинание в свой ход, твой напарник может разыграть бесплатно радужное заклинание с той же стоимостью."
       }
@@ -5283,13 +5194,16 @@
     "abilities": [
       {
         "kind": "passive",
-        "effect": {
-          "op": "damage_bonus",
-          "target": {
-            "kind": "this_lane_opponent_creature"
+        "trigger": "on_leave_play",
+        "conditions": [
+          {
+            "kind": "if_payload_other"
           },
-          "amount": 1
-        },
+          {
+            "kind": "if_payload_zone_matches_self"
+          }
+        ],
+        "mechanic": "cozy_kiln_burn_owner",
         "text": "Когда горящее существо под контролем соперника в этой зоне покидает игру, подожги владельца того существа. (В начале своего хода он получает 1 урон за каждый жетон ожога.)"
       }
     ]
@@ -6279,13 +6193,16 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "each_draw_creature_of_type",
+        "mechanic": "dark_deal_steal",
         "targets": [
           {
-            "kind": "any_player"
+            "kind": "own_creature"
           },
           {
-            "kind": "own_landscape"
+            "kind": "any_player",
+            "filter": {
+              "excludeSelf": true
+            }
           }
         ],
         "text": "Уничтожь существо под твоим контролем. Раскрой верхнюю карту с колоды другого игрока. Она теряет свой тип земли и становится радужной картой. Ты можешь разыграть её бесплатно."
@@ -6867,7 +6784,7 @@
             "kind": "this_creature"
           },
           "amount": {
-            "kind": "team_companion_cost"
+            "kind": "team_companion_count"
           },
           "duration": "aura"
         },
@@ -7296,10 +7213,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "effect": {
-          "op": "gain_actions",
-          "amount": 2
-        },
+        "mechanic": "energy_potion_next_turn",
         "text": "Получи 2 действия в твой следующий ход."
       }
     ],
@@ -7488,26 +7402,7 @@
       {
         "kind": "passive",
         "trigger": "start_of_turn",
-        "optional": true,
-        "effect": [
-          {
-            "op": "reveal_deck_top",
-            "count": 1
-          },
-          {
-            "op": "resolve_revealed",
-            "target": {
-              "kind": "choice",
-              "index": 0
-            },
-            "to": "deck_bottom"
-          }
-        ],
-        "targets": [
-          {
-            "kind": "revealed_card"
-          }
-        ],
+        "mechanic": "eye_guy_scry",
         "text": "В начале твоего хода посмотри верхнюю карту своей колоды. Ты можешь положить её под низ колоды."
       }
     ],
@@ -7583,13 +7478,19 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "mechanic": "charlie_bike_for_two",
+        "mechanic": "family_feast_draw",
         "targets": [
           {
-            "kind": "own_creature"
+            "kind": "any_player",
+            "filter": {
+              "excludeSelf": true
+            }
           },
           {
-            "kind": "any_player"
+            "kind": "own_landscape",
+            "filter": {
+              "flipped": false
+            }
           }
         ],
         "text": "Выбери другого игрока и землю под твоим контролем. Возьми 1 карту за каждое его существо, которое соответствует той земле."
@@ -7859,7 +7760,16 @@
         "mechanic": "fiery_crater_remove_burn_damage",
         "targets": [
           {
-            "kind": "any_creature"
+            "kind": "token_removal",
+            "tokenRemoval": {
+              "mode": "exact_k",
+              "tokenTypes": [
+                "burn"
+              ],
+              "min": 1,
+              "max": 1
+            },
+            "label": "Сбрось 1 жетон ожога с существа"
           }
         ],
         "text": "Сбрось жетон ожога с существа и ФЛЮП >>> Нанеси 3 урона тому существу."
@@ -11264,23 +11174,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "effect": [
-          {
-            "op": "destroy",
-            "target": {
-              "kind": "choice",
-              "index": 0
-            }
-          },
-          {
-            "op": "destroy",
-            "target": {
-              "kind": "choice",
-              "index": 1
-            }
-          }
-        ],
-        "text": "Уничтожь выбранное существо под твоим контролем, а затем уничтожь выбранное существо под контролем соперника в его зоне.",
+        "mechanic": "hugs_mutual_destroy",
         "targets": [
           {
             "kind": "own_creature"
@@ -11288,7 +11182,8 @@
           {
             "kind": "lane_opponent_creature"
           }
-        ]
+        ],
+        "text": "Уничтожь выбранное существо под твоим контролем, а затем уничтожь выбранное существо под контролем соперника в его зоне."
       }
     ],
     "deckSet": "2v2"
@@ -12016,23 +11911,13 @@
     "abilities": [
       {
         "kind": "passive",
-        "effect": {
-          "op": "stat_buff",
-          "target": {
-            "kind": "this_creature"
-          },
-          "stat": "attack",
-          "amount": 0,
-          "duration": "aura",
-          "multiplier": 2,
-          "conditions": [
-            {
-              "kind": "while_effective_def_at_most",
-              "max": 3,
-              "scope": "self"
-            }
-          ]
-        },
+        "trigger": "on_enters_play",
+        "conditions": [
+          {
+            "kind": "if_payload_other"
+          }
+        ],
+        "mechanic": "iron_nanny_buff",
         "text": "Когда другое существо с атакой 3 или меньше входит в игру, положи +2 к атаке на железную няню."
       }
     ],
@@ -12583,7 +12468,12 @@
         "trigger": "on_spell_cast",
         "optional": true,
         "mechanic": "copy_spell",
-        "text": "Когда ты разыгрываешь заклинание не с руки, ты можешь применить его эффекты второй раз. (Ты можешь выбрать другую цель.)"
+        "text": "Когда ты разыгрываешь заклинание не с руки, ты можешь применить его эффекты второй раз. (Ты можешь выбрать другую цель.)",
+        "conditions": [
+          {
+            "kind": "if_payload_non_hand"
+          }
+        ]
       }
     ],
     "deckSet": "КИКСТАРТЕР"
@@ -14291,42 +14181,6 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "targets": [
-          {
-            "kind": "own_landscape"
-          },
-          {
-            "kind": "choose_option",
-            "options": [
-              "corn",
-              "blue",
-              "good",
-              "ice",
-              "sand",
-              "swamp",
-              "rainbow",
-              "lava"
-            ],
-            "label": "Новый тип земли (не представленный в игре)"
-          },
-          {
-            "kind": "own_landscape"
-          },
-          {
-            "kind": "choose_option",
-            "options": [
-              "corn",
-              "blue",
-              "good",
-              "ice",
-              "sand",
-              "swamp",
-              "rainbow",
-              "lava"
-            ],
-            "label": "Новый тип второй земли"
-          }
-        ],
         "mechanic": "swap_lands_reserves",
         "text": "Замени до 2 своих земель на те, что не участвуют в игре."
       }
@@ -14536,31 +14390,13 @@
       {
         "kind": "active",
         "cost": 0,
-        "effect": [
-          {
-            "op": "play_from_discard",
-            "target": {
-              "kind": "choice",
-              "index": 0
-            },
-            "destination": {
-              "kind": "choice",
-              "index": 1
-            },
-            "match": {
-              "maxCost": 0
-            }
-          }
-        ],
+        "mechanic": "neuromancer_play_and_banish",
         "targets": [
           {
             "kind": "own_discard_card",
             "filter": {
               "maxCost": 0
             }
-          },
-          {
-            "kind": "own_landscape"
           }
         ],
         "text": "ФЛЮП >>> Разыграй карту стоимостью 0 из твоего сброса. В конце хода, удали её из игры."
@@ -15103,13 +14939,13 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "text": "Верни на руку выбранное существо, которым ты владеешь, разыграй его бесплатно.",
+        "mechanic": "overboard_bounce_free_play",
         "targets": [
           {
             "kind": "any_creature"
           }
         ],
-        "mechanic": "return_cost_actions"
+        "text": "Верни на руку выбранное существо, которым ты владеешь, разыграй его бесплатно."
       }
     ],
     "deckSet": "2v2"
@@ -15914,13 +15750,29 @@
         "effect": {
           "op": "stat_buff",
           "target": {
-            "kind": "this_lane_creature"
+            "kind": "this_lane_own_creature"
           },
           "stat": "defense",
           "amount": 2,
           "duration": "aura"
         },
-        "text": "Существа под твоим контролем в этой зоне получают +2 к защите. Если ты контролируешь существо со словом «свинья» в названии в этой зоне, оно получает +5 к защите."
+        "text": "Существа под твоим контролем в этой зоне получают +2 к защите."
+      },
+      {
+        "kind": "passive",
+        "effect": {
+          "op": "stat_buff",
+          "target": {
+            "kind": "this_lane_own_creature"
+          },
+          "filter": {
+            "nameContains": "свинья"
+          },
+          "stat": "defense",
+          "amount": 3,
+          "duration": "aura"
+        },
+        "text": "Если ты контролируешь существо со словом «свинья» в названии в этой зоне, оно получает +5 к защите."
       }
     ],
     "deckSet": "ПРОМО"
@@ -16147,14 +15999,14 @@
       {
         "kind": "active",
         "cost": 0,
-        "oncePerTurn": true,
-        "mechanic": "swap_creatures",
+        "maxUsesPerTurn": 1,
+        "mechanic": "plains_drifter_swap",
         "targets": [
           {
-            "kind": "own_creature"
-          },
-          {
-            "kind": "own_creature"
+            "kind": "own_creature",
+            "filter": {
+              "excludeSelf": true
+            }
           }
         ],
         "text": "Один раз за ход ты можешь поменяться зонами с другим своим существом. Оба существа получают +1 к атаке в этот ход."
@@ -16199,7 +16051,7 @@
         "params": {
           "flipLand": true
         },
-        "text": "Когда Мясной поп-десант вступает в игру, перемести его на пустую землю, затем переверни эту землю лицом вниз."
+        "text": "Когда пухлый арашютист входит в игру, перемести его на любую пустую землю, а затем переверни эту землю лицевой стороной вниз."
       },
       {
         "kind": "passive",
@@ -16211,7 +16063,19 @@
           },
           "flag": "cannotReplace"
         },
-        "text": "Когда Мясной поп-десант вступает в игру, перемести его на пустую землю, затем переверни эту землю лицом вниз."
+        "text": "Его нельзя заменить."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_leave_play",
+        "effect": {
+          "op": "flip_land",
+          "target": {
+            "kind": "linked_land"
+          },
+          "down": false
+        },
+        "text": "Когда пухлый арашютист выходит из игры, переверни эту землю лицевой стороной вверх."
       }
     ]
   },
@@ -17165,19 +17029,7 @@
       {
         "kind": "passive",
         "trigger": "start_of_turn",
-        "conditions": [
-          {
-            "kind": "while_opponents_hand_at_least",
-            "min": 4
-          }
-        ],
-        "effect": {
-          "op": "deal_damage",
-          "target": {
-            "kind": "each_opponent_player"
-          },
-          "amount": 2
-        },
+        "mechanic": "quadronin_damage",
         "text": "В начале твоего хода, нанеси 2 урона каждому сопернику с 4 или больше картами на руке."
       }
     ],
@@ -18071,32 +17923,16 @@
     "abilities": [
       {
         "kind": "active",
+        "cost": 0,
+        "conditions": [
+          {
+            "kind": "while_zone_has_creature"
+          }
+        ],
         "additionalCost": {
           "destroySelf": true
         },
-        "effect": [
-          {
-            "op": "return_to_owner",
-            "target": {
-              "kind": "this_lane_own_creature"
-            }
-          },
-          {
-            "op": "play_from_hand",
-            "target": {
-              "kind": "choice",
-              "index": 0
-            },
-            "destination": {
-              "kind": "this_lane_land"
-            }
-          }
-        ],
-        "targets": [
-          {
-            "kind": "own_hand_card"
-          }
-        ],
+        "mechanic": "sand_castle_bounce_replay",
         "text": "Уничтожь песчаный замок >>> Верни твоё существо в этой зоне на руку, разыграй его бесплатно."
       }
     ],
@@ -18116,24 +17952,21 @@
       {
         "kind": "passive",
         "trigger": "on_enters_play",
+        "mechanic": "sand_crab_cutter_damage",
+        "text": "Песчаный краб резак наносит 2 урона существу в этой зоне, за каждое существо, которое вошло в игру в соседнюю зону в этом ходу."
+      },
+      {
+        "kind": "passive",
+        "trigger": "on_enters_play",
         "conditions": [
           {
             "kind": "if_payload_other"
           },
           {
-            "kind": "while_own_turn"
-          },
-          {
             "kind": "if_payload_zone_adjacent"
           }
         ],
-        "effect": {
-          "op": "deal_damage",
-          "target": {
-            "kind": "triggering_instance"
-          },
-          "amount": 2
-        },
+        "mechanic": "sand_crab_cutter_damage",
         "text": "Песчаный краб резак наносит 2 урона существу в этой зоне, за каждое существо, которое вошло в игру в соседнюю зону в этом ходу."
       }
     ],
@@ -18515,13 +18348,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "effect": {
-          "op": "draw_cards",
-          "count": {
-            "kind": "per_distinct_lands",
-            "amount": 1
-          }
-        },
+        "mechanic": "sandbox_play_draw",
         "text": "Возьми 1 карту за каждое существо в игре с уникальным типом земли."
       }
     ]
@@ -19068,29 +18895,12 @@
       {
         "kind": "passive",
         "trigger": "start_of_battle_phase",
-        "optional": true,
-        "pendingFor": "payload_partner",
         "conditions": [
           {
             "kind": "if_payload_ally"
-          },
-          {
-            "kind": "if_payload_other"
-          },
-          {
-            "kind": "while_counter_at_least",
-            "counter": "cards_drawn",
-            "scope": "teammate",
-            "min": 3
           }
         ],
-        "effect": {
-          "op": "draw_cards",
-          "target": {
-            "kind": "payload_partner"
-          },
-          "count": 1
-        },
+        "mechanic": "shared_contribution_draw",
         "text": "В начале фазы атаки твоего или напарника, если ты или твой напарник взял 3 или больше карт в этот ход, твой напарник может взять 1 карту."
       }
     ],
@@ -21350,8 +21160,8 @@
           "op": "draw_cards",
           "count": {
             "kind": "per_counter",
-            "counter": "creature_died",
-            "scope": "all",
+            "counter": "creature_discarded",
+            "scope": "own",
             "amount": 1
           }
         },
@@ -21437,74 +21247,7 @@
       {
         "kind": "passive",
         "trigger": "on_cast",
-        "targets": [
-          {
-            "kind": "choose_option",
-            "options": [
-              "own",
-              "opponent",
-              "both",
-              "skip"
-            ],
-            "label": "Поменять местами строения: свои / противника / обе пары / пропустить"
-          },
-          {
-            "kind": "own_building"
-          },
-          {
-            "kind": "own_building"
-          },
-          {
-            "kind": "opponent_building"
-          },
-          {
-            "kind": "opponent_building"
-          }
-        ],
-        "effect": [
-          {
-            "op": "swap_field_cards",
-            "a": {
-              "kind": "choice",
-              "index": 1
-            },
-            "b": {
-              "kind": "choice",
-              "index": 2
-            },
-            "conditions": [
-              {
-                "kind": "if_option",
-                "index": 0,
-                "options": [
-                  "own",
-                  "both"
-                ]
-              }
-            ]
-          },
-          {
-            "op": "swap_field_cards",
-            "a": {
-              "kind": "choice",
-              "index": 3
-            },
-            "b": {
-              "kind": "choice",
-              "index": 4
-            },
-            "conditions": [
-              {
-                "kind": "if_option",
-                "index": 0,
-                "options": [
-                  "opponent",
-                  "both"
-                ]
-              }
-            ]
-          }
-        ],
+        "mechanic": "tax_reduction_move_buildings",
         "text": "Можешь переместить каждое здание под твоим контролем на любую зону под контролем. Можешь перестить каждое здание под контролем соперника на любую зону под его контролем."
       }
     ],

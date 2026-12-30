@@ -76,6 +76,7 @@ import {
   breakNewGround,
   breakNewGroundFlipStep,
   breakNewGroundMoveStep,
+  swapDamageApplyStep,
 } from './handlers-audit';
 import { EXPANSION_MECHANICS } from './expansion';
 import { HERO_AND_PASSIVE_EXPANSION_MECHANICS } from './heroes-expansion';
@@ -197,6 +198,7 @@ export const MECHANICS: Record<string, MechanicHandler> = {
   heal_or_damage_lane: healOrDamageLane,
   bomb_heal_or_damage_if_four_damage: bombHealOrDamageIfFourDamage,
   swap_damage: swapDamage,
+  swap_damage_apply_step: swapDamageApplyStep,
   cotton_king_def_aura: cottonKingDefAura,
   cotton_fort_lane_buff: cottonFortLaneBuff,
   mint_ice_cream_spell_and_ability_immunity: mintIceCreamSpellAndAbilityImmunity,

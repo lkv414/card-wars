@@ -19,14 +19,14 @@
     {
       "kind": "active",
       "cost": 0,
-      "oncePerTurn": true,
-      "mechanic": "swap_creatures",
+      "maxUsesPerTurn": 1,
+      "mechanic": "plains_drifter_swap",
       "targets": [
         {
-          "kind": "own_creature"
-        },
-        {
-          "kind": "own_creature"
+          "kind": "own_creature",
+          "filter": {
+            "excludeSelf": true
+          }
         }
       ],
       "text": "Один раз за ход ты можешь поменяться зонами с другим своим существом. Оба существа получают +1 к атаке в этот ход."

@@ -19,7 +19,21 @@
     {
       "kind": "passive",
       "mechanic": "beetroot_attack_and_draw",
-      "text": "Битрот получает +1 к атаке за каждую карту на твоей руке. Когда битрот побеждает существо, возьми 1 карту."
+      "text": "Битрот получает +1 к атаке за каждую карту на твоей руке."
+    },
+    {
+      "kind": "passive",
+      "trigger": "on_death",
+      "conditions": [
+        {
+          "kind": "if_payload_killer_self"
+        }
+      ],
+      "effect": {
+        "op": "draw_cards",
+        "count": 1
+      },
+      "text": "Когда битрот побеждает существо, возьми 1 карту."
     }
   ]
 }

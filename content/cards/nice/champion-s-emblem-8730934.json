@@ -19,14 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "effect": {
-        "op": "heal",
-        "target": {
-          "kind": "choice",
-          "index": 0
-        },
-        "amount": 3
-      },
+      "mechanic": "champions_emblem_heal",
       "targets": [
         {
           "kind": "any_creature"

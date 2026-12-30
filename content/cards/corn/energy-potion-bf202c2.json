@@ -19,10 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "effect": {
-        "op": "gain_actions",
-        "amount": 2
-      },
+      "mechanic": "energy_potion_next_turn",
       "text": "Получи 2 действия в твой следующий ход."
     }
   ]

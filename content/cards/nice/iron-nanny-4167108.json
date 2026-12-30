@@ -18,23 +18,13 @@
   "abilities": [
     {
       "kind": "passive",
-      "effect": {
-        "op": "stat_buff",
-        "target": {
-          "kind": "this_creature"
-        },
-        "stat": "attack",
-        "amount": 0,
-        "duration": "aura",
-        "multiplier": 2,
-        "conditions": [
-          {
-            "kind": "while_effective_def_at_most",
-            "max": 3,
-            "scope": "self"
-          }
-        ]
-      },
+      "trigger": "on_enters_play",
+      "conditions": [
+        {
+          "kind": "if_payload_other"
+        }
+      ],
+      "mechanic": "iron_nanny_buff",
       "text": "Когда другое существо с атакой 3 или меньше входит в игру, положи +2 к атаке на железную няню."
     }
   ]

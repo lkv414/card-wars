@@ -816,14 +816,16 @@ export function conditionsHold(
         if (opposite && draft.players[opposite.player]!.zones[opposite.zone]?.creature) return false;
         break;
       }
+      case 'if_payload_non_hand':
+        if (!payload?.fromNonHand) return false;
+        break;
       case 'while_own_creature_on_land_type': {
         const found = p.zones.some((zone) => {
           const id = zone.creature;
           if (!id) return false;
           const inst = instance(draft, id);
-          if (inst.zone === null) return false;
-          const l = p.lands[inst.zone]!;
-          return !l.flipped && l.type === cond.landType;
+          const card = ctx.catalog.getCard(inst.cardId);
+          return card?.landType === cond.landType || countsAsTypes(draft, ctx, id).includes(cond.landType);
         });
         if (!found) return false;
         break;
@@ -1322,6 +1324,15 @@ export function resolveStatAmount(
       }
       return total;
     }
+    case 'team_companion_count': {
+      let count = 0;
+      for (const pid of [source.player, ...teammatesOf(draft, source.player)]) {
+        if (draft.players[pid]!.companion) count += 1;
+      }
+      return count;
+    }
+    case 'payload_count':
+      return (payload?.count ?? 1) * amount.amount;
     case 'lives_ladder': {
       const lives = teamOf(draft, source.player)
         ? teamOf(draft, source.player)!.lives
@@ -1869,6 +1880,41 @@ export function playRestricted(
     if (cost <= effect.maxCost) return true;
   }
   return false;
+}
+
+/** Whether `playerId` controls an unmuted creature with `living_sands_taunt_and_restrict`. */
+export function hasLivingSandsRestrict(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): boolean {
+  const p = draft.players[playerId];
+  if (!p || p.eliminated) return false;
+  const muted = mutedInstanceIds(draft, ctx);
+  return p.zones.some((z) => {
+    const cid = z.creature;
+    if (!cid || muted.has(cid)) return false;
+    return Boolean(ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'living_sands_taunt_and_restrict'));
+  });
+}
+
+/** Find an unmuted Living Sands creature controlled by `playerId`, if any. */
+export function livingSandsTauntId(
+  draft: MatchState,
+  ctx: Pick<Ctx, 'config' | 'catalog'>,
+  playerId: PlayerId,
+): string | null {
+  const p = draft.players[playerId];
+  if (!p || p.eliminated) return null;
+  const muted = mutedInstanceIds(draft, ctx);
+  for (const z of p.zones) {
+    const cid = z.creature;
+    if (!cid || muted.has(cid)) continue;
+    if (ctx.catalog.getCard(draft.instances[cid]!.cardId)?.abilities?.some((a) => a.mechanic === 'living_sands_taunt_and_restrict')) {
+      return cid;
+    }
+  }
+  return null;
 }
 
 /**

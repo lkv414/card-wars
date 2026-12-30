@@ -1,3 +1,4 @@
+import { WAVE2F_MECHANICS } from './wave2f';
 import type { MechanicHandler } from '../registry';
 import {
   ashCloudSplashDamage,
@@ -563,4 +564,5 @@ export const EXPANSION_MECHANICS: Record<string, MechanicHandler> = {
   wizard_tower_spell_damage: wizardTowerSpellDamage,
   x_ray_vision_play: xRayVisionPlay,
   young_scholar_draw_per_damage: youngScholarDrawPerDamage,
+  ...WAVE2F_MECHANICS,
 };

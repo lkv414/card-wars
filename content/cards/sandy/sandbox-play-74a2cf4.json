@@ -19,13 +19,7 @@
     {
       "kind": "passive",
       "trigger": "on_cast",
-      "effect": {
-        "op": "draw_cards",
-        "count": {
-          "kind": "per_distinct_lands",
-          "amount": 1
-        }
-      },
+      "mechanic": "sandbox_play_draw",
       "text": "Возьми 1 карту за каждое существо в игре с уникальным типом земли."
     }
   ]

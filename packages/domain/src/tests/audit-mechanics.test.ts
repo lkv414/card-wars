@@ -111,9 +111,16 @@ describe('Audited Mechanics Unit Tests', () => {
         { kind: 'creature', instanceId: c2 },
       ], undefined, P1);
     });
+    expect(ctx.frame.queue.length).toBe(1);
+    expect(ctx.frame.queue[0]!.syntheticAbility?.mechanic).toBe('swap_damage_apply_step');
+    const applied = produce(next, (draft) => {
+      runMechanic(draft, ctx, 'swap_damage_apply_step', source, { a: c1, b: c2 }, [
+        { kind: 'amounts', values: [7, 2] },
+      ], undefined, P1);
+    });
 
-    expect(next.instances[c1]!.damage).toBe(7);
-    expect(next.instances[c2]!.damage).toBe(2);
+    expect(applied.instances[c1]!.damage).toBe(7);
+    expect(applied.instances[c2]!.damage).toBe(2);
   });
 
   it('explosive_dude_cleave: deals damage to opponent creature and adjacent opponent creatures', () => {
@@ -497,8 +504,14 @@ describe('Audited Mechanics Unit Tests', () => {
 
     const { ctx } = createTestCtx();
     const source: EffectSource = { player: P1, instanceId: paraId };
-    const next = produce(s, (draft) => {
+    const queued = produce(s, (draft) => {
       runMechanic(draft, ctx, 'enter_move_to_empty', source, undefined, undefined, undefined, P1);
+    });
+    expect(ctx.frame.queue[0]!.syntheticAbility?.mechanic).toBe('enter_move_to_empty_step');
+    const next = produce(queued, (draft) => {
+      runMechanic(draft, ctx, 'enter_move_to_empty_step', source, undefined, [
+        { kind: 'landscape', player: P2, zone: 1 },
+      ], undefined, P1);
     });
 
     // P1 zone 0 should now be empty

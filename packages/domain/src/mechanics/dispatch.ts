@@ -1014,9 +1014,13 @@ export function pendingDamageDistribution(
             e.op === 'distribute_damage' || e.op === 'redistribute_damage',
         );
   if (!effect) {
-    const ownCreatures = state.players[pending.player]?.zones
+    const pairTargets =
+      typeof ability.params?.a === 'string' && typeof ability.params?.b === 'string'
+        ? [ability.params.a, ability.params.b].filter((id) => state.instances[id]?.location === 'field')
+        : null;
+    const ownCreatures = pairTargets ?? (state.players[pending.player]?.zones
       .map((z) => z.creature)
-      .filter((id): id is string => id !== null) ?? [];
+      .filter((id): id is string => id !== null) ?? []);
     return {
       mode: ask.mode ?? 'reassign',
       targetIds: ownCreatures,

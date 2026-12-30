@@ -262,16 +262,14 @@ describe('sprint 3 mechanics completeness', () => {
     sNeuro.instances[discSpell]!.location = 'discard';
     sNeuro.players.p1!.discard.push(discSpell);
 
-    const n1 = mustOk(applyCommand(sNeuro, { type: 'floop', player: 'p1', instanceId: neuroId }, deps));
-    expect(n1.state.pending?.ask.kind).toBe('effect_step');
-    const n2 = mustOk(
+    const n1 = mustOk(
       applyCommand(
-        n1.state,
-        { type: 'resolve_choice', player: 'p1', answer: { targets: [{ kind: 'card', instanceId: discSpell }] } },
+        sNeuro,
+        { type: 'floop', player: 'p1', instanceId: neuroId, targets: [{ kind: 'card', instanceId: discSpell }] },
         deps,
       ),
     );
-    expect(n2.state.pending?.ask.kind).not.toBe('effect_step');
-    expect(n2.state.castSpells).toContain(discSpell);
+    expect(n1.state.pending?.ask.kind).not.toBe('effect_step');
+    expect(n1.state.castSpells).toContain(discSpell);
   });
 });

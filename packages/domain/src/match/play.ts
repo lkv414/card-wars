@@ -8,7 +8,7 @@ import type { CardData, CardInstance, MatchState, PlayerId } from '../types';
 import { isActive } from '../zones';
 import { enqueueLeavePlay, enqueueTrigger } from '../mechanics/dispatch';
 import { bumpCounter, noteDiscard } from '../mechanics/effects';
-import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
+import { analyzePlayedCardCostModifier, conditionsHold, consumeDiscount, frozenPlayPermitted, hasLivingSandsRestrict, landCountModifier, mutedInstanceIds, playRestricted, playedCardCostModifier, zoneAllowsExtraBuilding } from '../mechanics/modifiers';
 import { triggerCoolConeTax, triggerIceBoxTax, unfreezeLand } from '../mechanics/primitives';
 import { costPicks, costPicksCount, floopCostPicks, handCostPicksCount, sacrificePicks } from '../mechanics/costs';
 import { validateChoices } from '../mechanics/resolve';
@@ -71,6 +71,19 @@ function findMatchingArmedFreePlayIndex(
     if (a.exactCost !== undefined && card.cost !== a.exactCost) return false;
     if (a.minCost !== undefined && card.cost < a.minCost) return false;
     if (a.maxCost !== undefined && card.cost > a.maxCost) return false;
+    if (a.matchAnyInPlayName) {
+      if (card.type !== 'creature' && card.type !== 'building') return false;
+      return state.order.some((pid) =>
+        !state.players[pid]!.eliminated &&
+        state.players[pid]!.zones.some((z) => {
+          const bids = zoneBuildings(z);
+          const cid = z.creature;
+          return [...bids, cid].some(
+            (id) => id && ctx.catalog.getCard(state.instances[id]!.cardId)?.name === card.name,
+          );
+        }),
+      );
+    }
     if (a.name === undefined) return true;
     return state.order.some((pid) =>
       !state.players[pid]!.eliminated &&
@@ -419,6 +432,9 @@ export function handlePlayCard(
   }
 
   // Creature or building: a concrete zone is required.
+  if (card.type === 'creature' && hasLivingSandsRestrict(draft, ctx, playerId)) {
+    throw new DomainError('condition_not_met', 'cannot play creatures while Living Sands is in play');
+  }
   if (zone === undefined) throw new DomainError('zone_out_of_range', 'zone is required');
   if (zone < 0 || zone >= p.zones.length) {
     throw new DomainError('zone_out_of_range', `zone ${zone} out of range`);

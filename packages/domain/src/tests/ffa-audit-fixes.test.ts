@@ -251,10 +251,6 @@ const extraCards: CardData[] = [
       {
         kind: 'passive',
         trigger: 'on_cast',
-        targets: [
-          { kind: 'own_landscape' },
-          { kind: 'choose_option', options: ['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava', 'rainbow'] },
-        ],
         mechanic: 'swap_lands_reserves',
         text: 'Поменяй свою землю на тип, которого нет в игре',
       },
@@ -683,32 +679,23 @@ describe('TZ FFA & Rule Audit Fixes', () => {
     expect(s.players[P1]!.heroIceTokens).toBe(0);
     expect(s.players[P1]!.lives).toBe(24); // 18 + 3*2
 
-    // Музыкальный стул: cannot pick 'rainbow' or 'corn' (in play); CAN pick 'lava' (not in play)
+    // Музыкальный стул: prompts dynamically with only reserve (not-in-play, non-rainbow) land types
     const mc1 = injectToHand(s, P1, 'test-musical-chairs');
     s = mc1.state;
-    s = ok(s, {
-      type: 'play_card',
-      player: P1,
-      instanceId: mc1.instId,
-      targets: [
-        { kind: 'landscape', player: P1, zone: 0 },
-        { kind: 'option', option: 'rainbow' },
-      ],
-    });
-    expect(s.players[P1]!.lands[0]!.type).toBe('swamp'); // unchanged when rainbow picked!
-
-    const mc2 = injectToHand(s, P1, 'test-musical-chairs');
-    s = mc2.state;
-    s = ok(s, {
-      type: 'play_card',
-      player: P1,
-      instanceId: mc2.instId,
-      targets: [
-        { kind: 'landscape', player: P1, zone: 0 },
-        { kind: 'option', option: 'lava' },
-      ],
-    });
-    expect(s.players[P1]!.lands[0]!.type).toBe('lava');
+    s = ok(s, { type: 'play_card', player: P1, instanceId: mc1.instId });
+    expect(s.pending?.ask.kind).toBe('optional');
+    s = ok(s, { type: 'resolve_choice', player: P1, answer: { proceed: true } });
+    // Reject 'rainbow' (not in dynamic options)
+    const badMc = applyCommand(s, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'landscape', player: P1, zone: 0 }] } }, deps);
+    expect(badMc.ok).toBe(true);
+    if (badMc.ok) {
+      s = badMc.state;
+      expect(s.pending?.current.syntheticAbility?.targets?.[1]?.options).not.toContain('rainbow');
+      expect(s.pending?.current.syntheticAbility?.targets?.[1]?.options).toContain('lava');
+      s = ok(s, { type: 'resolve_choice', player: P1, answer: { targets: [{ kind: 'option', option: 'lava' }] } });
+      expect(s.players[P1]!.lands[0]!.type).toBe('lava');
+      if (s.pending) s = ok(s, { type: 'resolve_choice', player: P1, answer: { proceed: false } });
+    }
   });
 
   it('disconnect_loss in FFA returns borrowed creatures and eliminates only disconnected player', () => {

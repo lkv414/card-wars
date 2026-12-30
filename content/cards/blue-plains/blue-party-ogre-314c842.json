@@ -29,7 +29,10 @@
         "duration": "this_turn",
         "modifier": {
           "op": "attack_mod",
-          "amount": 1,
+          "amount": {
+            "kind": "payload_count",
+            "amount": 1
+          },
           "target": {
             "kind": "this_creature"
           }

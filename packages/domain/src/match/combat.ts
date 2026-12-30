@@ -10,6 +10,7 @@ import {
   dodgeMin,
   hasNoRetaliation,
   incomingAttacksSuppressed,
+  livingSandsTauntId,
 } from '../mechanics/modifiers';
 import { opponentZoneFor, teammatesOf } from '../zones';
 import { rngInt } from '../rng';
@@ -305,6 +306,24 @@ export function resolveCombat(draft: Draft<MatchState>, ctx: Ctx): void {
             zone: z,
           });
           if (defenderInstanceId) {
+            const tauntId = livingSandsTauntId(draft, ctx, target.player);
+            if (tauntId && tauntId !== defenderInstanceId) {
+              ctx.frame.queue.push({
+                player: target.player,
+                beneficiary: target.player,
+                instanceId: tauntId,
+                cardId: draft.instances[tauntId]!.cardId,
+                abilityIndex: 0,
+                syntheticTitle: 'Живая пустыня',
+                syntheticAbility: {
+                  kind: 'passive',
+                  optional: true,
+                  mechanic: 'living_sands_redirect_step',
+                  params: { attackerId: attackerInstanceId, tauntId },
+                  text: 'Перенаправить атаку на Живую пустыню?',
+                },
+              });
+            }
             enqueueTrigger(draft, ctx, 'on_creature_attacked', {
               instanceId: defenderInstanceId,
               player: target.player,

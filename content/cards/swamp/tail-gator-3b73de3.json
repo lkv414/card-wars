@@ -23,8 +23,8 @@
         "op": "draw_cards",
         "count": {
           "kind": "per_counter",
-          "counter": "creature_died",
-          "scope": "all",
+          "counter": "creature_discarded",
+          "scope": "own",
           "amount": 1
         }
       },

@@ -19,29 +19,12 @@
     {
       "kind": "passive",
       "trigger": "start_of_battle_phase",
-      "optional": true,
-      "pendingFor": "payload_partner",
       "conditions": [
         {
           "kind": "if_payload_ally"
-        },
-        {
-          "kind": "if_payload_other"
-        },
-        {
-          "kind": "while_counter_at_least",
-          "counter": "cards_drawn",
-          "scope": "teammate",
-          "min": 3
         }
       ],
-      "effect": {
-        "op": "draw_cards",
-        "target": {
-          "kind": "payload_partner"
-        },
-        "count": 1
-      },
+      "mechanic": "shared_contribution_draw",
       "text": "В начале фазы атаки твоего или напарника, если ты или твой напарник взял 3 или больше карт в этот ход, твой напарник может взять 1 карту."
     }
   ]

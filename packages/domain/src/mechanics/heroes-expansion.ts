@@ -1,5 +1,5 @@
 import type { Draft } from 'immer';
-import { dealToCreature, dealToPlayer } from '../damage';
+import { currentLives, dealToCreature, dealToPlayer } from '../damage';
 import { destroyInstanceWithTriggers } from '../deaths';
 import { drawCards } from '../draw';
 import { rngNext, shuffle } from '../rng';
@@ -10,6 +10,7 @@ import type { Ctx } from '../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../zones';
 import { enqueueTrigger } from './dispatch';
 import { bumpCounter, noteDiscard } from './effects';
+import { landFlipProtected } from './modifiers';
 import type { TargetChoice } from './types';
 import {
   addBonus,
@@ -372,7 +373,7 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
   const landPick = choices?.find((c) => c.kind === 'landscape');
   if (landPick?.kind === 'landscape') {
     const land = draft.players[landPick.player]?.lands[landPick.zone];
-    if (land && !land.flipped) {
+    if (land && !land.flipped && !landFlipProtected(draft, ctx, landPick.player, landPick.zone, source.player)) {
       land.flipped = true;
       draft.landFlipEffects.push({
         owner: landPick.player,
@@ -388,7 +389,9 @@ export const darrenFlipLand: MechanicHandler = (draft, ctx, source, _p, choices)
   }
   const opp = opponentsOf(draft, source.player)[0];
   if (!opp) return;
-  const idx = draft.players[opp]!.lands.findIndex((l) => !l.flipped);
+  const idx = draft.players[opp]!.lands.findIndex(
+    (l, z) => !l.flipped && !landFlipProtected(draft, ctx, opp, z, source.player),
+  );
   if (idx >= 0) {
     draft.players[opp]!.lands[idx]!.flipped = true;
     draft.landFlipEffects.push({
@@ -408,8 +411,10 @@ export const deathFlipLandBurn: MechanicHandler = (draft, ctx, source, _p, choic
   if (landPick?.kind !== 'landscape' || landPick.player !== source.player) return;
   const land = draft.players[landPick.player]?.lands[landPick.zone];
   if (!land || land.flipped) return;
+  if (landFlipProtected(draft, ctx, landPick.player, landPick.zone, source.player)) return;
   land.flipped = true;
   emit(ctx, { type: 'land_changed', player: landPick.player, zone: landPick.zone, change: 'flipped' });
+  enqueueTrigger(draft, ctx, 'on_flip', { player: landPick.player, zone: landPick.zone });
   const oppPick = choices?.find((c) => c.kind === 'player');
   const opp = oppPick?.kind === 'player' ? oppPick.playerId : opponentsOf(draft, source.player)[0];
   if (opp) dealToPlayer(draft, ctx, opp, 4, null);
@@ -496,16 +501,33 @@ export const flamePrincessMassBurn: MechanicHandler = (draft, ctx, source) => {
 
 export const footballDrawHeal: MechanicHandler = (draft, ctx, source, _p, choices, payload) => {
   if (payload?.player !== source.player || !draft.activePlayers.includes(source.player)) return;
-  const draws = draft.turnCounters[`draws:${source.player}`] ?? 0;
-  draft.turnCounters[`draws:${source.player}`] = draws + 1;
-  if (draws < 1) return;
+  const totalDrawn = draft.turnCounters[`cards_drawn:${source.player}`] ?? 0;
+  if (totalDrawn < 2) return;
   const pick = choices?.find((c) => c.kind === 'creature');
   if (pick?.kind === 'creature') {
     healCreature(draft, ctx, pick.instanceId, 1);
-    return;
+  } else {
+    const damaged = player(draft, source.player).zones.map((z) => z.creature).find((id) => id && draft.instances[id]!.damage > 0);
+    if (damaged) healCreature(draft, ctx, damaged, 1);
   }
-  const damaged = player(draft, source.player).zones.map((z) => z.creature).find((id) => id && draft.instances[id]!.damage > 0);
-  if (damaged) healCreature(draft, ctx, damaged, 1);
+  const extraHeals = Math.min(payload?.count ?? 1, Math.max(0, totalDrawn - 1)) - 1;
+  for (let i = 0; i < extraHeals; i += 1) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: null,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Футбол',
+      syntheticAbility: {
+        kind: 'passive',
+        optional: true,
+        targets: [{ kind: 'any_creature' }],
+        effect: { op: 'heal', target: { kind: 'choice', index: 0 }, amount: 1 },
+        text: 'Снять 1 урон у выбранного существа?',
+      },
+    });
+  }
 };
 
 export const ghostPrincessResurrectShuffle: MechanicHandler = (draft, ctx, source) => {
@@ -684,8 +706,48 @@ export const meMowMillTimeout: MechanicHandler = (draft, ctx, source, _p, choice
   const targetKey = `memow:${payload.targetInstanceId}`;
   if (!oncePerTurn(draft, targetKey)) return;
   const pick = choices?.find((c) => c.kind === 'player');
-  const opp = draft.players[pick?.kind === 'player' ? pick.playerId : targetInst.controller];
-  if (opp && opp.deck.length > 0) {
+  if (pick?.kind === 'player') {
+    const opp = draft.players[pick.playerId];
+    if (opp && opp.deck.length > 0) {
+      const bottomId = opp.deck.pop()!;
+      banishInstance(draft, ctx, bottomId);
+      enqueueTrigger(draft, ctx, 'on_timeout', { player: source.player, targetPlayer: opp.id, instanceId: bottomId });
+    }
+    return;
+  }
+  const opps = opponentsOf(draft, source.player).filter((pid) => !draft.players[pid]!.eliminated);
+  if (opps.length === 1) {
+    const opp = draft.players[opps[0]!]!;
+    if (opp.deck.length > 0) {
+      const bottomId = opp.deck.pop()!;
+      banishInstance(draft, ctx, bottomId);
+      enqueueTrigger(draft, ctx, 'on_timeout', { player: source.player, targetPlayer: opp.id, instanceId: bottomId });
+    }
+    return;
+  }
+  if (opps.length > 1) {
+    ctx.frame.queue.push({
+      player: source.player,
+      beneficiary: source.player,
+      instanceId: null,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Ми-Мяу',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'opponent_player', label: 'Выбери соперника, чтобы удалить нижнюю карту его колоды' }],
+        mechanic: 'me_mow_mill_step',
+        text: 'Удали из игры нижнюю карту колоды выбранного соперника.',
+      },
+    });
+  }
+};
+
+export const meMowMillStep: MechanicHandler = (draft, ctx, source, _p, choices) => {
+  const pick = choices?.find((c) => c.kind === 'player');
+  if (pick?.kind !== 'player') return;
+  const opp = draft.players[pick.playerId];
+  if (opp && !opp.eliminated && opp.deck.length > 0) {
     const bottomId = opp.deck.pop()!;
     banishInstance(draft, ctx, bottomId);
     enqueueTrigger(draft, ctx, 'on_timeout', { player: source.player, targetPlayer: opp.id, instanceId: bottomId });
@@ -905,16 +967,17 @@ export const prismoLandVarietyBuff: MechanicHandler = (draft, ctx, source, _p, c
   if (ownCid) addBonus(draft, ctx, ownCid, 1, 0);
 };
 
-export const simonPetrikovIceDraw: MechanicHandler = (draft, ctx, source) => {
+export const simonPetrikovIceDraw: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
+  if (payload?.player && !draft.activePlayers.includes(payload.player)) return;
   if (!oncePerTurn(draft, `simon:${source.player}`)) return;
   drawCards(draft, ctx, source.player, 1);
 };
 
 export const snailLowLifeDraw: MechanicHandler = (draft, ctx, source, _p, _c, payload) => {
   if (payload?.player !== source.player) return;
-  const p = player(draft, source.player);
-  if (p.lives <= 5) drawCards(draft, ctx, source.player, 2);
-  else if (p.lives <= 15) drawCards(draft, ctx, source.player, 1);
+  const lives = currentLives(draft, source.player);
+  if (lives <= 5) drawCards(draft, ctx, source.player, 2);
+  else if (lives <= 15) drawCards(draft, ctx, source.player, 1);
 };
 
 export const starchyBanishDraw: MechanicHandler = (draft, ctx, source, _p, choices) => {
@@ -1079,6 +1142,7 @@ export const HERO_AND_PASSIVE_EXPANSION_MECHANICS: Record<string, MechanicHandle
   magic_man_spell_draw: magicManSpellDraw,
   marshall_lee_death_ping: marshallLeeDeathPing,
   me_mow_mill_timeout: meMowMillTimeout,
+  me_mow_mill_step: meMowMillStep,
   mr_fox_reveal_zero: mrFoxRevealZero,
   mr_fox_take_step: mrFoxTakeStep,
   muscle_princess_buff_or_move: musclePrincessBuffOrMove,

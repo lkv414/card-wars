@@ -113,12 +113,13 @@ function startPlayerTurn(
       }
     }
 
-    // Temporary land type changes (Башня свободы) expire at the owner's turn start.
+    // Temporary land type changes (Стог свободы) expire at the owner's turn start.
     p.lands.forEach((land, zone) => {
       if (land.originalType !== undefined && (land.typeChangedOnTurn ?? draft.turn) < draft.turn) {
         land.type = land.originalType;
         delete land.originalType;
         delete land.typeChangedOnTurn;
+        delete land.cannotFlipUntilTurn;
         emit(ctx, { type: 'land_changed', player: pid, zone, change: 'type_changed' });
       }
     });

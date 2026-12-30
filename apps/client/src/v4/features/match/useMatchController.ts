@@ -50,6 +50,7 @@ export interface MatchController {
   discardHandCard: (instanceId: string) => void;
   floopFieldCard: (instanceId: string, cardId: string) => void;
   discardFieldCard: (instanceId: string) => void;
+  startUnfreezeLand: (zone: number) => void;
   notifyDiscardBlocked: () => void;
   activateHeroAbility: () => void;
   pickTarget: (candidate: TargetChoice) => void;
@@ -175,7 +176,9 @@ export function useMatchController(): MatchController {
   const canDiscardHandCard = Boolean(
     isMainPhase && (unfreezeMode !== null || view?.simplifiedDiscard || activeAsk?.kind === 'own_hand_card'),
   );
-  const canDiscardFieldCard = Boolean(isMainPhase && view?.simplifiedDiscard && !activeAsk);
+  const canDiscardFieldCard = Boolean(
+    isMainPhase && view?.simplifiedDiscard && !activeAsk && (!unfreezeMode || !unfreezeMode.playInstanceId),
+  );
 
   const pickTarget = useCallback(
     (candidate: TargetChoice) => {
@@ -311,9 +314,49 @@ export function useMatchController(): MatchController {
   const discardFieldCard = useCallback(
     (instanceId: string) => {
       if (!view || !canDiscardFieldCard) return;
+      const activeUnfreeze = useMatchUiStore.getState().unfreezeMode;
+      if (activeUnfreeze && !activeUnfreeze.playInstanceId && view.simplifiedDiscard) {
+        sendCommand({
+          type: 'discard_from_field',
+          player: view.me,
+          instanceId,
+          unfreezeZone: activeUnfreeze.zone,
+        });
+        patchUi({ unfreezeMode: null });
+        return;
+      }
       sendCommand({ type: 'discard_from_field', player: view.me, instanceId });
     },
-    [canDiscardFieldCard, sendCommand, view],
+    [canDiscardFieldCard, patchUi, sendCommand, view],
+  );
+
+  const startUnfreezeLand = useCallback(
+    (zone: number) => {
+      if (!view || !isMainPhase || activeAsk || view.pending) return;
+      const me = view.players[view.me];
+      const land = me?.lands[zone];
+      if (!me || !land || (!land.frozen && (land.iceTokens ?? 0) <= 0)) return;
+      const hasHandCard = view.myHand.length > 0;
+      const hasOtherFieldCard =
+        Boolean(view.simplifiedDiscard) &&
+        me.zones.some(
+          (z, idx) =>
+            idx !== zone &&
+            Boolean(z.creature || (z.creatures && z.creatures.length > 0) || z.building || (z.buildings && z.buildings.length > 0)),
+        );
+      if (!hasHandCard && !hasOtherFieldCard) {
+        soundEngine.playError();
+        showHint('Нет карты для сброса, чтобы снять мороз');
+        return;
+      }
+      patchUi({ unfreezeMode: { zone } });
+      showHint(
+        view.simplifiedDiscard
+          ? `Земля ${zone + 1}: выберите карту в руке или на поле для снятия мороза`
+          : `Земля ${zone + 1}: выберите карту в руке, чтобы снять мороз`,
+      );
+    },
+    [activeAsk, isMainPhase, patchUi, showHint, view],
   );
 
   const notifyDiscardBlocked = useCallback(() => {
@@ -506,6 +549,7 @@ export function useMatchController(): MatchController {
     discardHandCard,
     floopFieldCard,
     discardFieldCard,
+    startUnfreezeLand,
     notifyDiscardBlocked,
     activateHeroAbility,
     pickTarget,

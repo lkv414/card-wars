@@ -4,7 +4,8 @@ import { produce } from 'immer';
 import type { CardCatalog } from '../catalog';
 import { applyCommand } from '../match/apply';
 import { createMatch } from '../match/create';
-import { handCardHints } from '../match/play';
+import { handCardHints, matchingLandCount } from '../match/play';
+import { evaluateFloop } from '../match/floop';
 import { canPlayTopOfDeck } from '../mechanics/modifiers';
 import type { CardData, HeroData } from '../types';
 import { catalog as baseCatalog, defaultConfig, mustOk } from './helpers';
@@ -210,6 +211,50 @@ const testCards: Record<string, CardData> = {
         trigger: 'on_cast',
         targets: [{ kind: 'any_creature' }],
         effect: { op: 'deal_damage', target: { kind: 'choice', index: 0 }, amount: 5 },
+        text: '',
+      },
+    ],
+  },
+  'freedom-stack': {
+    id: 'freedom-stack',
+    name: 'Freedom Stack',
+    type: 'building',
+    cost: 1,
+    landType: 'corn',
+    abilities: [
+      {
+        kind: 'active',
+        cost: 0,
+        noFlip: true,
+        additionalCost: { discardFromHand: 1 },
+        effect: {
+          op: 'set_land_type',
+          target: { kind: 'this_lane_land' },
+          landType: 'chosen',
+          until: 'next_own_turn',
+        },
+        targets: [
+          {
+            kind: 'choose_option',
+            options: ['corn', 'blue', 'good', 'ice', 'sand', 'swamp', 'lava'],
+          },
+        ],
+        text: '',
+      },
+    ],
+  },
+  'flip-own-land': {
+    id: 'flip-own-land',
+    name: 'Flip Own Land',
+    type: 'spell',
+    cost: 0,
+    landType: 'blue',
+    abilities: [
+      {
+        kind: 'passive',
+        trigger: 'on_cast',
+        targets: [{ kind: 'own_landscape' }],
+        effect: { op: 'flip_land', target: { kind: 'choice', index: 0 }, down: true },
         text: '',
       },
     ],
@@ -624,5 +669,68 @@ describe('Wave 3 subsystems', () => {
     ));
     expect(resJoinDmg.instances[joiner]!.damage).toBe(0);
     expect(resJoinDmg.instances[crusher]!.damage).toBe(2);
+  });
+
+  it('allows Freedom Stack on Round 1 without flipping, unflips & changes land type, blocks flip-down, and reverts next own turn', () => {
+    const [s0, fsId] = putOnField(setupRunning(), 'p1', 'freedom-stack', 0, 'building');
+    const s1 = produce(s0, (d) => {
+      d.players.p1!.lands[0]!.flipped = true;
+    });
+    const [s2, discardId] = putInHand(s1, 'p1', 's-cost-0');
+    expect(evaluateFloop(s2, deps, 'p1', fsId)).toEqual({ ok: true, cost: 0 });
+
+    const res = applyCommand(
+      s2,
+      {
+        type: 'floop',
+        player: 'p1',
+        instanceId: fsId,
+        targets: [
+          { kind: 'card', instanceId: discardId },
+          { kind: 'option', option: 'lava' },
+        ],
+      },
+      deps,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.rejected.message);
+    expect(res.state.instances[fsId]!.flipped).toBe(false);
+    expect(res.state.players.p1!.lands[0]!.flipped).toBe(false);
+    expect(res.state.players.p1!.lands[0]!.type).toBe('lava');
+    expect(res.state.players.p1!.lands[0]!.originalType).toBe('corn');
+    expect(matchingLandCount(res.state, deps, 'p1', 'lava')).toBe(1);
+
+    // Cannot be flipped face-down until owner's next turn
+    const [sFlip, flipSpell] = putInHand(res.state, 'p1', 'flip-own-land');
+    const blockedFlip = mustOk(applyCommand(
+      sFlip,
+      { type: 'play_card', player: 'p1', instanceId: flipSpell, targets: [{ kind: 'landscape', player: 'p1', zone: 0 }] },
+      deps,
+    ));
+    expect(blockedFlip.players.p1!.lands[0]!.flipped).toBe(false);
+
+    // Reverts at start of owner's next turn
+    const p1End = mustOk(applyCommand(blockedFlip, { type: 'go_battle', player: 'p1' }, deps));
+    const backToP1 = mustOk(applyCommand(p1End, { type: 'go_battle', player: 'p2' }, deps));
+    expect(backToP1.players.p1!.lands[0]!.type).toBe('corn');
+    expect(backToP1.players.p1!.lands[0]!.originalType).toBeUndefined();
+    expect(backToP1.players.p1!.lands[0]!.cannotFlipUntilTurn).toBeUndefined();
+  });
+
+  it('allows standalone unfreeze via discard_from_hand without playing a creature or simplifiedDiscard', () => {
+    const s0 = produce(setupRunning(), (d) => {
+      d.simplifiedDiscard = false;
+      d.players.p1!.lands[2]!.frozen = true;
+      d.players.p1!.lands[2]!.iceTokens = 1;
+    });
+    const [s1, fodder] = putInHand(s0, 'p1', 's-cost-0');
+    const res = mustOk(applyCommand(
+      s1,
+      { type: 'discard_from_hand', player: 'p1', instanceId: fodder, unfreezeZone: 2 },
+      deps,
+    ));
+    expect(res.players.p1!.lands[2]!.frozen).toBe(false);
+    expect(res.players.p1!.lands[2]!.iceTokens).toBe(0);
+    expect(res.instances[fodder]!.location).toBe('discard');
   });
 });

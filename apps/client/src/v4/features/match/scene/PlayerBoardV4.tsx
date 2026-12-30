@@ -126,6 +126,9 @@ export interface PlayerBoardV4Props {
   overDiscard: boolean;
   canDiscardField: boolean;
   isMainPhase: boolean;
+  hasActiveChoice?: boolean;
+  unfreezeZone?: number | null;
+  onRequestUnfreeze?: (zone: number) => void;
   onInspect: (info: ZoomedCardState) => void;
   onFloop: (instanceId: string, cardId: string) => void;
   onDiscardField: (instanceId: string) => void;
@@ -160,6 +163,9 @@ export function PlayerBoardV4({
   overDiscard,
   canDiscardField,
   isMainPhase,
+  hasActiveChoice = false,
+  unfreezeZone = null,
+  onRequestUnfreeze,
   onInspect,
   onFloop,
   onDiscardField,
@@ -327,6 +333,15 @@ export function PlayerBoardV4({
         if (!land || !zoneView || !zt) return null;
         const creatures = zoneCreaturesView(zoneView);
         const buildings = zoneBuildings(zoneView);
+        const canQuickUnfreeze = Boolean(
+          isOwn &&
+            isMainPhase &&
+            !hasActiveChoice &&
+            !isLandTargetable(z) &&
+            !landIceRemovable(z) &&
+            (land.frozen || land.iceTokens > 0),
+        );
+        const isUnfreezeTarget = Boolean(isOwn && unfreezeZone === z);
 
         return (
           <group
@@ -348,8 +363,11 @@ export function PlayerBoardV4({
               hoverLabel={isOwn && hoverZone === z ? hoverZoneLabel : null}
               iceRemovable={landIceRemovable(z)}
               iceDraftRemoved={landIceDraftRemoved(z)}
+              canQuickUnfreeze={canQuickUnfreeze}
+              isUnfreezeTarget={isUnfreezeTarget}
               onPickTarget={onPickTarget}
               onToggleIceToken={onToggleToken}
+              onRequestUnfreeze={onRequestUnfreeze ? () => onRequestUnfreeze(z) : undefined}
               onPointerInteract={onPointerInteract}
             />
 

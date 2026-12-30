@@ -80,6 +80,8 @@ export interface LandState {
   /** Original type before a temporary `set_land_type` (docs §H2). */
   originalType?: LandType;
   typeChangedOnTurn?: number;
+  /** Blocks flipping this land face-down until the owner's next turn start (set_land_type). */
+  cannotFlipUntilTurn?: number;
 }
 
 export interface ZoneState {

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Minus, Plus } from 'lucide-react';
-import { catalog } from '@card-wars/content';
+import { catalog, type LandType } from '@card-wars/content';
 import type { PlayerView, TargetChoice } from '@card-wars/protocol';
+import { LAND_META } from '../../../decks/landImages';
 import type { TargetAsk } from '../../../game/targeting';
 import { CardImage } from '../../shared/media';
 import { Button, Input } from '../../shared/ui';
@@ -122,7 +123,7 @@ export function CardRibbonOverlay({
               size="sm"
               onClick={() => onPickTarget({ kind: 'option', option: opt })}
             >
-              {opt}
+              {LAND_META[opt as LandType]?.label ?? opt}
             </Button>
           ))}
         </div>

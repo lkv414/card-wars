@@ -1509,7 +1509,7 @@ export class Room extends DurableObject {
     }
   }
 
-  private static readonly MAX_JOURNAL_LINES = 500;
+  private static readonly MAX_JOURNAL_LINES = 2000;
 
   private appendJournal(state: RoomState, lines: string[]): void {
     if (lines.length === 0) return;

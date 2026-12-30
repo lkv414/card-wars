@@ -883,6 +883,8 @@ export interface AbilitySpec {
   oncePerTurn?: boolean;
   /** «Используй до N раз за ход» (Нога дракона), docs §H2. */
   maxUsesPerTurn?: number;
+  /** Non-FLOOP activated ability (e.g. «Сбрось карту >>>» without ФЛЮП): does not flip card and works on Round 1. */
+  noFlip?: boolean;
   /** «можешь …»: the owning player decides (pendingChoice, docs/MECHANICS-V2.md §6). */
   optional?: boolean;
   /** «В первый раз …»: activates once per match (docs/MECHANICS-V2.md §1). */

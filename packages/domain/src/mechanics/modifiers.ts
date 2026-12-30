@@ -1,4 +1,4 @@
-import { instance, player, zoneBuildings } from '../util';
+import { instance, player, zoneBuildings, zoneCreatures } from '../util';
 import type { Ctx } from '../util';
 import { DomainError } from '../errors';
 import type { CardData, MatchState, PlayerId } from '../types';
@@ -72,8 +72,9 @@ export function auraContributions(
           if (source.instanceId === forInstanceId) {
             let eyes = 0;
             for (const z of p.zones) {
-              if (z.creature && z.creature !== forInstanceId) {
-                const c = ctx.catalog.getCard(draft.instances[z.creature]!.cardId);
+              for (const cid of zoneCreatures(z)) {
+                if (cid === forInstanceId) continue;
+                const c = ctx.catalog.getCard(draft.instances[cid]!.cardId);
                 if (c && /глаз/i.test(`${c.name} ${c.description ?? ''}`)) eyes++;
               }
             }
@@ -100,9 +101,11 @@ export function auraContributions(
         case 'raging_phoenix_burn_attack':
           if (source.instanceId === forInstanceId) {
             let burns = 0;
-            for (const pid of draft.order) {
+            for (const pid of alivePlayerIds(draft)) {
               for (const z of draft.players[pid]!.zones) {
-                if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
+                for (const cid of zoneCreatures(z)) {
+                  burns += draft.instances[cid]?.burnTokens ?? 0;
+                }
               }
             }
             if (burns > 0) out.push({ stat: 'attack', amount: burns });
@@ -155,10 +158,12 @@ export function auraContributions(
             const targetName = ctx.catalog.getCard(targetInst.cardId)?.name;
             let same = 0;
             if (targetName) {
-              for (const pid of draft.order) {
+              for (const pid of alivePlayerIds(draft)) {
                 for (const z of draft.players[pid]!.zones) {
-                  if (z.creature && z.creature !== forInstanceId && ctx.catalog.getCard(draft.instances[z.creature]!.cardId)?.name === targetName) {
-                    same++;
+                  for (const cid of zoneCreatures(z)) {
+                    if (cid !== forInstanceId && ctx.catalog.getCard(draft.instances[cid]!.cardId)?.name === targetName) {
+                      same++;
+                    }
                   }
                 }
               }
@@ -168,7 +173,7 @@ export function auraContributions(
           break;
         case 'grob_gob_glob_grod_aura':
           if (targetInst.controller === source.player && draft.activePlayers.includes(source.player)) {
-            const ownCreatures = p.zones.flatMap((z) => (z.creature ? [z.creature] : []));
+            const ownCreatures = p.zones.flatMap((z) => zoneCreatures(z));
             if (ownCreatures.length >= 4) {
               const totalCost = ownCreatures.reduce((s, id) => s + (ctx.catalog.getCard(draft.instances[id]!.cardId)?.cost ?? 0), 0);
               if (totalCost >= 8) out.push({ stat: 'attack', amount: 3 });
@@ -1453,7 +1458,9 @@ export function analyzePlayedCardCostModifier(
           let burns = 0;
           for (const pid of alivePlayerIds(draft)) {
             for (const z of draft.players[pid]!.zones) {
-              if (z.creature) burns += draft.instances[z.creature]?.burnTokens ?? 0;
+              for (const cid of zoneCreatures(z)) {
+                burns += draft.instances[cid]?.burnTokens ?? 0;
+              }
             }
           }
           delta = -burns;
@@ -1491,11 +1498,13 @@ export function analyzePlayedCardCostModifier(
           break;
         }
         case 'hot_head_cost_reduction': {
-          const cost1Count = p.zones.filter((z) => {
-            if (!z.creature) return false;
-            const c = ctx.catalog.getCard(draft.instances[z.creature]?.cardId ?? '');
-            return c?.cost === 1;
-          }).length;
+          let cost1Count = 0;
+          for (const z of p.zones) {
+            for (const cid of zoneCreatures(z)) {
+              const c = ctx.catalog.getCard(draft.instances[cid]?.cardId ?? '');
+              if (c?.cost === 1) cost1Count++;
+            }
+          }
           delta = -cost1Count;
           break;
         }
@@ -1784,6 +1793,9 @@ export function landFlipProtected(
   zone: number,
   byPlayer: PlayerId,
 ): boolean {
+  if (draft.players[playerId]?.lands[zone]?.cannotFlipUntilTurn !== undefined) {
+    return true;
+  }
   for (const { source, effect } of ruleEffects(draft, ctx)) {
     if (effect.op !== 'land_flip_protection') continue;
     if (!source.instanceId) continue;

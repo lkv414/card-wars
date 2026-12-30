@@ -232,7 +232,8 @@ export function UnoHand2D({
     }
 
     if (finalMode === 'pending' && dist < TAP_MAX_DIST) {
-      if (unfreezeActive || (pickHandMode && validHandIds.has(activeCard.instanceId))) {
+      const isTopDeck = activeCard.instanceId === topDeckCard?.instanceId;
+      if (!isTopDeck && (unfreezeActive || (pickHandMode && validHandIds.has(activeCard.instanceId)))) {
         onDiscardCard(activeCard.instanceId);
         return;
       }
@@ -305,7 +306,8 @@ export function UnoHand2D({
             const isReorderingThis = reorderState?.id === card.instanceId;
             const isFocused = !reorderState && focusedId === card.instanceId;
             const isDraggingThis = dragGhost?.instanceId === card.instanceId;
-            const isPickable = unfreezeActive || (pickHandMode && validHandIds.has(card.instanceId));
+            const isTopDeck = card.instanceId === topDeckCard?.instanceId;
+            const isPickable = !isTopDeck && (unfreezeActive || (pickHandMode && validHandIds.has(card.instanceId)));
 
             const center = (total - 1) / 2;
             const offset = i - center;

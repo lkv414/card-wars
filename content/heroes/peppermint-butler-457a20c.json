@@ -23,6 +23,9 @@
     ],
     "conditions": [
       {
+        "kind": "if_payload_player_self"
+      },
+      {
         "kind": "if_payload_creature"
       }
     ]

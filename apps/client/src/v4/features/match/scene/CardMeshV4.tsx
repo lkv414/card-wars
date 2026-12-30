@@ -372,6 +372,20 @@ export function CardMeshV4({
   const visibleAtkMod = Math.max(0, card.bonusAttack - (draftRemovedByToken.attack_token ?? 0));
   const visibleDefMod = Math.max(0, card.bonusDefense - (draftRemovedByToken.defense_token ?? 0));
 
+  const burnTex = useMemo(() => (visibleBurn > 0 ? burnTokenTexture(visibleBurn) : null), [visibleBurn]);
+  const atkModTex = useMemo(
+    () => (visibleAtkMod > 0 ? modifierTokenTexture('attack_token', visibleAtkMod) : null),
+    [visibleAtkMod],
+  );
+  const defModTex = useMemo(
+    () => (visibleDefMod > 0 ? modifierTokenTexture('defense_token', visibleDefMod) : null),
+    [visibleDefMod],
+  );
+
+  useEffect(() => {
+    invalidate();
+  }, [statsTex, card.flipped, card.damage, card.shield, visibleBurn, visibleAtkMod, visibleDefMod, invalidate]);
+
   return (
     <group
       ref={groupRef}
@@ -426,7 +440,7 @@ export function CardMeshV4({
       {/* Stats / draft damage badge */}
       {statsTex && (
         <sprite position={[0, 14, CARD_H / 2 - 6]} scale={[62, 18, 1]} raycast={NO_RAYCAST}>
-          <spriteMaterial map={statsTex} transparent depthWrite={false} />
+          <spriteMaterial key={statsTex.uuid} map={statsTex} transparent depthWrite={false} />
         </sprite>
       )}
 
@@ -444,7 +458,7 @@ export function CardMeshV4({
       )}
 
       {/* Burn token */}
-      {visibleBurn > 0 && (
+      {burnTex && (
         <mesh
           position={[-CARD_W / 2 + 12, 3, -CARD_H / 2 + 14]}
           geometry={TOKEN_DISC_GEO}
@@ -460,7 +474,8 @@ export function CardMeshV4({
           }}
         >
           <meshLambertMaterial
-            map={burnTokenTexture(visibleBurn)}
+            key={burnTex.uuid}
+            map={burnTex}
             emissive={burnRemovable ? '#fbbf24' : '#000000'}
             emissiveIntensity={burnRemovable ? 0.48 : 0}
           />
@@ -468,7 +483,7 @@ export function CardMeshV4({
       )}
 
       {/* Bonus ATK modifier token */}
-      {visibleAtkMod > 0 && (
+      {atkModTex && (
         <mesh
           position={[-CARD_W / 2 + 12, 3, 0]}
           geometry={TOKEN_DISC_GEO}
@@ -479,7 +494,8 @@ export function CardMeshV4({
           }}
         >
           <meshLambertMaterial
-            map={modifierTokenTexture('attack_token', visibleAtkMod)}
+            key={atkModTex.uuid}
+            map={atkModTex}
             emissive={atkRemovable ? '#fbbf24' : '#000000'}
             emissiveIntensity={atkRemovable ? 0.48 : 0}
           />
@@ -487,7 +503,7 @@ export function CardMeshV4({
       )}
 
       {/* Bonus DEF modifier token */}
-      {visibleDefMod > 0 && (
+      {defModTex && (
         <mesh
           position={[CARD_W / 2 - 12, 3, 0]}
           geometry={TOKEN_DISC_GEO}
@@ -498,7 +514,8 @@ export function CardMeshV4({
           }}
         >
           <meshLambertMaterial
-            map={modifierTokenTexture('defense_token', visibleDefMod)}
+            key={defModTex.uuid}
+            map={defModTex}
             emissive={defRemovable ? '#fbbf24' : '#000000'}
             emissiveIntensity={defRemovable ? 0.48 : 0}
           />

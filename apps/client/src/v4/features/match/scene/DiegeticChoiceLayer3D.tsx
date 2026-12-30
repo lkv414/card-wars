@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import type { LandType } from '@card-wars/content';
 import type { DamageDistributionView, PlayerView, TargetChoice } from '@card-wars/protocol';
+import { LAND_META } from '../../../../decks/landImages';
 import type { TargetAsk } from '../../../../game/targeting';
 import {
   NO_RAYCAST,
@@ -268,9 +270,10 @@ export function DiegeticChoiceLayer3D({
     );
   } else if (activeAsk?.kind === 'choose_option' && activeAsk.options && activeAsk.options.length <= 5) {
     activeAsk.options.forEach((opt, i) => {
+      const displayOpt = LAND_META[opt as LandType]?.shortLabel ?? opt;
       plates.push({
         key: `opt-${i}`,
-        label: opt.length > 14 ? `${opt.slice(0, 13)}…` : opt,
+        label: displayOpt.length > 14 ? `${displayOpt.slice(0, 13)}…` : displayOpt,
         bg: '#2B2825',
         border: '#EE8B5E',
         onClick: () => onPickTarget({ kind: 'option', option: opt }),

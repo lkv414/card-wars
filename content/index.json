@@ -6284,7 +6284,8 @@
             "label": "Новый тип земли до начала твоего следующего хода"
           }
         ],
-        "text": "Сбрось карту >>> Твоя земля в этой зоне теряет свой тип и получает любой тип на твой выбор (но не может стать перевёрнутой) до начала твоего следующего хода."
+        "text": "Сбрось карту >>> Твоя земля в этой зоне теряет свой тип и получает любой тип на твой выбор (но не может стать перевёрнутой) до начала твоего следующего хода.",
+        "noFlip": true
       }
     ]
   },
@@ -29146,6 +29147,11 @@
       "kind": "passive",
       "trigger": "start_of_battle_phase",
       "mechanic": "baby_finn_and_jake_buff",
+      "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        }
+      ],
       "targets": [
         {
           "kind": "own_creature"
@@ -29727,6 +29733,20 @@
       "mechanic": "football_draw_heal",
       "text": "За каждую карту, которую ты берёшь из колоды в свой ход после первой, ты можешь снять 1 урон у выбранного существа.",
       "optional": true,
+      "conditions": [
+        {
+          "kind": "while_own_turn"
+        },
+        {
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "while_counter_at_least",
+          "counter": "cards_drawn",
+          "min": 2,
+          "scope": "own"
+        }
+      ],
       "targets": [
         {
           "kind": "any_creature"
@@ -29964,6 +29984,11 @@
       "text": "Один раз за ход, при первом изменении общего количества твоих жизней, ты можешь заморозить 1 незамороженную землю.",
       "optional": true,
       "oncePerTurn": true,
+      "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        }
+      ],
       "targets": [
         {
           "kind": "landscape",
@@ -30479,9 +30504,18 @@
       "mechanic": "me_mow_mill_timeout",
       "text": "Во время каждого твоего хода, если в первый раз наносишь 1 урон существу соперника, удали из игры нижнюю карту колоды выбранного соперника.\n(Лимит: 1 раз за существо в ход.)",
       "optional": false,
-      "targets": [
+      "conditions": [
         {
-          "kind": "opponent_player"
+          "kind": "while_own_turn"
+        },
+        {
+          "kind": "if_payload_player_self"
+        },
+        {
+          "kind": "if_payload_targets_creature"
+        },
+        {
+          "kind": "if_payload_opponent_target"
         }
       ]
     }
@@ -30645,6 +30679,9 @@
       ],
       "conditions": [
         {
+          "kind": "if_payload_player_self"
+        },
+        {
           "kind": "if_payload_creature"
         }
       ]
@@ -30768,6 +30805,9 @@
         }
       ],
       "conditions": [
+        {
+          "kind": "if_payload_player_self"
+        },
         {
           "kind": "while_played_distinct_land_types",
           "min": 2

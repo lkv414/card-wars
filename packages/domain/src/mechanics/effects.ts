@@ -303,7 +303,19 @@ export function runEffect(
         }
         if (effect.filter && !targetMatchesFilter(draft, ctx, source, target, effect.filter)) continue;
         if (target.kind === 'creature' || target.kind === 'building') {
+          const targetInst = instance(draft, target.instanceId);
+          const dmgBefore = targetInst.damage;
           dealToCreature(draft, ctx, target.instanceId, amount, source.instanceId, effect.pierce ?? false);
+          const dealt = targetInst.damage - dmgBefore;
+          if (dealt > 0 && target.kind === 'creature') {
+            enqueueTrigger(draft, ctx, 'on_damage_dealt', {
+              instanceId: source.instanceId ?? undefined,
+              player: source.player,
+              targetInstanceId: target.instanceId,
+              zone: targetInst.zone ?? undefined,
+              amount: dealt,
+            });
+          }
         } else if (target.kind === 'player') {
           dealToPlayer(draft, ctx, target.playerId, amount, source.instanceId);
         }
@@ -1004,9 +1016,14 @@ export function runEffect(
       for (const land of lands) {
         if (land.kind !== 'land') continue;
         const state = draft.players[land.playerId]!.lands[land.zone]!;
+        if (state.flipped) {
+          state.flipped = false;
+          emit(ctx, { type: 'land_changed', player: land.playerId, zone: land.zone, change: 'unflipped' });
+        }
         if (state.originalType === undefined) state.originalType = state.type;
         state.type = next as import('../types').LandType;
         state.typeChangedOnTurn = draft.turn;
+        state.cannotFlipUntilTurn = draft.turn;
         emit(ctx, { type: 'land_changed', player: land.playerId, zone: land.zone, change: 'type_changed' });
       }
       return;

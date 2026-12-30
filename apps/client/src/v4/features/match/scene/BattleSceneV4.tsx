@@ -22,6 +22,14 @@ const _raycaster = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 const _hit = new THREE.Vector3();
 
+function ViewInvalidator({ view }: { view: PlayerView }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    invalidate();
+  }, [view, invalidate]);
+  return null;
+}
+
 function RaycastBridgeBinder() {
   const { camera, gl, invalidate } = useThree();
 
@@ -56,6 +64,8 @@ export interface BattleSceneV4Props {
   damageDistSpec: DamageDistributionView | null;
   canDiscardField: boolean;
   isMainPhase: boolean;
+  unfreezeZone: number | null;
+  onRequestUnfreeze: (zone: number) => void;
   onInspect: (info: ZoomedCardState) => void;
   onFloop: (instanceId: string, cardId: string) => void;
   onDiscardField: (instanceId: string) => void;
@@ -83,6 +93,8 @@ export function BattleSceneV4({
   damageDistSpec,
   canDiscardField,
   isMainPhase,
+  unfreezeZone,
+  onRequestUnfreeze,
   onInspect,
   onFloop,
   onDiscardField,
@@ -197,6 +209,7 @@ export function BattleSceneV4({
           };
         }}
       >
+        <ViewInvalidator view={view} />
         <RaycastBridgeBinder />
         <TableTheme3D
           view={view}
@@ -231,6 +244,9 @@ export function BattleSceneV4({
             overDiscard={pid === view.me && unoOverDiscard}
             canDiscardField={canDiscardField}
             isMainPhase={isMainPhase}
+            hasActiveChoice={Boolean(activeAsk || view.pending)}
+            unfreezeZone={pid === view.me ? unfreezeZone : null}
+            onRequestUnfreeze={onRequestUnfreeze}
             onInspect={onInspect}
             onFloop={onFloop}
             onDiscardField={onDiscardField}

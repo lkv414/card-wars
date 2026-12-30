@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Crosshair,
   Dices,
   Download,
@@ -11,6 +12,7 @@ import {
   Heart,
   Keyboard,
   Layers,
+  Maximize2,
   MessageSquare,
   RotateCcw,
   ScrollText,
@@ -97,8 +99,34 @@ export function MatchSidebarV4({
 
   const [surrenderOpen, setSurrenderOpen] = useState(false);
   const [emotesOpen, setEmotesOpen] = useState(false);
+  const [journalDialogOpen, setJournalDialogOpen] = useState(false);
+  const [journalCopied, setJournalCopied] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const lastFuseSecRef = useRef<number | null>(null);
+  const journalScrollRef = useRef<HTMLDivElement>(null);
+  const journalDialogScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!journalOpen) return;
+    const el = journalScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [journalOpen, view.journal.length]);
+
+  useEffect(() => {
+    if (!journalDialogOpen) return;
+    const el = journalDialogScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [journalDialogOpen, view.journal.length]);
+
+  const copyJournal = () => {
+    if (view.journal.length === 0) return;
+    void navigator.clipboard?.writeText(view.journal.join('\n')).then(() => {
+      setJournalCopied(true);
+      window.setTimeout(() => setJournalCopied(false), 1800);
+    });
+  };
 
   // Tick timer display locally every second while timer is running
   useEffect(() => {
@@ -460,27 +488,53 @@ export function MatchSidebarV4({
 
           {/* Expandable inline journal */}
           {journalOpen && (
-            <div className="cw-scroll min-h-[84px] flex-1 rounded-md border border-cw-border bg-cw-surface-input p-2 text-[11px] leading-snug text-cw-text-secondary">
-              <div className="mb-1 flex items-center justify-between">
-                <span className="font-bold text-cw-text">Журнал</span>
-                <button
-                  type="button"
-                  aria-label="Скачать журнал"
-                  onClick={downloadJournal}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-cw-secondary text-cw-text-muted hover:text-cw-text cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+            <div
+              ref={journalScrollRef}
+              className="cw-scroll min-h-[84px] flex-1 rounded-md border border-cw-border bg-cw-surface-input p-2 text-[11px] leading-snug text-cw-text-secondary"
+            >
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <span className="font-bold text-cw-text">
+                  Журнал ({view.journal.length})
+                </span>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-label="Открыть весь журнал"
+                    title="Открыть весь журнал"
+                    onClick={() => setJournalDialogOpen(true)}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-cw-secondary text-cw-text-muted hover:text-cw-text cursor-pointer"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Скачать журнал"
+                    title="Скачать журнал"
+                    onClick={downloadJournal}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-cw-secondary text-cw-text-muted hover:text-cw-text cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
               {view.journal.length === 0 ? (
                 <p className="m-0 text-cw-text-muted">Событий пока нет</p>
               ) : (
                 <ul className="m-0 flex flex-col gap-1 pl-0 list-none">
-                  {view.journal.slice(-40).map((line, i) => (
-                    <li key={i} className="border-b border-cw-border/40 pb-1 last:border-b-0">
-                      {line}
-                    </li>
-                  ))}
+                  {view.journal.map((line, i) => {
+                    const isTurnHeader = line.includes('── Ход ');
+                    return (
+                      <li
+                        key={i}
+                        className={cn(
+                          'border-b border-cw-border/40 pb-1 last:border-b-0 break-words',
+                          isTurnHeader && 'font-bold text-cw-primary pt-1',
+                        )}
+                      >
+                        {line}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -652,6 +706,54 @@ export function MatchSidebarV4({
           </div>
         </div>
       </aside>
+
+      <Dialog
+        open={journalDialogOpen}
+        onOpenChange={setJournalDialogOpen}
+        title={`Журнал партии (${view.journal.length})`}
+        className="w-[min(94vw,760px)]"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={copyJournal} disabled={view.journal.length === 0}>
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              {journalCopied ? 'Скопировано' : 'Копировать'}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={downloadJournal} disabled={view.journal.length === 0}>
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Скачать
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setJournalDialogOpen(false)}>
+              Закрыть
+            </Button>
+          </>
+        }
+      >
+        <div
+          ref={journalDialogScrollRef}
+          className="cw-scroll max-h-[65dvh] rounded-md border border-cw-border bg-cw-surface-input p-3 text-xs leading-relaxed text-cw-text-secondary"
+        >
+          {view.journal.length === 0 ? (
+            <p className="m-0 text-cw-text-muted">Событий пока нет</p>
+          ) : (
+            <ul className="m-0 flex flex-col gap-1.5 pl-0 list-none">
+              {view.journal.map((line, i) => {
+                const isTurnHeader = line.includes('── Ход ');
+                return (
+                  <li
+                    key={i}
+                    className={cn(
+                      'border-b border-cw-border/40 pb-1.5 last:border-b-0 break-words',
+                      isTurnHeader && 'font-bold text-cw-primary pt-2 first:pt-0',
+                    )}
+                  >
+                    {line}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </Dialog>
 
       <Dialog
         open={surrenderOpen}

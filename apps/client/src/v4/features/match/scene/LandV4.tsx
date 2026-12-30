@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { LandType } from '@card-wars/content';
@@ -55,8 +55,11 @@ export function LandV4({
   hoverLabel,
   iceRemovable,
   iceDraftRemoved,
+  canQuickUnfreeze = false,
+  isUnfreezeTarget = false,
   onPickTarget,
   onToggleIceToken,
+  onRequestUnfreeze,
   onPointerInteract,
 }: {
   ownerId: string;
@@ -69,12 +72,16 @@ export function LandV4({
   hoverLabel: string | null;
   iceRemovable: boolean;
   iceDraftRemoved: number;
+  canQuickUnfreeze?: boolean;
+  isUnfreezeTarget?: boolean;
   onPickTarget: (choice: TargetChoice) => void;
   onToggleIceToken: (entry: { kind: 'land'; playerId: string; zone: number; token: TokenKindView }) => void;
+  onRequestUnfreeze?: () => void;
   onPointerInteract: () => void;
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const pointerDownTargetableRef = useRef(false);
+  const [unfreezeHovered, setUnfreezeHovered] = useState(false);
   const type = (land.type as LandType) || 'rainbow';
   const tileTex = useMemo(
     () => landTexture(type, land.frozen, land.flipped, land.artId),
@@ -82,10 +89,24 @@ export function LandV4({
   );
   const frostTex = useMemo(() => frostTexture(), []);
 
+  useEffect(() => {
+    invalidate();
+  }, [tileTex, invalidate]);
+
+  const effectiveHoverLabel =
+    hoverLabel ?? (canQuickUnfreeze && unfreezeHovered ? 'Снять мороз (сброс)' : null);
+  const effectiveHoverColor =
+    hoverColor ??
+    (isUnfreezeTarget
+      ? '#38bdf8'
+      : canQuickUnfreeze && unfreezeHovered
+        ? '#38bdf8'
+        : null);
+
   const labelTex = useMemo(() => {
-    if (!hoverLabel || !hoverColor) return null;
-    return makeZoneLabelTexture(hoverLabel, hoverColor);
-  }, [hoverColor, hoverLabel]);
+    if (!effectiveHoverLabel || !effectiveHoverColor) return null;
+    return makeZoneLabelTexture(effectiveHoverLabel, effectiveHoverColor);
+  }, [effectiveHoverColor, effectiveHoverLabel]);
 
   useEffect(() => {
     return () => {
@@ -93,8 +114,9 @@ export function LandV4({
     };
   }, [labelTex]);
 
-  const highlightColor = hoverColor ?? (isTargetable ? '#EE8B5E' : null);
+  const highlightColor = effectiveHoverColor ?? (isTargetable ? '#EE8B5E' : null);
   const visibleIceTokens = Math.max(0, land.iceTokens - iceDraftRemoved);
+  const canClickTile = isTargetable || (canQuickUnfreeze && Boolean(onRequestUnfreeze));
 
   return (
     <group>
@@ -103,7 +125,7 @@ export function LandV4({
         position={[0, -0.5, 0]}
         geometry={LAND_TILE_GEO}
         onPointerDown={(e) => {
-          if (!isTargetable || e.nativeEvent.button !== 0) {
+          if (!canClickTile || e.nativeEvent.button !== 0) {
             pointerDownTargetableRef.current = false;
             return;
           }
@@ -114,19 +136,25 @@ export function LandV4({
         onClick={(e) => {
           const wasDown = pointerDownTargetableRef.current;
           pointerDownTargetableRef.current = false;
-          if (!wasDown || !isTargetable || e.nativeEvent.button !== 0) return;
+          if (!wasDown || !canClickTile || e.nativeEvent.button !== 0) return;
           e.stopPropagation();
-          onPickTarget({ kind: 'landscape', player: ownerId, zone });
+          if (isTargetable) {
+            onPickTarget({ kind: 'landscape', player: ownerId, zone });
+          } else if (canQuickUnfreeze && onRequestUnfreeze) {
+            onRequestUnfreeze();
+          }
         }}
         onPointerOver={() => {
-          if (isTargetable) {
+          if (canClickTile) {
             document.body.style.cursor = 'pointer';
+            if (canQuickUnfreeze && !isTargetable) setUnfreezeHovered(true);
             invalidate();
           }
         }}
         onPointerOut={() => {
           pointerDownTargetableRef.current = false;
-          if (isTargetable) {
+          if (unfreezeHovered) setUnfreezeHovered(false);
+          if (canClickTile) {
             document.body.style.cursor = 'auto';
             invalidate();
           }
@@ -134,7 +162,7 @@ export function LandV4({
       >
         <meshLambertMaterial attach="material-0" color="#2e2a27" />
         <meshLambertMaterial attach="material-1" color="#2e2a27" />
-        <meshLambertMaterial attach="material-2" map={tileTex} />
+        <meshLambertMaterial key={tileTex.uuid} attach="material-2" map={tileTex} />
         <meshLambertMaterial attach="material-3" color="#1e1c1a" />
         <meshLambertMaterial attach="material-4" color="#2e2a27" />
         <meshLambertMaterial attach="material-5" color="#2e2a27" />
@@ -177,30 +205,63 @@ export function LandV4({
               <mesh
                 geometry={FROST_DISC_GEO}
                 onPointerDown={(e) => {
-                  if (!iceRemovable || e.nativeEvent.button !== 0) return;
+                  if ((!iceRemovable && !canQuickUnfreeze) || e.nativeEvent.button !== 0) return;
                   onPointerInteract();
                   e.stopPropagation();
                 }}
                 onClick={(e) => {
-                  if (!iceRemovable || e.nativeEvent.button !== 0) return;
+                  if ((!iceRemovable && !canQuickUnfreeze) || e.nativeEvent.button !== 0) return;
                   e.stopPropagation();
-                  onToggleIceToken({ kind: 'land', playerId: ownerId, zone, token: 'ice' });
+                  if (iceRemovable) {
+                    onToggleIceToken({ kind: 'land', playerId: ownerId, zone, token: 'ice' });
+                  } else if (canQuickUnfreeze && onRequestUnfreeze) {
+                    onRequestUnfreeze();
+                  }
+                }}
+                onPointerOver={(e) => {
+                  if (!iceRemovable && !canQuickUnfreeze) return;
+                  e.stopPropagation();
+                  document.body.style.cursor = 'pointer';
+                  if (canQuickUnfreeze && !iceRemovable) setUnfreezeHovered(true);
+                  invalidate();
+                }}
+                onPointerOut={(e) => {
+                  if (!iceRemovable && !canQuickUnfreeze) return;
+                  e.stopPropagation();
+                  if (unfreezeHovered) setUnfreezeHovered(false);
+                  document.body.style.cursor = 'auto';
+                  invalidate();
                 }}
               >
                 <meshLambertMaterial
                   map={frostTex}
-                  emissive={iceRemovable ? '#fbbf24' : '#000000'}
-                  emissiveIntensity={iceRemovable ? 0.45 : 0}
+                  emissive={iceRemovable ? '#fbbf24' : canQuickUnfreeze ? '#38bdf8' : '#000000'}
+                  emissiveIntensity={
+                    iceRemovable
+                      ? 0.45
+                      : isUnfreezeTarget
+                        ? 0.65
+                        : canQuickUnfreeze && unfreezeHovered
+                          ? 0.5
+                          : canQuickUnfreeze
+                            ? 0.22
+                            : 0
+                  }
                 />
               </mesh>
-              {iceRemovable && i === Math.min(visibleIceTokens, 4) - 1 && (
+              {(iceRemovable || canQuickUnfreeze) && i === Math.min(visibleIceTokens, 4) - 1 && (
                 <mesh
                   position={[0, TOKEN_T / 2 + 0.3, 0]}
                   rotation={[-Math.PI / 2, 0, 0]}
                   geometry={ICE_RING_GEO}
                   raycast={NO_RAYCAST}
                 >
-                  <meshBasicMaterial color="#facc15" transparent opacity={0.9} side={THREE.DoubleSide} />
+                  <meshBasicMaterial
+                    color={iceRemovable ? '#facc15' : '#38bdf8'}
+                    transparent
+                    opacity={iceRemovable ? 0.9 : isUnfreezeTarget || unfreezeHovered ? 0.95 : 0.48}
+                    side={THREE.DoubleSide}
+                  />
                 </mesh>
               )}
             </group>

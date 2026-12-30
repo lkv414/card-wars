@@ -14,6 +14,11 @@
     "kind": "passive",
     "trigger": "start_of_battle_phase",
     "mechanic": "baby_finn_and_jake_buff",
+    "conditions": [
+      {
+        "kind": "if_payload_player_self"
+      }
+    ],
     "targets": [
       {
         "kind": "own_creature"

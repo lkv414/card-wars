@@ -1057,10 +1057,10 @@ export function planBotCandidates(
   deps: BotDeps,
   options?: PlanBotOptions,
 ): Command[] {
+  const policyModel = options?.policyModel !== undefined ? options.policyModel : getActivePolicyModel();
   const startMs = performance.now();
   const budgetMs = options?.timeBudgetMs ?? TIME_BUDGET_MS;
   const deadlineMs = startMs + budgetMs;
-  const policyModel = options?.policyModel !== undefined ? options.policyModel : getActivePolicyModel();
   const valueWeight = options?.policyValueWeight ?? POLICY_VALUE_WEIGHT;
   const heuristic = decideBotCandidates(view, deps);
 
@@ -1170,7 +1170,7 @@ export function planBotCandidates(
 
   const seenSigs = new Set<string>();
   for (const cmd of rootActions) {
-    if (evals >= MAX_EVALS || foundTerminalWin || performance.now() >= deadlineMs) break;
+    if (evals >= MAX_EVALS || foundTerminalWin || (evals > 0 && performance.now() >= deadlineMs)) break;
     const res = applyCommand(masked, cmd as DomainCommand, deps);
     if (!res.ok) continue;
     const childState = resolveImmediateOwnPendings(res.state, botId, deps, 3, initialDeckCount, deadlineMs);

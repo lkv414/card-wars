@@ -24,6 +24,9 @@
     ],
     "conditions": [
       {
+        "kind": "if_payload_player_self"
+      },
+      {
         "kind": "while_played_distinct_land_types",
         "min": 2
       }

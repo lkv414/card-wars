@@ -1,7 +1,7 @@
 import type { Draft } from 'immer';
 import { DomainError } from './errors';
 import type { Ctx } from './util';
-import { clearZoneSlot, emit, instance, player, zoneBuildings } from './util';
+import { clearZoneSlot, emit, instance, player, zoneBuildings, zoneCreatures } from './util';
 import type { CardInstance, MatchState, PlayerId } from './types';
 import { opponentsOf, teamOf } from './zones';
 import { rngNext } from './rng';
@@ -355,20 +355,21 @@ export function dealToPlayer(
             }
           }
           for (const z of pl.zones) {
-            if (!z.creature) continue;
-            const cInst = draft.instances[z.creature]!;
-            if ((cInst.burnTokens ?? 0) > 0) {
-              cInst.burnTokens = 0;
-              emit(ctx, { type: 'burn_changed', instanceId: cInst.id, cardId: cInst.cardId, burnTokens: 0 });
-            }
-            if (cInst.shield > 0) {
-              cInst.shield = 0;
-              emit(ctx, { type: 'shield_changed', instanceId: cInst.id, cardId: cInst.cardId, shield: 0 });
-            }
-            if (cInst.bonusAttack !== 0 || cInst.bonusDefense !== 0) {
-              cInst.bonusAttack = 0;
-              cInst.bonusDefense = 0;
-              emit(ctx, { type: 'bonus_changed', instanceId: cInst.id, cardId: cInst.cardId, bonusAttack: 0, bonusDefense: 0 });
+            for (const cid of zoneCreatures(z)) {
+              const cInst = draft.instances[cid]!;
+              if ((cInst.burnTokens ?? 0) > 0) {
+                cInst.burnTokens = 0;
+                emit(ctx, { type: 'burn_changed', instanceId: cInst.id, cardId: cInst.cardId, burnTokens: 0 });
+              }
+              if (cInst.shield > 0) {
+                cInst.shield = 0;
+                emit(ctx, { type: 'shield_changed', instanceId: cInst.id, cardId: cInst.cardId, shield: 0 });
+              }
+              if (cInst.bonusAttack !== 0 || cInst.bonusDefense !== 0) {
+                cInst.bonusAttack = 0;
+                cInst.bonusDefense = 0;
+                emit(ctx, { type: 'bonus_changed', instanceId: cInst.id, cardId: cInst.cardId, bonusAttack: 0, bonusDefense: 0 });
+              }
             }
           }
         }

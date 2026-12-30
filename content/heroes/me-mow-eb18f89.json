@@ -16,9 +16,18 @@
     "mechanic": "me_mow_mill_timeout",
     "text": "Во время каждого твоего хода, если в первый раз наносишь 1 урон существу соперника, удали из игры нижнюю карту колоды выбранного соперника.\n(Лимит: 1 раз за существо в ход.)",
     "optional": false,
-    "targets": [
+    "conditions": [
       {
-        "kind": "opponent_player"
+        "kind": "while_own_turn"
+      },
+      {
+        "kind": "if_payload_player_self"
+      },
+      {
+        "kind": "if_payload_targets_creature"
+      },
+      {
+        "kind": "if_payload_opponent_target"
       }
     ]
   }

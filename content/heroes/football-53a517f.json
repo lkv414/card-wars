@@ -16,6 +16,20 @@
     "mechanic": "football_draw_heal",
     "text": "За каждую карту, которую ты берёшь из колоды в свой ход после первой, ты можешь снять 1 урон у выбранного существа.",
     "optional": true,
+    "conditions": [
+      {
+        "kind": "while_own_turn"
+      },
+      {
+        "kind": "if_payload_player_self"
+      },
+      {
+        "kind": "while_counter_at_least",
+        "counter": "cards_drawn",
+        "min": 2,
+        "scope": "own"
+      }
+    ],
     "targets": [
       {
         "kind": "any_creature"

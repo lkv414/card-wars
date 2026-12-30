@@ -184,7 +184,7 @@ export function CardDetailDialog({ target, onClose }: CardDetailDialogProps) {
                 >
                   <div className="text-xs font-bold text-cw-text mb-1">
                     {ab.kind === 'active'
-                      ? 'Флюп'
+                      ? (ab.noFlip || ab.maxUsesPerTurn !== undefined ? 'Активная' : 'Флюп')
                       : ab.kind === 'passive'
                         ? 'Пассивная'
                         : 'Триггер'}

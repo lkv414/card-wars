@@ -137,7 +137,7 @@ export class LocalMatchEngine {
     if (events.length > 0) {
       const lines = journalLines(deps, this.matchState, events);
       if (lines.length > 0) {
-        this.journal = [...this.journal, ...lines].slice(-500);
+        this.journal = [...this.journal, ...lines].slice(-2000);
       }
       this.emit({ t: 'events', events: events as unknown as MatchTransportEvent extends { t: 'events'; events: infer E } ? E : never });
     }

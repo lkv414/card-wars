@@ -285,7 +285,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   const statusText = tomatoMode
     ? 'Выберите соперника в списке справа, чтобы бросить томат'
     : unfreezeMode
-      ? 'Выберите карту в руке для сброса, чтобы разморозить землю'
+      ? `Земля ${unfreezeMode.zone + 1} заморожена — выберите карту в руке${view.simplifiedDiscard ? ' или на поле' : ''} для снятия мороза`
       : view.status === 'mulligan' && me?.mulliganDecision !== null
         ? 'Ожидание остальных игроков...'
         : controller.activeAsk
@@ -312,6 +312,8 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
             damageDistSpec={controller.damageDistSpec}
             canDiscardField={controller.canDiscardFieldCard}
             isMainPhase={controller.isMainPhase}
+            unfreezeZone={unfreezeMode?.zone ?? null}
+            onRequestUnfreeze={controller.startUnfreezeLand}
             onInspect={controller.inspectCard}
             onFloop={controller.floopFieldCard}
             onDiscardField={controller.discardFieldCard}

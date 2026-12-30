@@ -58,18 +58,20 @@ export function evaluateFloop(
     return { ok: false, reason: 'not_main' };
   }
   if (inst.flipped) return { ok: false, reason: 'flipped' };
-  if (isFirstRoundRestricted(state, playerId)) return { ok: false, reason: 'first_round' };
 
   const actives = (card?.abilities ?? []).filter((a) => a.kind === 'active');
   const granted = collectGrantedActives(state, deps, instanceId);
   const { suppressedActives, suppressedAll } = activeSuppressionDetails(state, deps, instanceId);
+  const ability = suppressedAll ? granted[0] : (actives[0] ?? granted[0]);
+  if (!ability?.noFlip && isFirstRoundRestricted(state, playerId)) {
+    return { ok: false, reason: 'first_round' };
+  }
   if (suppressedActives || (actives.length > 0 && suppressedAll && granted.length === 0)) {
     return { ok: false, reason: 'suppressed' };
   }
-  if (actives.length === 0 && granted.length === 0) {
+  if (!ability) {
     return { ok: false, reason: 'no_ability' };
   }
-  const ability = (suppressedAll ? granted[0] : (actives[0] ?? granted[0]))!;
   if (
     ability.conditions &&
     ability.conditions.length > 0 &&
@@ -88,6 +90,28 @@ export function evaluateFloop(
   if (p.actions < cost) return { ok: false, reason: 'no_actions' };
   if (ability.additionalCost?.payLife && currentLives(state, playerId) < ability.additionalCost.payLife) {
     return { ok: false, reason: 'condition' };
+  }
+  if (ability.additionalCost?.discardFromHand && p.hand.length < ability.additionalCost.discardFromHand) {
+    return { ok: false, reason: 'condition' };
+  }
+  if (ability.additionalCost?.discardFromHandName) {
+    const patterns = ability.additionalCost.discardFromHandName.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const hasMatch = p.hand.some((id) => {
+      const name = (deps.catalog.getCard(state.instances[id]!.cardId)?.name ?? '').toLowerCase();
+      return patterns.some((pat) => name.includes(pat));
+    });
+    if (!hasMatch) return { ok: false, reason: 'condition' };
+  }
+  if (ability.additionalCost?.discardFromHandOrName) {
+    const orSpec = ability.additionalCost.discardFromHandOrName;
+    const patterns = orSpec.name.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const matchCount = p.hand.filter((id) => {
+      const name = (deps.catalog.getCard(state.instances[id]!.cardId)?.name ?? '').toLowerCase();
+      return patterns.some((pat) => name.includes(pat));
+    }).length;
+    if (p.hand.length < orSpec.count && matchCount < orSpec.nameCount) {
+      return { ok: false, reason: 'condition' };
+    }
   }
   return { ok: true, cost };
 }
@@ -132,26 +156,28 @@ export function handleFloop(
   }
   if (inst.flipped) throw new DomainError('already_flipped', 'card is already flipped');
 
-  // FFA: all non-last alive players cannot floop in round 1; last alive player CAN (TZ §2.1).
-  // 2v2 wall: no floops in round 1; 2v2 neighbors: first 3 players cannot floop in round 1.
-  if (isFirstRoundRestricted(draft, playerId)) {
-    throw new DomainError('floop_forbidden_first_turn', 'floop is forbidden in the first round');
-  }
   const actives = (card?.abilities ?? []).filter((a) => a.kind === 'active');
   // Granted actives (Финн / Школа / Дон Джон) come from live grant_ability auras/turnModifiers.
   const granted = collectGrantedActives(draft, ctx, instanceId);
   const { suppressedActives, suppressedAll } = activeSuppressionDetails(draft, ctx, instanceId);
+  // «Школа» sets suppress.all + grant_ability; a card with no printed active uses granted[0].
+  const ability = suppressedAll ? granted[0] : (actives[0] ?? granted[0]);
+
+  // FFA: all non-last alive players cannot floop in round 1; last alive player CAN (TZ §2.1).
+  // 2v2 wall: no floops in round 1; 2v2 neighbors: first 3 players cannot floop in round 1.
+  // Non-FLOOP activated abilities (`noFlip: true`, e.g. «Сбрось карту >>>») bypass the floop restriction.
+  if (!ability?.noFlip && isFirstRoundRestricted(draft, playerId)) {
+    throw new DomainError('floop_forbidden_first_turn', 'floop is forbidden in the first round');
+  }
   if (suppressedActives) {
     throw new DomainError('ability_suppressed', 'abilities of this card are suppressed');
   }
   if (actives.length > 0 && suppressedAll && granted.length === 0) {
     throw new DomainError('ability_suppressed', 'abilities of this card are suppressed');
   }
-  if (actives.length === 0 && granted.length === 0) {
+  if (!ability) {
     throw new DomainError('card_has_no_floop', `card ${card?.id ?? inst.cardId} has no active ability`);
   }
-  // «Школа» sets suppress.all + grant_ability; a card with no printed active uses granted[0].
-  const ability = (suppressedAll ? granted[0] : (actives[0] ?? granted[0]))!;
 
   // Условие проверяется ДО оплаты: мёртвая способность не сжигает флюп и действия.
   if (ability.conditions && ability.conditions.length > 0 && !conditionsHold(draft, ctx, { player: playerId, instanceId }, ability.conditions, undefined)) {
@@ -237,8 +263,8 @@ export function handleFloop(
   if (ability.maxUsesPerTurn !== undefined) {
     draft.abilityUseCounts[useKey] = (draft.abilityUseCounts[useKey] ?? 0) + 1;
   }
-  // «До N раз за ход» (docs §H15): карта остаётся готовой — лимитер счётчик.
-  if (ability.maxUsesPerTurn === undefined) inst.flipped = true;
+  // «До N раз за ход» (docs §H15) или не-ФЛЮП активка (`noFlip`): карта остаётся готовой.
+  if (ability.maxUsesPerTurn === undefined && !ability.noFlip) inst.flipped = true;
 
   const abilityIndex = (card?.abilities ?? []).indexOf(ability);
   runAbilityDirect(

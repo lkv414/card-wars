@@ -34,7 +34,10 @@
           "kind": "own_building"
         },
         {
-          "kind": "landscape"
+          "kind": "landscape",
+          "filter": {
+            "noBuilding": true
+          }
         }
       ],
       "text": "ФЛЮП >>> Перемести выбранное строение под твоим контролем на любую пустую зону.",

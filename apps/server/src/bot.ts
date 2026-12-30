@@ -743,6 +743,7 @@ function isDiscardCardPassable(
   if (!meta) return false;
   if (filter.landType && meta.landType !== filter.landType) return false;
   if (filter.cardType && meta.type !== filter.cardType) return false;
+  if (filter.minCost !== undefined && meta.cost < filter.minCost) return false;
   if (filter.maxCost !== undefined && meta.cost > filter.maxCost) return false;
   if (filter.exactCost !== undefined && meta.cost !== filter.exactCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(cardId)) return false;
@@ -762,6 +763,7 @@ function cardPassesAskFilter(
   card: CardView,
   filter: TargetAsk['filter'],
 ): boolean {
+  if (pid !== view.me && card.protected) return false;
   if (!filter) return true;
   if (filter.ready && card.flipped) return false;
   if (filter.flipped === true && !card.flipped) return false;
@@ -786,6 +788,7 @@ function cardPassesAskFilter(
   if (filter.zoneFlipped && !view.players[pid]?.lands[zone]?.flipped) return false;
   if (filter.zoneBuilding && zoneBuildings(view.players[pid]!.zones[zone]!).length === 0) return false;
   if (filter.cardType && meta?.type !== filter.cardType) return false;
+  if (filter.minCost !== undefined && (meta?.cost ?? -1) < filter.minCost) return false;
   if (filter.maxCost !== undefined && (meta?.cost ?? 99) > filter.maxCost) return false;
   if (filter.exactCost !== undefined && (meta?.cost ?? -1) !== filter.exactCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(card.cardId)) return false;
@@ -806,9 +809,10 @@ function isVisiblyProtectedFrom(
   abilityKind: 'spell' | 'creature' | 'building' | 'hero',
 ): boolean {
   if (targetPid === view.me) return false;
-  if (abilityKind !== 'spell' && abilityKind !== 'creature') return false;
   const targetPlayer = view.players[targetPid];
   if (!targetPlayer) return false;
+  if (targetPlayer.zones[targetZone]?.creature?.protected) return true;
+  if (abilityKind !== 'spell' && abilityKind !== 'creature') return false;
   for (const adj of [targetZone - 1, targetZone + 1]) {
     if (adj < 0 || adj >= targetPlayer.zones.length) continue;
     for (const b of zoneBuildings(targetPlayer.zones[adj]!)) {
@@ -1184,7 +1188,19 @@ function pickTargetCandidatesForAsk(
   }
 
   if (ask.kind === 'opponent_player') {
-    return rankOpponents(view, 'damage').map((playerId) => ({ kind: 'player', playerId }));
+    const isDiscard =
+      effs.some((e) => e.op === 'opponent_discards') ||
+      ability?.mechanic === 'magic_wand_discard_play_spell' ||
+      ability?.mechanic === 'discard_cost0_or_reveal_hand' ||
+      ability?.mechanic === 'discard_then_damage';
+    const isMill =
+      !isDiscard &&
+      (effs.some((e) => e.op === 'discard_top_deck') ||
+        ability?.mechanic === 'rock_mermaid_mill_player' ||
+        ability?.mechanic === 'chronos_drake_mill_creatures' ||
+        ability?.mechanic === 'unicorn_chaos_bottom_mill');
+    const reason = isDiscard ? 'discard' : isMill ? 'mill' : 'damage';
+    return rankOpponents(view, reason).map((playerId) => ({ kind: 'player', playerId }));
   }
 
   if ((ask.kind as string) === 'creature_or_player') {
@@ -1704,9 +1720,9 @@ function buildAdditionalCostPicks(
 
   if (cost.discardFromHand && cost.discardFromHand > 0) {
     // Keep at least 1 other card if possible unless sacrificing for strong effect
-    const sortedHand = [...view.myHand].sort(
-      (a, b) => handCardDiscardValue(view, deps, a) - handCardDiscardValue(view, deps, b),
-    );
+    const sortedHand = view.myHand
+      .filter((c) => c.instanceId !== sourceInstanceId)
+      .sort((a, b) => handCardDiscardValue(view, deps, a) - handCardDiscardValue(view, deps, b));
     if (sortedHand.length < cost.discardFromHand) return null;
     for (let i = 0; i < cost.discardFromHand; i++) {
       const card = sortedHand[i]!;
@@ -1718,7 +1734,10 @@ function buildAdditionalCostPicks(
   if (cost.discardFromHandName) {
     const needle = cost.discardFromHandName.toLowerCase();
     const match = view.myHand.find(
-      (c) => !usedHand.has(c.instanceId) && (cardOf(deps, c.cardId)?.name ?? '').toLowerCase().includes(needle),
+      (c) =>
+        c.instanceId !== sourceInstanceId &&
+        !usedHand.has(c.instanceId) &&
+        (cardOf(deps, c.cardId)?.name ?? '').toLowerCase().includes(needle),
     );
     if (!match) return null;
     usedHand.add(match.instanceId);
@@ -1729,7 +1748,10 @@ function buildAdditionalCostPicks(
   if (orName) {
     const needle = orName.name.toLowerCase();
     const nameMatches = view.myHand.filter(
-      (c) => !usedHand.has(c.instanceId) && (cardOf(deps, c.cardId)?.name ?? '').toLowerCase().includes(needle),
+      (c) =>
+        c.instanceId !== sourceInstanceId &&
+        !usedHand.has(c.instanceId) &&
+        (cardOf(deps, c.cardId)?.name ?? '').toLowerCase().includes(needle),
     );
     if (nameMatches.length >= orName.nameCount) {
       for (let i = 0; i < orName.nameCount; i++) {
@@ -1738,7 +1760,7 @@ function buildAdditionalCostPicks(
       }
     } else {
       const sortedHand = view.myHand
-        .filter((c) => !usedHand.has(c.instanceId))
+        .filter((c) => c.instanceId !== sourceInstanceId && !usedHand.has(c.instanceId))
         .sort((a, b) => handCardDiscardValue(view, deps, a) - handCardDiscardValue(view, deps, b));
       if (sortedHand.length < orName.count) return null;
       for (let i = 0; i < orName.count; i++) {
@@ -2088,8 +2110,15 @@ function evaluateFloopScore(
 
   let value = ability.additionalCost?.destroyOwnCreature ? 0 : 12;
   let hasDestroySelfPayoff = false;
+  let discardSelfPenaltyApplied = false;
 
   for (const eff of effs) {
+    if (eff.op === 'grant_protection') {
+      const laneCreature = me.zones[zone]?.creature;
+      if (!laneCreature || laneCreature.protected) return -100;
+      value += 14;
+      continue;
+    }
     if (eff.op === 'gain_actions') {
       value += eff.amount * (view.myHand.length > 0 ? 22 : 12);
       hasDestroySelfPayoff = true;
@@ -2112,18 +2141,45 @@ function evaluateFloopScore(
         hasDestroySelfPayoff = true;
       }
     } else if (eff.op === 'opponent_discards') {
-      if (maxOppHand === 0) {
+      const pickedOpp = targets.find((t): t is Extract<TargetChoice, { kind: 'player' }> => t.kind === 'player');
+      const targetOppHand = pickedOpp ? (view.players[pickedOpp.playerId]?.handCount ?? 0) : maxOppHand;
+      if (targetOppHand <= 0) {
         if (effs.every((e) => e.op === 'opponent_discards')) return -100;
         continue;
       }
-      hasDestroySelfPayoff = true;
-      if (typeof eff.count === 'object' && eff.count !== null && eff.count.kind === 'per_discard') {
+      let expectedDiscards = 1;
+      if (typeof eff.count === 'number') {
+        expectedDiscards = eff.count;
+      } else if (typeof eff.count === 'object' && eff.count !== null && eff.count.kind === 'per_discard') {
         const every = Math.max(1, eff.count.every);
         const batches = Math.floor(me.discard.length / every);
-        if (batches <= 0 && ability.additionalCost?.destroySelf) return -50;
-        value += 16 + Math.min(3, batches) * 12;
+        expectedDiscards = batches * eff.count.amount;
+      }
+      const effectiveDiscards = Math.min(targetOppHand, expectedDiscards);
+      if (effectiveDiscards <= 0) {
+        if (effs.every((e) => e.op === 'opponent_discards')) return -100;
+        continue;
+      }
+      if (ability.additionalCost?.destroySelf && slot === 'creature') {
+        // Weigh visible board presence above discarding 1 unseen card,
+        // while allowing 2+ discards or salvaging a doomed creature.
+        const remDef = Math.max(1, card.effDefense - card.damage);
+        const oppFace = opponentZoneForView(view, view.me, zone);
+        const oppCreature = oppFace ? view.players[oppFace.player]?.zones[oppFace.zone]?.creature : null;
+        const isDoomed = remDef <= 2 || (oppCreature !== null && oppCreature !== undefined && oppCreature.effAttack >= remDef);
+        if (effectiveDiscards >= 2) {
+          hasDestroySelfPayoff = true;
+        }
+        value += effectiveDiscards * 7;
+        if (!isDoomed && effectiveDiscards < 2) {
+          value -= card.effAttack * 2.5 + remDef * 1.2;
+          discardSelfPenaltyApplied = true;
+        } else if (isDoomed) {
+          value += 8;
+        }
       } else {
-        value += 16 + Math.min(maxOppHand, 3) * 6;
+        hasDestroySelfPayoff = true;
+        value += 16 + Math.min(effectiveDiscards, 3) * 8;
       }
     } else if (eff.op === 'grant_discount') {
       const targetType = eff.cardType;
@@ -2157,7 +2213,7 @@ function evaluateFloopScore(
     }
     value += totalBurns * 3;
   }
-  if (ability.additionalCost?.destroySelf) {
+  if (ability.additionalCost?.destroySelf && !discardSelfPenaltyApplied) {
     if (hasDestroySelfPayoff) {
       value -= card.effAttack + card.effDefense * 0.5;
     } else {
@@ -2447,7 +2503,10 @@ function scoreZoneForCreature(
 
   // Ice-token play restriction on card (e.g. while_zone_ice_token)
   const needsZoneToken = meta.abilities?.some(
-    (a) => a.conditions?.some((c) => c.kind === 'while_zone_ice_token'),
+    (a) =>
+      a.effect === undefined &&
+      a.mechanic === undefined &&
+      a.conditions?.some((c) => c.kind === 'while_zone_ice_token'),
   );
   if (needsZoneToken && (land.iceTokens ?? 0) <= 0) return null;
 
@@ -3138,7 +3197,7 @@ export function decideBotCandidates(view: PlayerView, deps: BotDeps): Command[] 
   if (me.battleReady) return [];
   if (view.phase !== 'main') return [];
 
-  if (me.canMulligan && shouldMulligan(view, deps)) {
+  if (me.canMulligan && view.round === 1 && shouldMulligan(view, deps)) {
     return [{ type: 'mulligan', player: view.me }];
   }
   if ((me.freeDrawsRemaining ?? 0) > 0 && me.deckCount > 0) {

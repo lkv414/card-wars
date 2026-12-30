@@ -22,11 +22,16 @@
       "effect": {
         "op": "freeze_land",
         "target": {
-          "kind": "each_opponent_land"
+          "kind": "each_land_of_choice_player"
         },
         "frozen": true
       },
-      "text": "Заморозь все земли соперника."
+      "text": "Заморозь все земли соперника.",
+      "targets": [
+        {
+          "kind": "opponent_player"
+        }
+      ]
     }
   ]
 }

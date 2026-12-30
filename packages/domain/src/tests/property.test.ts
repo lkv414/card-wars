@@ -138,19 +138,42 @@ function checkInvariants(s: MatchState): void {
     expect(s.players[s.activePlayer]!.eliminated).toBe(false);
   }
 
-  // Слоты зон ссылаются на корректные экземпляры.
+  // Слоты зон ссылаются на корректные экземпляры и не дублируются между зонами.
+  const seenCreatures = new Set<string>();
+  const seenBuildings = new Set<string>();
   for (const pid of s.order) {
     const p = s.players[pid]!;
-    for (const zone of p.zones) {
-      for (const slot of ['creature', 'building'] as const) {
-        const id = zone[slot];
-        if (!id) continue;
+    p.zones.forEach((zone, zIdx) => {
+      const creatures = zone.creatures ?? (zone.creature ? [zone.creature] : []);
+      expect(zone.creature ?? null).toBe(creatures[0] ?? null);
+      const localC = new Set<string>();
+      for (const id of creatures) {
+        expect(localC.has(id)).toBe(false);
+        localC.add(id);
+        expect(seenCreatures.has(id)).toBe(false);
+        seenCreatures.add(id);
         const inst = s.instances[id]!;
         expect(inst.location).toBe('field');
         expect(inst.controller).toBe(pid);
-        expect(inst.slot).toBe(slot);
+        expect(inst.zone).toBe(zIdx);
+        expect(inst.slot).toBe('creature');
       }
-    }
+
+      const buildings = zone.buildings ?? (zone.building ? [zone.building] : []);
+      expect(zone.building ?? null).toBe(buildings[0] ?? null);
+      const localB = new Set<string>();
+      for (const id of buildings) {
+        expect(localB.has(id)).toBe(false);
+        localB.add(id);
+        expect(seenBuildings.has(id)).toBe(false);
+        seenBuildings.add(id);
+        const inst = s.instances[id]!;
+        expect(inst.location).toBe('field');
+        expect(inst.controller).toBe(pid);
+        expect(inst.zone).toBe(zIdx);
+        expect(inst.slot).toBe('building');
+      }
+    });
   }
 
   // Руки/колоды/сбросы согласованы с location экземпляров и не пересекаются.

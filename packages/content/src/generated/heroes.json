@@ -864,7 +864,12 @@
       "cost": 0,
       "mechanic": "james_baxter_mutual_draw",
       "text": "Один раз за ход, ты можешь взять 1 карту.\nЕсли ты это делаешь, твой соперник\nможет взять 1 карту.",
-      "oncePerTurn": true
+      "oncePerTurn": true,
+      "targets": [
+        {
+          "kind": "opponent_player"
+        }
+      ]
     }
   },
   {

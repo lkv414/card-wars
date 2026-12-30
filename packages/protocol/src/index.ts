@@ -50,6 +50,7 @@ export const CardViewSchema = z.object({
   effDefense: z.number(),
   absorbed: z.array(AbsorbedCardViewSchema).default([]),
   muted: z.boolean().default(false),
+  protected: z.boolean().optional(),
   canFloop: z.boolean().optional(),
   floopBlockReason: FloopBlockReasonSchema.nullable().optional(),
 });

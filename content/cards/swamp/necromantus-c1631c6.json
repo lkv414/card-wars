@@ -17,15 +17,9 @@
   "image": "/content/cards/swamp/necromantus-c1631c6.webp",
   "abilities": [
     {
-      "kind": "active",
-      "effect": {
-        "op": "return_from_discard",
-        "count": 1,
-        "filter": {
-          "type": "creature"
-        },
-        "random": true
-      },
+      "kind": "passive",
+      "trigger": "on_enters_play",
+      "mechanic": "each_player_return_discard_creature",
       "text": "Когда некромантус входит в игру, каждый игрок берёт на руку одно существо из своего сброса."
     }
   ]

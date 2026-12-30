@@ -300,6 +300,45 @@ export const returnChosenDiscardToHand: MechanicHandler = (
   }
 };
 
+/** Каждый игрок берёт на руку одно существо из своего сброса (Некромантус). */
+export const eachPlayerReturnDiscardCreature: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+): void => {
+  for (const pid of draft.order) {
+    const p = draft.players[pid];
+    if (!p || p.eliminated) continue;
+    const revivable = p.discard.filter((id) => {
+      const inst = draft.instances[id];
+      if (!inst || inst.cannotReturnFromDiscard) return false;
+      return ctx.catalog.getCard(inst.cardId)?.type === 'creature';
+    });
+    if (revivable.length === 0) continue;
+    if (revivable.length === 1) {
+      returnChosenDiscardToHand(draft, ctx, { player: pid, instanceId: source.instanceId }, { remaining: 1 }, [
+        { kind: 'card', instanceId: revivable[0]! },
+      ], undefined, pid);
+      continue;
+    }
+    ctx.frame.queue.push({
+      player: pid,
+      beneficiary: pid,
+      instanceId: source.instanceId,
+      cardId: null,
+      abilityIndex: 0,
+      syntheticTitle: 'Некромантус',
+      syntheticAbility: {
+        kind: 'passive',
+        targets: [{ kind: 'own_discard_card', filter: { cardType: 'creature' }, label: 'Выбери существо из сброса для возврата в руку' }],
+        mechanic: 'return_chosen_discard_to_hand',
+        params: { remaining: 1 },
+        text: 'Возьми одно существо из своего сброса на руку.',
+      },
+    });
+  }
+};
+
 /** КрокОтреч (croc-o-stretch-e217f9f): Когда ты сбрасываешь эту карту в этот ход, получи 1 действие. Если ты сбрасываешь эту карту в ход соперника, возьми 1 карту. */
 export const crocOStretchDiscardBonus: MechanicHandler = (
   draft: Draft<MatchState>,

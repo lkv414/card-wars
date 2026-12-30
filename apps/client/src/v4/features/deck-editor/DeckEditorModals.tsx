@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { heroes, OFFICIAL_SETS, type LandType } from '@card-wars/content';
+import { ALL_SET_FILTER_IDS, heroes, type LandType } from '@card-wars/content';
 import { LAND_META, PLAYABLE_LAND_TYPES, getLandArts } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import {
@@ -243,7 +243,7 @@ export function DeckEditorModals({
           </p>
           {selectedSetsCount > 0 && (
             <p className="m-0 rounded-md border border-cw-border bg-cw-surface-input px-2.5 py-1.5 text-xs font-semibold text-cw-text-secondary">
-              Активен фильтр «По наборам» ({selectedSetsCount} из {OFFICIAL_SETS.length}) — будут использоваться только карты и суммарные лимиты копий выбранных наборов.
+              Активен фильтр «По наборам» ({selectedSetsCount} из {ALL_SET_FILTER_IDS.length}) — будут использоваться только карты и суммарные лимиты копий выбранных наборов.
             </p>
           )}
           <label className="flex items-center justify-between gap-2 text-xs font-bold text-cw-text cursor-pointer">

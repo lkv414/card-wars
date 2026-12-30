@@ -101,6 +101,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
   const setTutorialActive = useMatchUiStore((s) => s.setTutorialActive);
   const toggleSidebar = useMatchUiStore((s) => s.toggleSidebar);
   const setCameraSnap = useMatchUiStore((s) => s.setCameraSnap);
+  const toggleIsometric = useMatchUiStore((s) => s.toggleIsometric);
 
   const controller = useMatchController();
   const isSpectator = Boolean(you?.spectator || view?.isSpectator);
@@ -198,6 +199,8 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
         setCameraSnap('self');
       } else if (e.code === 'Digit3') {
         setCameraSnap('top');
+      } else if (e.code === 'Digit4') {
+        toggleIsometric();
       } else if (e.code === 'Tab') {
         e.preventDefault();
         toggleSidebar();
@@ -214,6 +217,7 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
     patchUi,
     rulesOpen,
     setCameraSnap,
+    toggleIsometric,
     settingsOpen,
     shortcutsOpen,
     targeting,
@@ -360,6 +364,30 @@ export function MatchScreenV4({ onExitToMenu }: MatchScreenV4Props) {
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}
+            </div>
+          )}
+
+          {(controller.activeAsk?.kind === 'opponent_player' ||
+            controller.activeAsk?.kind === 'any_player') && (
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-cw-focus/60 bg-cw-surface-container/92 px-2.5 py-1.5 shadow-cw-panel backdrop-blur-xs">
+              {controller.validCandidates
+                .filter((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player')
+                .map((c) => {
+                  const targetPlayer = view.players[c.playerId];
+                  if (!targetPlayer) return null;
+                  return (
+                    <Button
+                      key={c.playerId}
+                      variant="primary"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs font-bold"
+                      onClick={() => controller.pickTarget(c)}
+                    >
+                      <span className="max-w-[140px] truncate">{targetPlayer.nickname}</span>
+                      <span className="cw-tabular opacity-85">({targetPlayer.lives} HP)</span>
+                    </Button>
+                  );
+                })}
             </div>
           )}
 

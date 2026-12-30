@@ -44,6 +44,7 @@ export interface TargetAsk {
     landType?: string;
     /** Тип и стоимость карты (выбор из сброса). */
     cardType?: string;
+    minCost?: number;
     maxCost?: number;
     exactCost?: number;
     cardIds?: string[];
@@ -213,6 +214,7 @@ function discardCardPasses(cardId: string, filter: NonNullable<TargetAsk['filter
   const card = catalog.getCard(cardId);
   if (!card) return false;
   if (filter.cardType && card.type !== filter.cardType) return false;
+  if (filter.minCost !== undefined && card.cost < filter.minCost) return false;
   if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
   if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
   if (filter.cardIds && !filter.cardIds.includes(cardId)) return false;
@@ -243,6 +245,20 @@ export function validTargets(
   const me = view.players[view.me]!;
   const allCreatures = view.order.flatMap((pid) => fieldCreatures(view, pid));
   const passes = (candidate: TargetChoice): boolean => {
+    if (candidate.kind === 'creature') {
+      const instanceId = candidate.instanceId;
+      for (const pid of view.order) {
+        const p = view.players[pid];
+        if (!p) continue;
+        for (const z of p.zones) {
+          const cHit = zoneCreaturesView(z).find((x) => x.instanceId === instanceId);
+          if (cHit) {
+            if (cHit.protected && pid !== view.me) return false;
+            break;
+          }
+        }
+      }
+    }
     const askFilter = ask.filter;
     if (!askFilter) return true;
     if (candidate.kind !== 'creature') return true;

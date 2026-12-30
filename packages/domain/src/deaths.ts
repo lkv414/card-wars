@@ -1,7 +1,7 @@
 import type { Draft } from 'immer';
 import { dealToPlayer, killInstance, resetInstanceState } from './damage';
 import { finishMatch } from './finish';
-import { emit, inPlayInstanceIds, instance, player, zoneBuildings, zoneCreatures } from './util';
+import { addCreatureToZone, clearZoneSlot, emit, inPlayInstanceIds, instance, player, zoneBuildings, zoneCreatures } from './util';
 import type { Ctx } from './util';
 import { opponentsOf, teamOf } from './zones';
 import { computeEff } from './stats';
@@ -144,14 +144,14 @@ export function eliminatePlayer(draft: Draft<MatchState>, ctx: Ctx, playerId: Pl
     const inst = draft.instances[b.instanceId];
     if (!inst) continue;
     if (inst.controller === playerId && b.owner !== playerId) {
-      if (inst.location === 'field' && inst.zone !== null && p.zones[inst.zone]?.creature === b.instanceId) {
-        p.zones[inst.zone]!.creature = null;
+      if (inst.location === 'field' && inst.zone !== null && zoneCreatures(p.zones[inst.zone]!).includes(b.instanceId)) {
+        clearZoneSlot(p.zones[inst.zone]!, 'creature', b.instanceId);
       }
       const ownerP = draft.players[b.owner];
       if (ownerP && !ownerP.eliminated) {
         const backZone = ownerP.zones[b.zone];
         if (backZone && !backZone.creature) {
-          backZone.creature = b.instanceId;
+          addCreatureToZone(backZone, b.instanceId);
           inst.controller = b.owner;
           inst.zone = b.zone;
         } else {

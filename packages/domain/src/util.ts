@@ -59,6 +59,26 @@ export function addCreatureToZone(zone: ZoneState, id: string): void {
   zone.creature = list[0] ?? null;
 }
 
+/** Set a zone to hold exactly one creature (or none when `id` is null), keeping `creature` and `creatures` synchronized. */
+export function setZoneCreature(zone: ZoneState, id: string | null): void {
+  zone.creatures = id ? [id] : [];
+  zone.creature = id;
+}
+
+/** Move a creature instance ID from one zone to another, keeping both `creature` and `creatures` synchronized. */
+export function moveZoneCreature(fromZone: ZoneState, toZone: ZoneState, id: string): void {
+  clearZoneSlot(fromZone, 'creature', id);
+  addCreatureToZone(toZone, id);
+}
+
+/** Swap two creature instance IDs between two zones, keeping both `creature` and `creatures` synchronized. */
+export function swapZoneCreatures(zoneA: ZoneState, idA: string, zoneB: ZoneState, idB: string): void {
+  clearZoneSlot(zoneA, 'creature', idA);
+  clearZoneSlot(zoneB, 'creature', idB);
+  addCreatureToZone(zoneA, idB);
+  addCreatureToZone(zoneB, idA);
+}
+
 /** All building instance IDs currently in a zone (supports multi-building via Здоровенный лесоруб). */
 export function zoneBuildings(zone: Pick<ZoneState, 'building' | 'buildings'>): string[] {
   const list = zone.buildings ? [...zone.buildings] : [];

@@ -32,7 +32,8 @@
         "discardFromHand": 1
       },
       "maxUsesPerTurn": 1,
-      "cost": 0
+      "cost": 0,
+      "noFlip": true
     }
   ]
 }

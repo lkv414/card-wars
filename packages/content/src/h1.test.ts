@@ -813,8 +813,24 @@ describe('golden: H11 buildings, distribute, shielded targets (батч III)', (
       targets: [{ kind: 'player', playerId: 'p2' }],
     }, deps);
     if (!res.ok) throw new Error(res.rejected.message);
-    expect(res.state.players.p2!.hand.length).toBe(4);
-    expect(res.state.players.p2!.lives).toBe(25);
+    expect(res.state.pending?.player).toBe('p2');
+    let cur = res.state;
+    const ch = applyCommand(cur, {
+      type: 'resolve_choice', player: 'p2',
+      answer: { targets: [{ kind: 'option', option: 'discard' }] },
+    }, deps);
+    if (!ch.ok) throw new Error(ch.rejected.message);
+    cur = ch.state;
+    if (cur.pending) {
+      const pick = applyCommand(cur, {
+        type: 'resolve_choice', player: 'p2',
+        answer: { targets: [{ kind: 'card', instanceId: s.players.p2!.hand[0]! }] },
+      }, deps);
+      if (!pick.ok) throw new Error(pick.rejected.message);
+      cur = pick.state;
+    }
+    expect(cur.players.p2!.hand.length).toBe(4);
+    expect(cur.players.p2!.lives).toBe(25);
     // сценарий 2: рука p2 пуста → 5 урона
     let s2 = edit(newMatch(), (d) => {
       d.players.p1!.lands[0]!.type = 'swamp';

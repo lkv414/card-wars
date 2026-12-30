@@ -4,7 +4,7 @@ import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import { drawCards } from '../draw';
-import { emit, instance, player } from '../util';
+import { emit, instance, player, swapZoneCreatures } from '../util';
 import { computeEff } from '../stats';
 import { opponentsOf, opponentZoneFor } from '../zones';
 import { pickRandom } from '../rng';
@@ -101,8 +101,7 @@ export const swapLanes: MechanicHandler = (
   const zones = player(draft, source.player).zones;
   const zoneA = instA.zone;
   const zoneB = instB.zone;
-  zones[zoneA]!.creature = pick.instanceId;
-  zones[zoneB]!.creature = source.instanceId;
+  swapZoneCreatures(zones[zoneA]!, source.instanceId, zones[zoneB]!, pick.instanceId);
   instA.zone = zoneB;
   instB.zone = zoneA;
   instA.movedThisTurn = true;
@@ -294,6 +293,68 @@ export const destroyDrawCost: MechanicHandler = (
   }
 };
 
+function discardOneFromHand(draft: Draft<MatchState>, ctx: Ctx, pid: PlayerId, cardId: string): boolean {
+  const victim = player(draft, pid);
+  const idx = victim.hand.indexOf(cardId);
+  if (idx < 0) return false;
+  const inst = instance(draft, cardId);
+  inst.location = 'discard';
+  victim.hand.splice(idx, 1);
+  victim.discard.push(cardId);
+  emit(ctx, { type: 'card_discarded', player: pid, instanceId: cardId, cardId: inst.cardId, from: 'hand' });
+  noteDiscard(draft, ctx, pid, { instanceId: cardId, cardId: inst.cardId, from: 'hand' });
+  return true;
+}
+
+/** Follow-up step for discard_then_damage: victim picks one card at a time to discard. */
+export const discardThenDamageStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const remaining = Math.max(0, Number(params?.remaining ?? 0));
+  let discarded = Math.max(0, Number(params?.discarded ?? 0));
+  const sourceInstanceId = (params?.sourceInstanceId as string | null | undefined) ?? source.instanceId ?? null;
+  const victim = player(draft, source.player);
+
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  if (pick && discardOneFromHand(draft, ctx, source.player, pick.instanceId)) {
+    discarded += 1;
+  }
+  const nextRemaining = remaining - 1;
+  if (nextRemaining <= 0 || victim.hand.length === 0) {
+    if (discarded > 0) dealToPlayer(draft, ctx, source.player, discarded, sourceInstanceId);
+    return;
+  }
+  if (victim.hand.length <= nextRemaining) {
+    while (victim.hand.length > 0) {
+      const id = victim.hand[0]!;
+      if (discardOneFromHand(draft, ctx, source.player, id)) discarded += 1;
+    }
+    if (discarded > 0) dealToPlayer(draft, ctx, source.player, discarded, sourceInstanceId);
+    return;
+  }
+  const sourceCardId = sourceInstanceId ? (draft.instances[sourceInstanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Сброс карт') : 'Сброс карт';
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: sourceInstanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: sourceTitle,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: `Выбери карту для сброса (осталось ${nextRemaining})` }],
+      mechanic: 'discard_then_damage_step',
+      params: { remaining: nextRemaining, discarded, sourceInstanceId },
+      text: `Сбрось ещё ${nextRemaining} карт.`,
+    },
+  });
+};
+
 /** «Выбранный противник сбрасывает до N карт, затем получает урон за каждую сброшенную» (Пощечина Ведьмы). */
 export const discardThenDamage: MechanicHandler = (
   draft: Draft<MatchState>,
@@ -308,19 +369,71 @@ export const discardThenDamage: MechanicHandler = (
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'player') throw new DomainError('invalid_choice', 'discard_then_damage needs a player');
   const victim = player(draft, pick.playerId);
-  let discarded = 0;
-  for (let i = 0; i < count && victim.hand.length > 0; i++) {
-    const id = pickRandom(draft.rng, victim.hand);
-    if (!id) break;
-    const inst = instance(draft, id);
-    inst.location = 'discard';
-    victim.hand.splice(victim.hand.indexOf(id), 1);
-    victim.discard.push(id);
-    discarded += 1;
-    emit(ctx, { type: 'card_discarded', player: pick.playerId, instanceId: id, cardId: inst.cardId, from: 'hand' });
-    noteDiscard(draft, ctx, pick.playerId, { instanceId: id, cardId: inst.cardId, from: 'hand' });
+  if (victim.hand.length === 0) return;
+  if (victim.hand.length <= count) {
+    let discarded = 0;
+    while (victim.hand.length > 0) {
+      if (discardOneFromHand(draft, ctx, pick.playerId, victim.hand[0]!)) discarded += 1;
+    }
+    if (discarded > 0) dealToPlayer(draft, ctx, pick.playerId, discarded, source.instanceId);
+    return;
   }
-  if (discarded > 0) dealToPlayer(draft, ctx, pick.playerId, discarded, source.instanceId);
+  const sourceCardId = source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Сброс карт') : 'Сброс карт';
+  ctx.frame.queue.push({
+    player: pick.playerId,
+    beneficiary: pick.playerId,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: sourceTitle,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: `Выбери карту для сброса (осталось ${count})` }],
+      mechanic: 'discard_then_damage_step',
+      params: { remaining: count, discarded: 0, sourceInstanceId: source.instanceId },
+      text: `Сбрось ${count} карт с руки.`,
+    },
+  });
+};
+
+/** Follow-up step for mill_spell_discard: victim picks one card at a time to discard. */
+export const millSpellDiscardStep: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const remaining = Math.max(0, Number(params?.remaining ?? 0));
+  const sourceInstanceId = (params?.sourceInstanceId as string | null | undefined) ?? source.instanceId ?? null;
+  const victim = player(draft, source.player);
+
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'card' }> => c.kind === 'card');
+  if (pick) discardOneFromHand(draft, ctx, source.player, pick.instanceId);
+  const nextRemaining = remaining - 1;
+  if (nextRemaining <= 0 || victim.hand.length === 0) return;
+  if (victim.hand.length <= nextRemaining) {
+    while (victim.hand.length > 0) discardOneFromHand(draft, ctx, source.player, victim.hand[0]!);
+    return;
+  }
+  const sourceCardId = sourceInstanceId ? (draft.instances[sourceInstanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Сброс карт') : 'Сброс карт';
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: sourceInstanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: sourceTitle,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: `Выбери карту для сброса (осталось ${nextRemaining})` }],
+      mechanic: 'mill_spell_discard_step',
+      params: { remaining: nextRemaining, sourceInstanceId },
+      text: `Сбрось ещё ${nextRemaining} карт.`,
+    },
+  });
 };
 
 /** «Сбрось N верхних карт колоды. За каждое заклинание среди них выбранный игрок сбрасывает карту» (Костяная рука). */
@@ -347,16 +460,28 @@ export const millSpellDiscard: MechanicHandler = (
   const pick = choices?.[0];
   if (!pick || pick.kind !== 'player') throw new DomainError('invalid_choice', 'mill_spell_discard needs a player');
   const victim = player(draft, pick.playerId);
-  for (let i = 0; i < spells && victim.hand.length > 0; i++) {
-    const id = pickRandom(draft.rng, victim.hand);
-    if (!id) break;
-    const inst = instance(draft, id);
-    inst.location = 'discard';
-    victim.hand.splice(victim.hand.indexOf(id), 1);
-    victim.discard.push(id);
-    emit(ctx, { type: 'card_discarded', player: pick.playerId, instanceId: id, cardId: inst.cardId, from: 'hand' });
-    noteDiscard(draft, ctx, pick.playerId, { instanceId: id, cardId: inst.cardId, from: 'hand' });
+  if (spells <= 0 || victim.hand.length === 0) return;
+  if (victim.hand.length <= spells) {
+    while (victim.hand.length > 0) discardOneFromHand(draft, ctx, pick.playerId, victim.hand[0]!);
+    return;
   }
+  const sourceCardId = source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Сброс карт') : 'Сброс карт';
+  ctx.frame.queue.push({
+    player: pick.playerId,
+    beneficiary: pick.playerId,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: sourceTitle,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [{ kind: 'own_hand_card', label: `Выбери карту для сброса (осталось ${spells})` }],
+      mechanic: 'mill_spell_discard_step',
+      params: { remaining: spells, sourceInstanceId: source.instanceId },
+      text: `Сбрось ${spells} карт с руки.`,
+    },
+  });
 };
 
 /** «Нанеси 6 урона существу противника на этой линии или противнику, если линия пуста» (Громкий Бух). */
@@ -407,8 +532,7 @@ export const swapCreatures: MechanicHandler = (
   const zones = draft.players[instA.controller]!.zones;
   const za = instA.zone;
   const zb = instB.zone;
-  zones[za]!.creature = b.instanceId;
-  zones[zb]!.creature = a.instanceId;
+  swapZoneCreatures(zones[za]!, a.instanceId, zones[zb]!, b.instanceId);
   instA.zone = zb;
   instB.zone = za;
   instA.movedThisTurn = true;
@@ -477,10 +601,16 @@ export const damagePerHand: MechanicHandler = (
   ctx: Ctx,
   source: EffectSource,
   _params: Record<string, unknown> | undefined,
-  _choices: TargetChoice[] | undefined,
+  choices: TargetChoice[] | undefined,
   _payload: TriggerPayload | undefined,
   _beneficiary: PlayerId,
 ): void => {
+  const pick = choices?.[0];
+  if (pick && pick.kind === 'player') {
+    const p = draft.players[pick.playerId];
+    if (p && !p.eliminated) dealToPlayer(draft, ctx, pick.playerId, p.hand.length, source.instanceId);
+    return;
+  }
   for (const pid of opponentsOf(draft, source.player)) {
     dealToPlayer(draft, ctx, pid, draft.players[pid]!.hand.length, source.instanceId);
   }

@@ -4,7 +4,7 @@ import { currentLives, dealToCreature, dealToPlayer, resetInstanceState } from '
 import { afterEffects, destroyInstanceWithTriggers } from '../deaths';
 import { finishMatch } from '../finish';
 import type { Ctx } from '../util';
-import { emit, player, zoneBuildings, zoneCreatures } from '../util';
+import { addCreatureToZone, clearZoneSlot, emit, player, zoneBuildings, zoneCreatures } from '../util';
 import type { MatchState, PlayerId } from '../types';
 import { opponentsOf, teamOf } from '../zones';
 import { banishInstance } from '../mechanics/primitives';
@@ -228,6 +228,15 @@ function startPlayerTurn(
   emit(ctx, { type: 'phase_changed', player: pid, phase: 'main' });
   p.actions = Math.max(0, ctx.config.actionsPerTurn + (p.nextTurnActionDelta ?? 0));
   if (p.nextTurnActionDelta) p.nextTurnActionDelta = 0;
+  // Re-open the once-per-game mulligan window at the start of each turn BEFORE free draw.
+  if (draft.instantStart) {
+    p.mulliganLocked = !(
+      draft.manualFreeDraw &&
+      p.mulligansUsed < ctx.config.mulliganCount &&
+      (p.freeDrawsRemaining ?? 0) > 0 &&
+      p.hand.length > 0
+    );
+  }
   drainTriggers(draft, ctx);
   afterEffects(draft, ctx);
 }
@@ -368,8 +377,8 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
     const inst = draft.instances[b.instanceId];
     if (!inst || inst.location !== 'field') continue;
     const cur = draft.players[inst.controller]!;
-    if (inst.zone !== null && cur.zones[inst.zone]?.creature === b.instanceId) {
-      cur.zones[inst.zone]!.creature = null;
+    if (inst.zone !== null && zoneCreatures(cur.zones[inst.zone]!).includes(b.instanceId)) {
+      clearZoneSlot(cur.zones[inst.zone]!, 'creature', b.instanceId);
     }
     const backPlayer = draft.players[b.owner];
     if (!backPlayer || backPlayer.eliminated) {
@@ -382,7 +391,7 @@ export function endTurn(draft: Draft<MatchState>, ctx: Ctx): void {
     }
     const back = backPlayer.zones[b.zone]!;
     if (!back.creature) {
-      back.creature = b.instanceId;
+      addCreatureToZone(back, b.instanceId);
       inst.controller = b.owner;
       inst.zone = b.zone;
     } else {

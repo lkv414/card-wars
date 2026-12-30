@@ -107,7 +107,7 @@ export function DeckEditorV4({ deck, onSave, onClose }: DeckEditorV4Props) {
   }, [draft.cards]);
 
   const activePoolLimits = useMemo(
-    () => (selectedSets.length > 0 ? buildSetCardPool(selectedSets) : null),
+    () => (selectedSets.length > 0 ? buildSetCardPool(selectedSets, CONFIG.copyLimit) : null),
     [selectedSets],
   );
 

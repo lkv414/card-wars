@@ -51,7 +51,8 @@
         {
           "kind": "own_hand_card"
         }
-      ]
+      ],
+      "noFlip": true
     }
   ]
 }

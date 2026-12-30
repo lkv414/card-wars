@@ -27,7 +27,9 @@
       "text": "Сбрось карту >>> Твоё существо в этой зоне нельзя выбирать или атаковать до начала следующего хода.",
       "additionalCost": {
         "discardFromHand": 1
-      }
+      },
+      "noFlip": true,
+      "oncePerTurn": true
     }
   ]
 }

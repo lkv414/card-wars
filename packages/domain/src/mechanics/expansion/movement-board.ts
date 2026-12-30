@@ -4,7 +4,7 @@ import { destroyInstanceWithTriggers } from '../../deaths';
 import { drawCards, discardTopDeck } from '../../draw';
 import { rngNext } from '../../rng';
 import { computeEff } from '../../stats';
-import { addBuildingToZone, clearZoneSlot, emit, instance, moveId, player, zoneBuildings } from '../../util';
+import { addBuildingToZone, addCreatureToZone, clearZoneSlot, emit, instance, moveId, moveZoneCreature, player, zoneBuildings } from '../../util';
 import type { Ctx } from '../../util';
 import type { LandType, MatchState, PlayerId } from '../../types';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
@@ -149,7 +149,7 @@ function placeInstanceFreeOnZone(
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
   if (slot === 'creature') {
-    zState.creature = instId;
+    addCreatureToZone(zState, instId);
   } else {
     addBuildingToZone(zState, instId);
   }
@@ -362,6 +362,29 @@ export const amazingNotspiderPumpkin: MechanicHandler = (
 };
 
 /** Пляжный мячик (beach-ball-a1d5468): Ты восстанавливаешь 4 жизни. Возьми 1 карту. Ты можешь положить эту карту на руку соперника. Если ты это сделаешь возьми дополнительную карту. (Ты можешь разыграть только 1 пляжный мячик за ход.) */
+export const beachBallPassTarget: MechanicHandler = (
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  source: EffectSource,
+  _params: Record<string, unknown> | undefined,
+  choices: TargetChoice[] | undefined,
+): void => {
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player');
+  const opp = pick?.playerId ?? opponentsOf(draft, source.player)[0];
+  if (!opp || !source.instanceId) return;
+  const inst = draft.instances[source.instanceId];
+  const oppP = draft.players[opp];
+  if (!inst || !oppP || oppP.eliminated) return;
+  const ownDiscard = draft.players[source.player]!.discard;
+  const dIdx = ownDiscard.indexOf(source.instanceId);
+  if (dIdx >= 0) ownDiscard.splice(dIdx, 1);
+  draft.castSpells = draft.castSpells.filter((id) => id !== source.instanceId);
+  inst.location = 'hand';
+  inst.controller = opp;
+  oppP.hand.push(source.instanceId);
+  drawCards(draft, ctx, source.player, 1);
+};
+
 export const beachBallPass: MechanicHandler = (
   draft: Draft<MatchState>,
   ctx: Ctx,
@@ -378,18 +401,25 @@ export const beachBallPass: MechanicHandler = (
 
   const shouldPass = choices?.some((c) => c.kind === 'option' && c.option === 'pass') ?? false;
   if (shouldPass && source.instanceId) {
-    const opp = opponentsOf(draft, source.player)[0];
-    const inst = draft.instances[source.instanceId];
-    const oppP = opp ? draft.players[opp] : undefined;
-    if (opp && inst && oppP && !oppP.eliminated) {
-      const ownDiscard = draft.players[source.player]!.discard;
-      const dIdx = ownDiscard.indexOf(source.instanceId);
-      if (dIdx >= 0) ownDiscard.splice(dIdx, 1);
-      draft.castSpells = draft.castSpells.filter((id) => id !== source.instanceId);
-      inst.location = 'hand';
-      inst.controller = opp;
-      oppP.hand.push(source.instanceId);
-      drawCards(draft, ctx, source.player, 1);
+    const opps = opponentsOf(draft, source.player).filter((pid) => !draft.players[pid]?.eliminated);
+    if (opps.length === 0) return;
+    if (opps.length === 1) {
+      beachBallPassTarget(draft, ctx, source, undefined, [{ kind: 'player', playerId: opps[0]! }], undefined, source.player);
+    } else {
+      ctx.frame.queue.push({
+        player: source.player,
+        beneficiary: source.player,
+        instanceId: source.instanceId,
+        cardId: null,
+        abilityIndex: 0,
+        syntheticTitle: 'Пляжный мячик',
+        syntheticAbility: {
+          kind: 'passive',
+          targets: [{ kind: 'opponent_player', label: 'Выбери соперника, которому отдать Пляжный мячик' }],
+          mechanic: 'beach_ball_pass_target',
+          text: 'Отдай Пляжный мячик выбранному сопернику и возьми 1 карту.',
+        },
+      });
     }
   }
 };
@@ -742,7 +772,7 @@ export const cornGoblinKingMoveStep: MechanicHandler = (
   inst.zone = pick.zone;
   inst.slot = 'creature';
   inst.movedThisTurn = true;
-  p.zones[pick.zone]!.creature = instId;
+  addCreatureToZone(p.zones[pick.zone]!, instId);
   emit(ctx, { type: 'card_moved', player: pick.player, instanceId: instId, fromZone: -1, toZone: pick.zone });
 };
 
@@ -1697,12 +1727,12 @@ function queuePartyEnergyNext(
   if (remaining.length === 0) {
     const p = player(draft, playerId);
     for (const a of assignments) {
-      p.zones[a.origZone]!.creature = null;
+      clearZoneSlot(p.zones[a.origZone]!, 'creature', a.id);
     }
     for (const a of assignments) {
       const inst = draft.instances[a.id];
       if (!inst) continue;
-      p.zones[a.toZone]!.creature = a.id;
+      addCreatureToZone(p.zones[a.toZone]!, a.id);
       inst.zone = a.toZone;
       inst.movedThisTurn = true;
       emit(ctx, { type: 'card_moved', player: playerId, instanceId: a.id, fromZone: a.origZone, toZone: a.toZone });
@@ -1825,8 +1855,7 @@ export const partyIslandMoveOutStep: MechanicHandler = (
   const p = player(draft, source.player);
   const inst = draft.instances[creatureId];
   if (!inst || p.zones[pick.zone]?.creature) return;
-  p.zones[originZone]!.creature = null;
-  p.zones[pick.zone]!.creature = creatureId;
+  moveZoneCreature(p.zones[originZone]!, p.zones[pick.zone]!, creatureId);
   inst.zone = pick.zone;
   inst.movedThisTurn = true;
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: creatureId, fromZone: originZone, toZone: pick.zone });
@@ -1868,8 +1897,7 @@ export const partyIslandMoveInStep: MechanicHandler = (
   const inst = draft.instances[pick.instanceId];
   if (!inst || inst.zone === null || p.zones[targetZone]?.creature) return;
   const fromZ = inst.zone;
-  p.zones[fromZ]!.creature = null;
-  p.zones[targetZone]!.creature = inst.id;
+  moveZoneCreature(p.zones[fromZ]!, p.zones[targetZone]!, inst.id);
   inst.zone = targetZone;
   inst.movedThisTurn = true;
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: inst.id, fromZone: fromZ, toZone: targetZone });

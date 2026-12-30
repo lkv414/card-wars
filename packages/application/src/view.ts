@@ -1,4 +1,5 @@
 import {
+  canPlayerMulligan,
   canPlayTopOfDeck,
   computeCombatForecast,
   computeEff,
@@ -63,6 +64,7 @@ function cardView(
       cardId: state.instances[aid]?.cardId ?? aid,
     })),
     muted: mutedIds.has(instanceId),
+    ...(state.protections.some((pr) => pr.instanceId === instanceId) ? { protected: true } : {}),
     ...(floopEval
       ? {
           canFloop: floopEval.ok,
@@ -200,19 +202,7 @@ export function viewFor(
       teamId: p.teamId,
       battleReady: p.battleReady,
       mulliganDecision: state.status === 'mulligan' ? (state.mulliganDecisions[pid] ?? null) : null,
-      canMulligan:
-        state.status === 'mulligan'
-          ? !p.eliminated &&
-            state.mulliganDecisions[pid] === undefined &&
-            p.mulligansUsed < deps.config.mulliganCount
-          : Boolean(
-              state.instantStart &&
-                state.status === 'running' &&
-                state.round === 1 &&
-                !p.eliminated &&
-                p.mulligansUsed < deps.config.mulliganCount &&
-                !p.mulliganLocked,
-            ),
+      canMulligan: canPlayerMulligan(state, deps.config, pid),
       freeDrawsRemaining: p.freeDrawsRemaining ?? 0,
       heroAbilityUsesThisTurn,
       heroOncePerGameUsed,

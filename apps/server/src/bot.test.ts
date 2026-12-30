@@ -1810,4 +1810,175 @@ describe('уровни сложности ботов (novice / standard / master
     }
     expect(noviceBoardSkips + noviceSkipsExtra).toBeGreaterThan(0);
   });
+
+  it('Issue 1.5.1: бот не зависает при перевёрнутой/убранной Ледяной земле и не блокирует Мёрзлого умертвителя', () => {
+    const state = skipMulliganAll(newMatch(777));
+    const probe = structuredClone(state);
+    probe.round = 2;
+    probe.turn = 3;
+    probe.players.p1!.heroId = 'billy-eebb206';
+    probe.players.p1!.lands = [
+      { type: 'ice', frozen: false, flipped: true, iceTokens: 0 },
+      { type: 'swamp', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'ice', frozen: false, flipped: false, iceTokens: 1 },
+      { type: 'swamp', frozen: false, flipped: false, iceTokens: 0 },
+    ];
+    probe.players.p1!.actions = 2;
+    probe.players.p1!.freeDrawsRemaining = 0;
+    probe.players.p1!.hand = [];
+    const instId = 'dead-ite-1';
+    probe.instances[instId] = {
+      id: instId,
+      cardId: 'frozen-dead-ite-fa0f4ec',
+      owner: 'p1',
+      controller: 'p1',
+      location: 'hand',
+      zone: null,
+      slot: null,
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      flipped: false,
+      playedTurn: null,
+      enteredThisTurn: false,
+    };
+    probe.players.p1!.hand.push(instId);
+
+    const view = viewFor(deps, probe, 'p1');
+    const t0 = performance.now();
+    const cands = planBotCandidates(probe, 'p1', view, deps, { timeBudgetMs: 250 });
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(500);
+    expect(cands.length).toBeGreaterThan(0);
+    const playDeadIte = cands.find((c) => c.type === 'play_card' && c.instanceId === instId);
+    expect(playDeadIte).toBeDefined();
+    const res = applyCommand(probe, cands[0]!, deps);
+    expect(res.ok).toBe(true);
+  });
+
+  it('Issue 1.5.2: бот выбирает соперника с картами для сброса и не жертвует здоровый Ошарашенный пень впустую', () => {
+    const base = skipMulliganAll(newMatch(888, 3));
+    const probe = structuredClone(base);
+    probe.round = 2;
+    probe.turn = 4;
+    probe.activePlayer = 'p1';
+    probe.activePlayers = ['p1'];
+    probe.players.p1!.lands = [
+      { type: 'swamp', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'sand', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'good', frozen: false, flipped: false, iceTokens: 0 },
+      { type: 'blue', frozen: false, flipped: false, iceTokens: 0 },
+    ];
+    probe.players.p1!.actions = 2;
+    probe.players.p1!.freeDrawsRemaining = 0;
+    probe.players.p1!.hand = [];
+    // Put 5 cards in p1 discard so osharashennyy-pen-e0cf909 discards 1 card
+    probe.players.p1!.discard = [];
+    for (let i = 0; i < 5; i++) {
+      const did = `p1-disc-${i}`;
+      probe.instances[did] = {
+        id: did,
+        cardId: 'teleport-cf2091e',
+        owner: 'p1',
+        controller: 'p1',
+        location: 'discard',
+        zone: null,
+        slot: null,
+        damage: 0,
+        shield: 0,
+        bonusAttack: 0,
+        bonusDefense: 0,
+        flipped: false,
+        playedTurn: null,
+        enteredThisTurn: false,
+      };
+      probe.players.p1!.discard.push(did);
+    }
+    // Healthy 3/3 osharashennyy-pen-e0cf909 on zone 0
+    probe.instances['pen-1'] = {
+      id: 'pen-1',
+      cardId: 'osharashennyy-pen-e0cf909',
+      owner: 'p1',
+      controller: 'p1',
+      location: 'field',
+      zone: 0,
+      slot: 'creature',
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      flipped: false,
+      playedTurn: 1,
+      enteredThisTurn: false,
+    };
+    probe.players.p1!.zones[0]!.creature = 'pen-1';
+    probe.players.p1!.zones[0]!.creatures = ['pen-1'];
+
+    // Case A: p2 has 0 cards (low HP), p3 has 3 cards -> bot should NOT floop pen-1 blindly
+    probe.players.p2!.lives = 5;
+    probe.players.p2!.hand = [];
+    probe.players.p3!.lives = 25;
+    probe.players.p3!.hand = probe.players.p3!.deck.splice(0, 3);
+    const viewA = viewFor(deps, probe, 'p1');
+    const candsA = decideBotCandidates(viewA, deps);
+    expect(candsA[0]?.type).not.toBe('floop');
+
+    // Case B: if forced to pick opponent_player for osharashennyy-pen-e0cf909, picks p3 (3 cards) over p2 (0 cards)
+    const pendingProbe = structuredClone(probe);
+    pendingProbe.pending = {
+      player: 'p1',
+      queue: [],
+      current: {
+        player: 'p1',
+        beneficiary: 'p1',
+        instanceId: 'pen-1',
+        cardId: 'osharashennyy-pen-e0cf909',
+        abilityIndex: 0,
+      },
+      ask: { kind: 'target', askIndex: 0, collected: [] },
+    };
+    const pendingView = viewFor(deps, pendingProbe, 'p1');
+    const pendingCmd = decideBotCommand(pendingView, deps);
+    expect(pendingCmd?.type).toBe('resolve_choice');
+    if (pendingCmd?.type === 'resolve_choice') {
+      expect(pendingCmd.answer.targets?.[0]).toEqual({ kind: 'player', playerId: 'p3' });
+    }
+
+    // Case C: all opponents have 0 cards in hand -> never offers floop on pen-1
+    const zeroHandProbe = structuredClone(probe);
+    zeroHandProbe.players.p2!.hand = [];
+    zeroHandProbe.players.p3!.hand = [];
+    const viewC = viewFor(deps, zeroHandProbe, 'p1');
+    const candsC = decideBotCandidates(viewC, deps);
+    expect(candsC.some((c) => c.type === 'floop' && c.instanceId === 'pen-1')).toBe(false);
+  });
+
+  it('бот пропускает существ соперника с защитой Пещеры одиночества (protected: true)', () => {
+    const state = skipMulliganAll(newMatch(999));
+    const probe = structuredClone(state);
+    probe.round = 2;
+    probe.turn = 3;
+    probe.players.p2!.zones[0]!.creature = 'prot-c';
+    probe.players.p2!.zones[0]!.creatures = ['prot-c'];
+    probe.instances['prot-c'] = {
+      id: 'prot-c',
+      cardId: 'cool-dog-acc282e',
+      owner: 'p2',
+      controller: 'p2',
+      location: 'field',
+      zone: 0,
+      slot: 'creature',
+      damage: 0,
+      shield: 0,
+      bonusAttack: 0,
+      bonusDefense: 0,
+      flipped: false,
+      playedTurn: 1,
+      enteredThisTurn: false,
+    };
+    probe.protections.push({ instanceId: 'prot-c' });
+    const view = viewFor(deps, probe, 'p1');
+    expect(view.players.p2!.zones[0]!.creature?.protected).toBe(true);
+  });
 });

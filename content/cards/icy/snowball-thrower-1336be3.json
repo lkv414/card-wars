@@ -45,7 +45,8 @@
         {
           "kind": "while_zone_ice_token"
         }
-      ]
+      ],
+      "noFlip": true
     }
   ]
 }

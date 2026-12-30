@@ -70,7 +70,7 @@ function blendPolicyValue(
   ) {
     return baseScore;
   }
-  const view = viewFor(deps, state, botId);
+  const view = viewFor(deps, state, botId, { skipCombatForecast: true });
   const { value } = evaluatePolicyForView(policyModel, view, [], deps);
   return baseScore + value * valueWeight;
 }
@@ -979,7 +979,7 @@ function resolveImmediateOwnPendings(
   while (state.status === 'running' && state.pending?.player === botId && steps < maxSteps) {
     if (deadlineMs !== undefined && performance.now() >= deadlineMs) break;
     steps++;
-    const view = viewFor(deps, state, botId);
+    const view = viewFor(deps, state, botId, { skipCombatForecast: true });
     const cands = decideBotCandidates(view, deps);
     if (cands.length === 0) break;
 
@@ -1215,7 +1215,7 @@ export function planBotCandidates(
     const nextBeam: BeamNode[] = [];
     for (const node of beam) {
       if (evals >= MAX_EVALS || foundTerminalWin || performance.now() >= deadlineMs) break;
-      const nodeView = viewFor(deps, node.state, botId);
+      const nodeView = viewFor(deps, node.state, botId, { skipCombatForecast: true });
       const actions = selectDiverseActions(
         decideBotCandidates(nodeView, deps).filter((c) => c.type !== 'go_battle' && isLegalForMaskedHand(c)),
         MAX_BRANCHES,

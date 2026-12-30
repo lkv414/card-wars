@@ -1,7 +1,7 @@
 import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer, effectiveMaxLives } from '../../damage';
 import { drawCards } from '../../draw';
-import { emit, instance, player } from '../../util';
+import { emit, instance, moveZoneCreature, player } from '../../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
@@ -258,10 +258,9 @@ export const glacierDriftMove: MechanicHandler = (
   if (inst.controller !== source.player || inst.location !== 'field' || inst.zone === null) return;
   if (p.zones[landPick.zone]!.creature) return;
   const fromZone = inst.zone;
-  p.zones[fromZone]!.creature = null;
+  moveZoneCreature(p.zones[fromZone]!, p.zones[landPick.zone]!, inst.id);
   inst.zone = landPick.zone;
   inst.movedThisTurn = true;
-  p.zones[landPick.zone]!.creature = inst.id;
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: inst.id, fromZone, toZone: landPick.zone });
   bumpCounter(draft, 'line_change', source.player);
   enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: source.player, zone: landPick.zone });

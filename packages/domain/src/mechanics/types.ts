@@ -194,6 +194,8 @@ export type TargetRef =
   | { kind: 'this_card' }
   /** Every creature of the player chosen by choice[0] (Вафля). */
   | { kind: 'each_creature_of_choice_player' }
+  /** Every land of the player chosen by choice[0] (Ледяное касание). */
+  | { kind: 'each_land_of_choice_player' }
   /** Own lands adjacent to the source's zone (Банши: «соседняя земля»). */
   | { kind: 'adjacent_own_land' }
   | { kind: 'this_lane_creature' }
@@ -305,6 +307,8 @@ export interface TargetFilter {
   cardIds?: string[];
   /** Only cards of this type (выбор строения из сброса — Лунный урожай). */
   cardType?: CardType;
+  /** Only cards costing at least this much. */
+  minCost?: number;
   /** Only cards costing at most this much (Поднятие мертвых: «стоимостью 2 или менее»). */
   maxCost?: number;
   /** Only cards costing exactly this much. */

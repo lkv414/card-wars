@@ -5,7 +5,7 @@ import { drawCards } from '../draw';
 import { rngNext, shuffle } from '../rng';
 import { computeEff } from '../stats';
 import type { MatchState } from '../types';
-import { emit, instance, player } from '../util';
+import { addCreatureToZone, emit, instance, moveZoneCreature, player } from '../util';
 import type { Ctx } from '../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../zones';
 import { enqueueTrigger } from './dispatch';
@@ -211,8 +211,7 @@ export const charlieMoveAdjacent: MechanicHandler = (draft, ctx, source, _p, cho
   if (emptyAdj.length === 1) {
     const dest = emptyAdj[0]!;
     const from = inst.zone;
-    p.zones[from]!.creature = null;
-    p.zones[dest]!.creature = inst.id;
+    moveZoneCreature(p.zones[from]!, p.zones[dest]!, inst.id);
     inst.zone = dest;
     inst.movedThisTurn = true;
     emit(ctx, { type: 'card_moved', player: source.player, instanceId: inst.id, fromZone: from, toZone: dest });
@@ -657,9 +656,12 @@ export const hunsonSacrificeBurn: MechanicHandler = (draft, ctx, source, _p, cho
   if (opp) burnPlayer(draft, ctx, opp, 1, source.player);
 };
 
-export const jamesBaxterMutualDraw: MechanicHandler = (draft, ctx, source) => {
+export const jamesBaxterMutualDraw: MechanicHandler = (draft, ctx, source, _p, choices) => {
   drawCards(draft, ctx, source.player, 1);
-  for (const opp of opponentsOf(draft, source.player)) {
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'player' }> => c.kind === 'player');
+  const targets = pick ? [pick.playerId] : opponentsOf(draft, source.player).slice(0, 1);
+  for (const opp of targets) {
+    if (!draft.players[opp] || draft.players[opp]!.eliminated) continue;
     ctx.frame.queue.push({
       player: opp,
       beneficiary: opp,
@@ -845,8 +847,7 @@ export const musclePrincessMoveStep: MechanicHandler = (draft, ctx, source, _p, 
   if (emptyZones.length === 1) {
     const dest = emptyZones[0]!;
     const from = inst.zone;
-    opp.zones[from]!.creature = null;
-    opp.zones[dest]!.creature = inst.id;
+    moveZoneCreature(opp.zones[from]!, opp.zones[dest]!, inst.id);
     inst.zone = dest;
     inst.movedThisTurn = true;
     emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: from, toZone: dest });
@@ -891,7 +892,7 @@ export const orgalorgSacrificeDig: MechanicHandler = (draft, ctx, source, _p, ch
         inst.slot = 'creature';
         inst.playedTurn = draft.turn;
         inst.enteredThisTurn = true;
-        p.zones[ez]!.creature = topId;
+        addCreatureToZone(p.zones[ez]!, topId);
         emit(ctx, { type: 'card_played', player: source.player, instanceId: topId, cardId: inst.cardId, zone: ez, slot: 'creature', replacedInstanceId: null });
         bumpCounter(draft, 'creature_entered', source.player);
         enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: topId, cardId: inst.cardId, player: source.player, zone: ez });

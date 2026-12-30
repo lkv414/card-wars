@@ -4,7 +4,7 @@ import { destroyInstanceWithTriggers } from '../../deaths';
 import { drawCards } from '../../draw';
 import { computeEff } from '../../stats';
 import type { LandType, MatchState, PlayerId } from '../../types';
-import { addBuildingToZone, clearZoneSlot, emit, instance, player, zoneBuildings } from '../../util';
+import { addBuildingToZone, addCreatureToZone, clearZoneSlot, emit, instance, moveZoneCreature, player, swapZoneCreatures, zoneBuildings } from '../../util';
 import type { Ctx } from '../../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../../zones';
 import { enqueueTrigger } from '../dispatch';
@@ -382,7 +382,7 @@ export const darkDealPlayStep: MechanicHandler = (draft, ctx, source, params, ch
     return;
   }
   if (slot === 'building') addBuildingToZone(me.zones[zone]!, topId);
-  else me.zones[zone]!.creature = topId;
+  else addCreatureToZone(me.zones[zone]!, topId);
   inst.location = 'field';
   inst.zone = zone;
   inst.slot = slot;
@@ -569,7 +569,7 @@ export const neuromancerPlaceStep: MechanicHandler = (draft, ctx, source, params
   inst.enteredThisTurn = true;
   inst.banishAtEndOfTurn = draft.turn;
   if (slot === 'building') addBuildingToZone(p.zones[landPick.zone]!, cardInstId);
-  else p.zones[landPick.zone]!.creature = cardInstId;
+  else addCreatureToZone(p.zones[landPick.zone]!, cardInstId);
   bumpCounter(draft, 'non_hand_play', source.player);
   if (slot === 'creature') bumpCounter(draft, 'creature_entered', source.player);
   emit(ctx, { type: 'card_played', player: source.player, instanceId: cardInstId, cardId: card.id, zone: landPick.zone, slot, replacedInstanceId: null });
@@ -604,8 +604,7 @@ export const plainsDrifterSwap: MechanicHandler = (draft, ctx, source, _params, 
   const zones = player(draft, source.player).zones;
   const za = instA.zone;
   const zb = instB.zone;
-  zones[za]!.creature = instB.id;
-  zones[zb]!.creature = instA.id;
+  swapZoneCreatures(zones[za]!, instA.id, zones[zb]!, instB.id);
   instA.zone = zb;
   instB.zone = za;
   instA.movedThisTurn = true;
@@ -646,7 +645,7 @@ export const sandCastleBounceReplay: MechanicHandler = (draft, ctx, source, _par
   inst.slot = 'creature';
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
-  p.zones[z]!.creature = cId;
+  addCreatureToZone(p.zones[z]!, cId);
   bumpCounter(draft, 'creature_entered', source.player);
   emit(ctx, { type: 'card_played', player: source.player, instanceId: cId, cardId: inst.cardId, zone: z, slot: 'creature', replacedInstanceId: null });
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: cId, cardId: inst.cardId, player: source.player, zone: z });
@@ -861,11 +860,10 @@ export const enterMoveToEmptyStep: MechanicHandler = (draft, ctx, source, params
   if (!destOwner || destOwner.eliminated || destOwner.zones[pick.zone]?.creature) return;
   const fromZone = inst.zone;
   const fromCtrl = inst.controller;
-  draft.players[fromCtrl]!.zones[fromZone]!.creature = null;
+  moveZoneCreature(draft.players[fromCtrl]!.zones[fromZone]!, destOwner.zones[pick.zone]!, id);
   inst.controller = pick.player;
   inst.zone = pick.zone;
   inst.movedThisTurn = true;
-  destOwner.zones[pick.zone]!.creature = id;
   emit(ctx, { type: 'card_moved', player: pick.player, instanceId: id, fromZone, toZone: pick.zone });
   bumpCounter(draft, 'line_change', pick.player);
   enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: id, player: pick.player, zone: pick.zone });
@@ -908,7 +906,7 @@ export const truthSiloPlaceStep: MechanicHandler = (draft, ctx, source, params, 
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
   if (slot === 'building') addBuildingToZone(me.zones[zone]!, stolenId);
-  else me.zones[zone]!.creature = stolenId;
+  else addCreatureToZone(me.zones[zone]!, stolenId);
   bumpCounter(draft, 'non_hand_play', source.player);
   if (slot === 'creature') bumpCounter(draft, 'creature_entered', source.player);
   emit(ctx, { type: 'card_played', player: source.player, instanceId: stolenId, cardId: card.id, zone, slot, replacedInstanceId: null });
@@ -935,7 +933,7 @@ export const phoenixFormPickStep: MechanicHandler = (draft, ctx, source, params,
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
   inst.destroyAtEndOfTurn = draft.turn;
-  p.zones[landPick.zone]!.creature = cardPick.instanceId;
+  addCreatureToZone(p.zones[landPick.zone]!, cardPick.instanceId);
   bumpCounter(draft, 'creature_entered', source.player);
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: cardPick.instanceId, fromZone: -1, toZone: landPick.zone });
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: cardPick.instanceId, cardId: inst.cardId, player: source.player, zone: landPick.zone });

@@ -1,4 +1,4 @@
-import type { LandType } from '@card-wars/domain';
+import type { CardData, LandType } from '@card-wars/domain';
 
 export type PlayableLandType = Exclude<LandType, 'rainbow'>;
 
@@ -115,9 +115,16 @@ export const OFFICIAL_SETS: OfficialSet[] = [
   },
 ];
 
+export const OTHER_CARDS_SET_ID = 'other-expansions';
+
 export const FIVE_SETS_IDS: readonly string[] = OFFICIAL_SETS
   .filter((s) => s.inFiveSets)
   .map((s) => s.id);
+
+export const ALL_SET_FILTER_IDS: readonly string[] = [
+  ...OFFICIAL_SETS.map((s) => s.id),
+  OTHER_CARDS_SET_ID,
+];
 
 export const officialDecks: OfficialDeckPreset[] = [
   makeOfficialDeck(
@@ -693,13 +700,28 @@ export const officialDecks: OfficialDeckPreset[] = [
   ),
 ];
 
-export function buildSetCardPool(setIds: readonly string[]): ReadonlyMap<string, number> {
+const ALL_OFFICIAL_CARD_IDS: ReadonlySet<string> = new Set(
+  officialDecks.flatMap((d) => d.entries.map((e) => e.cardId)),
+);
+
+export function buildSetCardPool(
+  setIds: readonly string[],
+  options?: { allCards?: readonly CardData[]; copyLimit?: number },
+): ReadonlyMap<string, number> {
   const allowed = new Set(setIds);
   const counts = new Map<string, number>();
   for (const d of officialDecks) {
     if (!allowed.has(d.setId)) continue;
     for (const { cardId, count } of d.entries) {
       counts.set(cardId, (counts.get(cardId) ?? 0) + count);
+    }
+  }
+  if (allowed.has(OTHER_CARDS_SET_ID) && options?.allCards) {
+    const limit = options.copyLimit ?? 3;
+    for (const card of options.allCards) {
+      if (card.type === 'companion') continue;
+      if (ALL_OFFICIAL_CARD_IDS.has(card.id)) continue;
+      counts.set(card.id, limit);
     }
   }
   return counts;

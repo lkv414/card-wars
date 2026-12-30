@@ -2,8 +2,8 @@ import type { Draft } from 'immer';
 import { DomainError } from '../errors';
 import type { Ctx } from '../util';
 import type { MatchState } from '../types';
-import { chainDamage, copySpell, damageUntilDef, halfDefDamage, minMaxDefDamage, sacrificeCostDamage, destroyDrawCost, discardThenDamage, discardTopDamage, grantRandomDiscardActive, damagePerHand, laneOrFaceDamage, millSpellDiscard, moveDamage, returnCostActions, splashDamage, swapCreatures, swapLanes, tokenBonusDamage } from './handlers';
-import { catLives, discardMinCostOrDamage, enterMoveToEmpty, selfDamageThenDestroy, startTurnMoveOrDiscard, stealAndPlayFromHand } from './handlers-h3';
+import { chainDamage, copySpell, damageUntilDef, halfDefDamage, minMaxDefDamage, sacrificeCostDamage, destroyDrawCost, discardThenDamage, discardThenDamageStep, discardTopDamage, grantRandomDiscardActive, damagePerHand, laneOrFaceDamage, millSpellDiscard, millSpellDiscardStep, moveDamage, returnCostActions, splashDamage, swapCreatures, swapLanes, tokenBonusDamage } from './handlers';
+import { catLives, discardMinCostOrDamage, discardMinCostOrDamageChoice, enterMoveToEmpty, selfDamageThenDestroy, startTurnMoveOrDiscard, stealAndPlayFromHand } from './handlers-h3';
 import { alleyMove, armDamageEcho, armFreePlay, armReplaceAttacker, banishAttacker, damageOncePerLand, drawPerZoneEnters, laneStrikeAll, swapLandsReserves, borrowCreature, compareRevealPlayers, damageThenFreezeLand, discardCost0OrRevealHand, discardToReturnSelf, digPlayCompanion, digPlayNamed, soulTwin, drawDiscardRainbowAction, drawToLanePlayers, drawTwoCostMatch, eachDrawCreatureOfType, enterMoveLaneCreature, freezeAndSpreadTokens, grantEarmark, healOnePerIceLand, moveSelfGainActionIfFrozen, peekReorder, readyPerType, resetAndRefill, sacrificeHalfDefDraw, selfRescueOnDeath, splashTargetAllies, destroyLaneAndSameName } from './handlers-h16';
 import {
   freezeLaneBothLands,
@@ -111,7 +111,9 @@ export const MECHANICS: Record<string, MechanicHandler> = {
   return_cost_actions: returnCostActions,
   destroy_draw_cost: destroyDrawCost,
   discard_then_damage: discardThenDamage,
+  discard_then_damage_step: discardThenDamageStep,
   mill_spell_discard: millSpellDiscard,
+  mill_spell_discard_step: millSpellDiscardStep,
   lane_or_face_damage: laneOrFaceDamage,
   swap_creatures: swapCreatures,
   damage_until_def: damageUntilDef,
@@ -125,6 +127,7 @@ export const MECHANICS: Record<string, MechanicHandler> = {
   self_damage_then_destroy: selfDamageThenDestroy,
   steal_and_play_from_hand: stealAndPlayFromHand,
   discard_min_cost_or_damage: discardMinCostOrDamage,
+  discard_min_cost_or_damage_choice: discardMinCostOrDamageChoice,
   cat_lives: catLives,
   draw_discard_rainbow_action: drawDiscardRainbowAction,
   discard_to_return_self: discardToReturnSelf,

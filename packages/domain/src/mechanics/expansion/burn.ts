@@ -3,7 +3,7 @@ import { dealToCreature, dealToPlayer, killInstance, resetInstanceState } from '
 import { destroyInstanceWithTriggers, processDeaths } from '../../deaths';
 import { drawCards } from '../../draw';
 import { computeEff } from '../../stats';
-import { emit, instance, player } from '../../util';
+import { addCreatureToZone, emit, instance, moveZoneCreature, player } from '../../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor } from '../../zones';
 import type { Ctx } from '../../util';
 import type { MatchState, PlayerId } from '../../types';
@@ -291,7 +291,7 @@ export const fireDanceResurrect: MechanicHandler = (
   inst.slot = 'creature';
   inst.playedTurn = draft.turn;
   inst.enteredThisTurn = true;
-  p.zones[landPick.zone]!.creature = inst.id;
+  addCreatureToZone(p.zones[landPick.zone]!, inst.id);
   emit(ctx, { type: 'card_played', player: source.player, instanceId: inst.id, cardId: inst.cardId, zone: landPick.zone, slot: 'creature', replacedInstanceId: prevId ?? null });
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: inst.id, cardId: inst.cardId, player: source.player, zone: landPick.zone });
   const effDef = computeEff(draft, ctx, inst.id).defense;
@@ -391,10 +391,9 @@ export const flameRunnerStep: MechanicHandler = (
   const leftZone = inst.zone - 1;
   if (leftZone >= 0 && !p.zones[leftZone]!.creature) {
     const fromZ = inst.zone;
-    p.zones[fromZ]!.creature = null;
+    moveZoneCreature(p.zones[fromZ]!, p.zones[leftZone]!, inst.id);
     inst.zone = leftZone;
     inst.movedThisTurn = true;
-    p.zones[leftZone]!.creature = inst.id;
     emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: leftZone });
     bumpCounter(draft, 'line_change', inst.controller);
     enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: inst.controller, zone: leftZone });
@@ -819,7 +818,7 @@ export const phoenixFireResurrectLane: MechanicHandler = (
   deadInst.slot = 'creature';
   deadInst.playedTurn = draft.turn;
   deadInst.enteredThisTurn = true;
-  laneOwner.zones[payload.zone]!.creature = deadInst.id;
+  addCreatureToZone(laneOwner.zones[payload.zone]!, deadInst.id);
   emit(ctx, { type: 'card_played', player: payload.player, instanceId: deadInst.id, cardId: deadInst.cardId, zone: payload.zone, slot: 'creature', replacedInstanceId: null });
   enqueueTrigger(draft, ctx, 'on_enters_play', { instanceId: deadInst.id, cardId: deadInst.cardId, player: payload.player, zone: payload.zone });
 };

@@ -354,6 +354,7 @@ function askFilterPasses(
   // Тип и стоимость карты (выбор из сброса: «строение», «существо стоимостью 2 или менее»).
   if (
     filter.cardType ||
+    filter.minCost !== undefined ||
     filter.maxCost !== undefined ||
     filter.exactCost !== undefined ||
     filter.cardIds ||
@@ -362,6 +363,7 @@ function askFilterPasses(
     const card = ctx.catalog.getCard(inst.cardId);
     if (!card) return false;
     if (filter.cardType && card.type !== filter.cardType) return false;
+    if (filter.minCost !== undefined && card.cost < filter.minCost) return false;
     if (filter.maxCost !== undefined && card.cost > filter.maxCost) return false;
     if (filter.exactCost !== undefined && card.cost !== filter.exactCost) return false;
     if (filter.cardIds && !filter.cardIds.includes(card.id)) return false;
@@ -897,6 +899,13 @@ export function resolveTarget(
         for (const cid of zoneCreatures(zone)) out.push({ kind: 'creature', instanceId: cid });
       }
       return out;
+    }
+    case 'each_land_of_choice_player': {
+      const picked = choices?.find((c) => c.kind === 'player');
+      if (!picked) return [];
+      const p = draft.players[picked.playerId];
+      if (!p || p.eliminated) return [];
+      return p.lands.map((_, zone) => ({ kind: 'land' as const, playerId: picked.playerId, zone }));
     }
     case 'each_opponent_land': {
       const out: ResolvedTarget[] = [];

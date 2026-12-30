@@ -29,7 +29,8 @@
       "params": {
         "self": true,
         "max": 99
-      }
+      },
+      "noFlip": true
     }
   ]
 }

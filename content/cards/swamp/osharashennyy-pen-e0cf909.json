@@ -38,7 +38,8 @@
       ],
       "additionalCost": {
         "destroySelf": true
-      }
+      },
+      "noFlip": true
     }
   ]
 }

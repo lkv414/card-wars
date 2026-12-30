@@ -2,13 +2,14 @@ import type { Draft } from 'immer';
 import { dealToCreature, dealToPlayer } from '../damage';
 import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
-import { emit, instance, player } from '../util';
+import { addCreatureToZone, emit, instance, moveZoneCreature, player } from '../util';
 import { computeEff } from '../stats';
 import { opponentsOf } from '../zones';
 import { pickRandom } from '../rng';
 import type { Ctx } from '../util';
 import type { MatchState } from '../types';
 import type { EffectSource, MechanicHandler } from './registry';
+import type { PlayerId, TargetChoice } from './types';
 import { bumpCounter, noteDiscard } from './effects';
 import { enqueueTrigger } from './dispatch';
 
@@ -35,8 +36,7 @@ function moveToEmptyZone(
     if (p.eliminated) continue;
     const zone = p.zones.findIndex((z) => !z.creature);
     if (zone < 0) continue;
-    draft.players[inst.controller]!.zones[from]!.creature = null;
-    p.zones[zone]!.creature = id;
+    moveZoneCreature(draft.players[inst.controller]!.zones[from]!, p.zones[zone]!, id);
     inst.zone = zone;
     inst.controller = pid;
     inst.movedThisTurn = true;
@@ -96,12 +96,79 @@ export const selfDamageThenDestroy: MechanicHandler = (draft, ctx, source, _para
   destroyInstanceWithTriggers(draft, ctx, pick.instanceId);
 };
 
+function applyDiscardFallbackDamage(
+  draft: Draft<MatchState>,
+  ctx: Ctx,
+  targetPlayer: PlayerId,
+  amount: number,
+  to: 'player' | 'creatures',
+  sourceInstanceId: string | null,
+): void {
+  if (to === 'player') {
+    dealToPlayer(draft, ctx, targetPlayer, amount, sourceInstanceId);
+    return;
+  }
+  const p = draft.players[targetPlayer]!;
+  for (const zone of p.zones) {
+    if (!zone.creature) continue;
+    dealToCreature(draft, ctx, zone.creature, amount, sourceInstanceId);
+  }
+}
+
 /**
- * «Выбранный враг сбрасывает карту стоимостью N или более. Если нет — …»
- * (Марселина, docs §H12). The victim discards a RANDOM eligible card (the
- * printed text does not grant the victim a choice and a cross-player pending
- * would stall the spell); the fallback hits the player or their creatures.
+ * «Выбранный враг может сбросить карту стоимостью N или выше. Если не сбросил — …»
+ * (Кровавая банька, Бомбёжка). Prompts the target opponent to choose whether to
+ * discard an eligible card (choosing which one if >1) or take the fallback damage.
  */
+export const discardMinCostOrDamageChoice: MechanicHandler = (draft, ctx, source, params, choices) => {
+  const minCost = Number(params?.minCost ?? 0);
+  const amount = Number(params?.amount ?? 0);
+  const to = params?.to === 'creatures' ? 'creatures' : 'player';
+  const sourceInstanceId = (params?.sourceInstanceId as string | null | undefined) ?? source.instanceId ?? null;
+  const pick = choices?.find((c): c is Extract<TargetChoice, { kind: 'option' }> => c.kind === 'option');
+  const victim = draft.players[source.player]!;
+  const eligible = victim.hand.filter((id) => (ctx.catalog.getCard(instance(draft, id).cardId)?.cost ?? 0) >= minCost);
+
+  if (pick?.option === 'take_damage' || eligible.length === 0) {
+    applyDiscardFallbackDamage(draft, ctx, source.player, amount, to, sourceInstanceId);
+    return;
+  }
+
+  if (eligible.length === 1) {
+    const chosenId = eligible[0]!;
+    const inst = instance(draft, chosenId);
+    inst.location = 'discard';
+    victim.hand = victim.hand.filter((x) => x !== chosenId);
+    victim.discard.push(chosenId);
+    emit(ctx, { type: 'card_discarded', player: source.player, instanceId: chosenId, cardId: inst.cardId, from: 'hand' });
+    noteDiscard(draft, ctx, source.player, { instanceId: chosenId, cardId: inst.cardId, from: 'hand' });
+    return;
+  }
+
+  const sourceCardId = sourceInstanceId ? (draft.instances[sourceInstanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Сброс карты') : 'Сброс карты';
+  ctx.frame.queue.push({
+    player: source.player,
+    beneficiary: source.player,
+    instanceId: sourceInstanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: sourceTitle,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'own_hand_card',
+          ...(minCost > 0 ? { filter: { minCost } } : {}),
+          label: minCost > 0 ? `Выбери карту стоимостью ${minCost}+ для сброса` : 'Выбери карту для сброса',
+        },
+      ],
+      effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+      text: minCost > 0 ? `Сбрось карту стоимостью ${minCost} или выше.` : 'Сбрось 1 карту.',
+    },
+  });
+};
+
 export const discardMinCostOrDamage: MechanicHandler = (draft, ctx, source, params, choices) => {
   const minCost = Number(params?.minCost ?? 0);
   const amount = Number(params?.amount ?? 0);
@@ -110,26 +177,34 @@ export const discardMinCostOrDamage: MechanicHandler = (draft, ctx, source, para
   if (!pick || pick.kind !== 'player') throw new DomainError('invalid_choice', 'discard_min_cost_or_damage needs a player');
   const victim = draft.players[pick.playerId]!;
   const eligible = victim.hand.filter((id) => (ctx.catalog.getCard(instance(draft, id).cardId)?.cost ?? 0) >= minCost);
-  if (eligible.length > 0) {
-    const stolen = pickRandom(draft.rng, eligible);
-    if (!stolen) return;
-    const inst = instance(draft, stolen);
-    inst.location = 'discard';
-    victim.hand = victim.hand.filter((x) => x !== stolen);
-    victim.discard.push(stolen);
-    emit(ctx, { type: 'card_discarded', player: pick.playerId, instanceId: stolen, cardId: inst.cardId, from: 'hand' });
-    noteDiscard(draft, ctx, pick.playerId, { instanceId: stolen, cardId: inst.cardId, from: 'hand' });
+  if (eligible.length === 0) {
+    applyDiscardFallbackDamage(draft, ctx, pick.playerId, amount, to, source.instanceId);
     return;
   }
-  if (to === 'player') {
-    dealToPlayer(draft, ctx, pick.playerId, amount, source.instanceId);
-    return;
-  }
-  const p = draft.players[pick.playerId]!;
-  for (const zone of p.zones) {
-    if (!zone.creature) continue;
-    dealToCreature(draft, ctx, zone.creature, amount, source.instanceId);
-  }
+  const sourceCardId = source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Выбор сброса') : 'Выбор сброса';
+  const dmgText = to === 'player' ? `получить ${amount} урона` : `нанести ${amount} урона каждому своему существу`;
+  ctx.frame.queue.push({
+    player: pick.playerId,
+    beneficiary: pick.playerId,
+    instanceId: source.instanceId,
+    cardId: null,
+    abilityIndex: 0,
+    syntheticTitle: sourceTitle,
+    syntheticAbility: {
+      kind: 'passive',
+      targets: [
+        {
+          kind: 'choose_option',
+          options: ['discard', 'take_damage'],
+          label: minCost > 0 ? `Сбросить карту ${minCost}+ или ${dmgText}?` : `Сбросить карту или ${dmgText}?`,
+        },
+      ],
+      mechanic: 'discard_min_cost_or_damage_choice',
+      params: { minCost, amount, to, sourceInstanceId: source.instanceId },
+      text: minCost > 0 ? `Сбросить карту стоимостью ${minCost}+ или ${dmgText}.` : `Сбросить 1 карту или ${dmgText}.`,
+    },
+  });
 };
 
 /**
@@ -150,7 +225,7 @@ export const catLives: MechanicHandler = (draft, ctx, source, _params, _choices,
   inst.slot = 'creature';
   inst.damage = 0;
   inst.cannotReturnFromDiscard = true; // «после этого нельзя вернуть из сброса»
-  zone.creature = id;
+  addCreatureToZone(zone, id);
   emit(ctx, {
     type: 'card_played',
     player: inst.controller,

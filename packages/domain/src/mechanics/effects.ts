@@ -5,7 +5,7 @@ import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { finishMatch } from '../finish';
 import { pickRandom, rngInt } from '../rng';
-import { addBuildingToZone, clearZoneSlot, emit, instance, moveId, player, zoneBuildings } from '../util';
+import { addBuildingToZone, addCreatureToZone, clearZoneSlot, emit, instance, moveId, moveZoneCreature, player, swapZoneCreatures, zoneBuildings, zoneCreatures } from '../util';
 import { laneStrikeAllCore } from './handlers-h16';
 import type { Ctx } from '../util';
 import type { CardData, CardInstance, CardType, LandType, MatchState, PlayerId } from '../types';
@@ -251,10 +251,10 @@ function playFreeCard(
     }
     addBuildingToZone(owner.zones[dest.zone]!, playedId);
   } else {
-    if (owner.zones[dest.zone]!.creature) {
+    if (zoneCreatures(owner.zones[dest.zone]!).length > 0) {
       throw new DomainError('invalid_choice', `destination zone ${dest.zone} is occupied`);
     }
-    owner.zones[dest.zone]!.creature = playedId;
+    addCreatureToZone(owner.zones[dest.zone]!, playedId);
   }
   inst.location = 'field';
   inst.controller = dest.playerId;
@@ -396,15 +396,19 @@ export function runEffect(
             floorAttack: effect.floorAttack,
             multiplier: effect.multiplier,
           });
-        } else if (effect.stat === 'attack') inst.bonusAttack += amount;
-        else inst.bonusDefense += amount;
-        emit(ctx, {
-          type: 'bonus_changed',
-          instanceId: target.instanceId,
-          cardId: inst.cardId,
-          bonusAttack: inst.bonusAttack,
-          bonusDefense: inst.bonusDefense,
-        });
+        } else {
+          if (effect.stat === 'attack') inst.bonusAttack += amount;
+          else inst.bonusDefense += amount;
+          if (amount !== 0) {
+            emit(ctx, {
+              type: 'bonus_changed',
+              instanceId: target.instanceId,
+              cardId: inst.cardId,
+              bonusAttack: inst.bonusAttack,
+              bonusDefense: inst.bonusDefense,
+            });
+          }
+        }
       }
       return;
     }
@@ -558,7 +562,6 @@ export function runEffect(
         const inst = instance(draft, target.instanceId);
         if (!inst.flipped) continue;
         inst.flipped = false;
-        emit(ctx, { type: 'floop_used', player: inst.controller, instanceId: target.instanceId, cardId: inst.cardId, paidActions: 0 });
       }
       return;
     }
@@ -1049,8 +1052,7 @@ export function runEffect(
         addBuildingToZone(za, ib.id);
         addBuildingToZone(zb, ia.id);
       } else {
-        za[slot] = ib.id;
-        zb[slot] = ia.id;
+        swapZoneCreatures(za, ia.id, zb, ib.id);
       }
       ia.zone = fromB;
       ib.zone = fromA;
@@ -1456,13 +1458,12 @@ function moveCreatureToZone(
   if (!destOwner || zone < 0 || zone >= destOwner.zones.length) return;
   if (targetPlayerId === inst.controller && zone === inst.zone) return;
   const target = destOwner.zones[zone]!;
-  if (target.creature) return; // destination must be empty
+  if (zoneCreatures(target).length > 0) return; // destination must be empty
   const fromZone = inst.zone;
-  fromOwner.zones[fromZone]!.creature = null;
+  moveZoneCreature(fromOwner.zones[fromZone]!, destOwner.zones[zone]!, instanceId);
   inst.controller = targetPlayerId;
   inst.zone = zone;
   inst.movedThisTurn = true;
-  destOwner.zones[zone]!.creature = instanceId;
   emit(ctx, { type: 'card_moved', player: targetPlayerId, instanceId, fromZone, toZone: zone });
   bumpCounter(draft, 'line_change', targetPlayerId);
   enqueueTrigger(draft, ctx, 'on_line_change', { instanceId, player: targetPlayerId, zone });

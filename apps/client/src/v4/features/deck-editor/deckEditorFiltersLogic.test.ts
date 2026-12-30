@@ -1,11 +1,14 @@
 import {
+  ALL_SET_FILTER_IDS,
   buildSetCardPool,
   cards as catalogCards,
   LAND_TYPES,
   OFFICIAL_SETS,
+  OTHER_CARDS_SET_ID,
   type CardData,
   type LandType,
 } from '@card-wars/content';
+import { CONFIG } from '@card-wars/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   compareCatalogCards,
@@ -294,6 +297,29 @@ describe('filterAndSortCatalogCards', () => {
       { ...BASE_CTX, activePoolLimits: allPool },
     );
     expect(allSetCards.length).toBeGreaterThan(singleCards.length);
+
+    // Selecting ALL_SET_FILTER_IDS (all 8 boxes + OTHER_CARDS_SET_ID) shows 100% of non-companion cards
+    const nonCompanions = catalogCards.filter((c) => c.type !== 'companion');
+    const fullPool = buildSetCardPool(ALL_SET_FILTER_IDS, CONFIG.copyLimit);
+    const fullSetCards = filterAndSortCatalogCards(
+      catalogCards,
+      { ...BASE_CRITERIA, selectedSets: [...ALL_SET_FILTER_IDS] },
+      { ...BASE_CTX, activePoolLimits: fullPool },
+    );
+    expect(fullSetCards.length).toBe(nonCompanions.length);
+
+    // Selecting only OTHER_CARDS_SET_ID returns non-box non-companion cards with copyLimit = CONFIG.copyLimit
+    const otherPool = buildSetCardPool([OTHER_CARDS_SET_ID], CONFIG.copyLimit);
+    const otherCards = filterAndSortCatalogCards(
+      catalogCards,
+      { ...BASE_CRITERIA, selectedSets: [OTHER_CARDS_SET_ID] },
+      { ...BASE_CTX, activePoolLimits: otherPool },
+    );
+    expect(otherCards.length).toBe(nonCompanions.length - allSetCards.length);
+    for (const c of otherCards) {
+      expect(allPool.has(c.id)).toBe(false);
+      expect(otherPool.get(c.id)).toBe(CONFIG.copyLimit);
+    }
   });
 
   it('matches real catalog cards for every mechanicFilter option', () => {

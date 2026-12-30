@@ -10,7 +10,7 @@ import {
 import generatedCards from './generated/cards.json' with { type: 'json' };
 import generatedHeroes from './generated/heroes.json' with { type: 'json' };
 import generatedLands from './generated/lands.json' with { type: 'json' };
-import { buildPreset } from './presets.ts';
+import { buildSetCardPool as buildOfficialSetCardPool } from './officialDecks.ts';
 
 // Canonical catalog: content/ is the source of truth (798 cards, 74 heroes, 28 lands).
 // Regenerate the bundle with `pnpm --filter @card-wars/content generate`
@@ -80,11 +80,18 @@ export const deckPresets: DeckPreset[] = [
 
 export { buildPreset, PHYSICAL_LAND_TYPES, validateDeckRules };
 export type { DeckIssue, DeckLike, DeckValidationDeps, PhysicalLandType };
+import { buildPreset } from './presets.ts';
+
+export function buildSetCardPool(setIds: readonly string[], copyLimit?: number): ReadonlyMap<string, number> {
+  return buildOfficialSetCardPool(setIds, { allCards: cards, copyLimit });
+}
+
 export {
+  ALL_SET_FILTER_IDS,
   FIVE_SETS_CARD_POOL,
   FIVE_SETS_IDS,
   OFFICIAL_SETS,
-  buildSetCardPool,
+  OTHER_CARDS_SET_ID,
   officialDecks,
   type OfficialCardEntry,
   type OfficialDeckPreset,

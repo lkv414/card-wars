@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cards as catalogCards, catalog } from '@card-wars/content';
 import QRCode from 'qrcode';
 import {
@@ -6,18 +6,26 @@ import {
   Check,
   Download,
   History,
+  ImageDown,
   Play,
   RefreshCw,
   Star,
   Trophy,
   Upload,
+  X,
 } from 'lucide-react';
 import { soundEngine } from '../../../sound/SoundEngine';
 import { evaluateAchievements } from '../../profile';
 import { useProfileStore } from '../../stores';
 import { loadReplays, type SavedReplay } from '../match/replayStorage';
 import { ReplayViewerDialog } from '../match/ReplayViewerDialog';
-import { CardImage } from '../../shared/media';
+import {
+  CardImage,
+  collectCatalogImageUrls,
+  countCachedCatalogImages,
+  preloadCatalogImages,
+  type PreloadImagesProgress,
+} from '../../shared/media';
 import { CardDetailDialog, type CardDetailTarget } from '../../shared/components';
 import {
   Button,
@@ -78,6 +86,62 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
   const [pairMessage, setPairMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const allImageUrls = useMemo(() => collectCatalogImageUrls(), []);
+  const [cacheProgress, setCacheProgress] = useState<PreloadImagesProgress | null>(null);
+  const [cachedCount, setCachedCount] = useState<number>(0);
+  const [cacheBusy, setCacheBusy] = useState(false);
+  const [cacheStatus, setCacheStatus] = useState<string | null>(null);
+  const cacheAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void countCachedCatalogImages(allImageUrls).then((count) => {
+      if (active) setCachedCount(count);
+    });
+    return () => {
+      active = false;
+      cacheAbortRef.current?.abort();
+    };
+  }, [allImageUrls]);
+
+  const handleDownloadAllImages = async () => {
+    soundEngine.playButtonClick();
+    if (cacheBusy) {
+      cacheAbortRef.current?.abort();
+      cacheAbortRef.current = null;
+      setCacheBusy(false);
+      setCacheStatus('Загрузка отменена');
+      return;
+    }
+    const controller = new AbortController();
+    cacheAbortRef.current = controller;
+    setCacheBusy(true);
+    setCacheStatus(null);
+    setCacheProgress({ done: 0, total: allImageUrls.length, cached: 0, downloaded: 0, failed: 0 });
+    try {
+      const result = await preloadCatalogImages(allImageUrls, {
+        concurrency: 8,
+        signal: controller.signal,
+        onProgress: (p) => setCacheProgress(p),
+      });
+      if (!controller.signal.aborted) {
+        setCachedCount(result.cached + result.downloaded);
+        if (result.failed > 0) {
+          setCacheStatus(`Готово: сохранено ${result.cached + result.downloaded} из ${result.total} (ошибок: ${result.failed})`);
+        } else {
+          setCacheStatus(`Все ${result.total} изображений сохранены на устройстве`);
+        }
+      } else {
+        setCachedCount(result.cached + result.downloaded);
+      }
+    } finally {
+      if (cacheAbortRef.current === controller) {
+        cacheAbortRef.current = null;
+        setCacheBusy(false);
+      }
+    }
+  };
 
   useEffect(() => {
     setNickDraft(profile.nickname.value);
@@ -656,22 +720,85 @@ export function ProfileSyncScreen({ onBack }: ProfileSyncScreenProps) {
         <p className="text-xs font-semibold text-cw-text-secondary m-0">{pairMessage}</p>
       )}
 
-      <div className="mt-auto flex flex-wrap gap-2 pt-3 border-t border-cw-border">
-        <Button variant="ghost" size="sm" onClick={handleExport}>
-          <Download className="h-4 w-4" aria-hidden="true" />
-          Экспорт JSON
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
-          <Upload className="h-4 w-4" aria-hidden="true" />
-          Импорт JSON
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          onChange={(e) => void handleImportFile(e)}
-        />
+      <div className="mt-auto flex flex-col gap-3 pt-3 border-t border-cw-border">
+        <div className="flex flex-col gap-2 rounded-lg bg-cw-surface-input p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-cw-text">Изображения карт</span>
+            <span className="text-[11px] font-semibold text-cw-text-muted cw-tabular">
+              {cacheBusy && cacheProgress
+                ? `${cacheProgress.done} / ${cacheProgress.total}`
+                : `${cachedCount} / ${allImageUrls.length}`}
+            </span>
+          </div>
+          <p className="m-0 text-[11px] leading-snug text-cw-text-secondary">
+            Предзагрузите все карты, героев и земли для мгновенного открытия и игры офлайн.
+          </p>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-cw-surface-container">
+            <div
+              className={`h-full transition-[width] duration-200 ${
+                cachedCount >= allImageUrls.length && !cacheBusy ? 'bg-cw-success' : 'bg-cw-primary'
+              }`}
+              style={{
+                width: `${
+                  allImageUrls.length > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          ((cacheBusy && cacheProgress ? cacheProgress.done : cachedCount) /
+                            allImageUrls.length) *
+                            100,
+                        ),
+                      )
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+          <Button
+            variant={cacheBusy ? 'secondary' : cachedCount >= allImageUrls.length ? 'secondary' : 'primary'}
+            size="sm"
+            disabled={!cacheBusy && !isOnline}
+            onClick={() => void handleDownloadAllImages()}
+          >
+            {cacheBusy ? (
+              <>
+                <X className="h-4 w-4" aria-hidden="true" />
+                Отменить
+              </>
+            ) : cachedCount >= allImageUrls.length ? (
+              <>
+                <Check className="h-4 w-4 text-cw-success" aria-hidden="true" />
+                Все изображения скачаны
+              </>
+            ) : (
+              <>
+                <ImageDown className="h-4 w-4" aria-hidden="true" />
+                Скачать все изображения
+              </>
+            )}
+          </Button>
+          {cacheStatus && (
+            <p className="m-0 text-[11px] font-semibold text-cw-text-secondary">{cacheStatus}</p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" size="sm" onClick={handleExport}>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Экспорт JSON
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            Импорт JSON
+          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => void handleImportFile(e)}
+          />
+        </div>
       </div>
     </Panel>
   );

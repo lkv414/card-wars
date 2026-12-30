@@ -35,7 +35,8 @@
         {
           "kind": "heal_or_damage"
         }
-      ]
+      ],
+      "noFlip": true
     }
   ]
 }

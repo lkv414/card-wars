@@ -4,7 +4,7 @@ import { destroyInstanceWithTriggers } from '../deaths';
 import { DomainError } from '../errors';
 import { drawCards, discardTopDeck } from '../draw';
 import { computeEff } from '../stats';
-import { emit, instance, player, addBuildingToZone, clearZoneSlot, zoneBuildings } from '../util';
+import { emit, instance, moveZoneCreature, player, addBuildingToZone, addCreatureToZone, clearZoneSlot, swapZoneCreatures, zoneBuildings } from '../util';
 import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import type { Ctx } from '../util';
 import type { MatchState, PlayerId } from '../types';
@@ -78,8 +78,7 @@ function moveCreatureToZone(
   if (!ctrlP || ctrlP.eliminated || destZone < 0 || destZone >= ctrlP.zones.length) return;
   if (ctrlP.zones[destZone]!.creature) return;
   const fromZ = inst.zone;
-  ctrlP.zones[fromZ]!.creature = null;
-  ctrlP.zones[destZone]!.creature = inst.id;
+  moveZoneCreature(ctrlP.zones[fromZ]!, ctrlP.zones[destZone]!, inst.id);
   inst.zone = destZone;
   inst.movedThisTurn = true;
   emit(ctx, { type: 'card_moved', player: inst.controller, instanceId: inst.id, fromZone: fromZ, toZone: destZone });
@@ -355,11 +354,10 @@ export const reaperDiscardAndMoveLaneCreature: MechanicHandler = (
         for (const destZ of [opp.zone - 1, opp.zone + 1]) {
           if (destZ >= 0 && destZ < oppP.zones.length && !oppP.zones[destZ]!.creature) {
             const fromZ = opp.zone;
-            oppP.zones[fromZ]!.creature = null;
             const inst = instance(draft, oppCreature);
+            moveZoneCreature(oppP.zones[fromZ]!, oppP.zones[destZ]!, inst.id);
             inst.zone = destZ;
             inst.movedThisTurn = true;
-            oppP.zones[destZ]!.creature = inst.id;
             emit(ctx, { type: 'card_moved', player: opp.player, instanceId: inst.id, fromZone: fromZ, toZone: destZ });
             bumpCounter(draft, 'line_change', opp.player);
             enqueueTrigger(draft, ctx, 'on_line_change', { instanceId: inst.id, player: opp.player, zone: destZ });
@@ -777,7 +775,7 @@ export const bounceAndReplayFree: MechanicHandler = (
   const z = inst.zone;
   bounceToHand(draft, ctx, pick.instanceId);
   if (z !== null && !draft.players[source.player]!.zones[z]!.creature) {
-    draft.players[source.player]!.zones[z]!.creature = inst.id;
+    addCreatureToZone(draft.players[source.player]!.zones[z]!, inst.id);
     draft.players[source.player]!.hand.splice(draft.players[source.player]!.hand.indexOf(inst.id), 1);
     inst.location = 'field';
     inst.zone = z;
@@ -1304,11 +1302,10 @@ export const moveLaneCreatureToAdjacent: MechanicHandler = (
   if (!cId) return;
   for (const destZ of [sZone - 1, sZone + 1]) {
     if (destZ >= 0 && destZ < p.zones.length && !p.zones[destZ]!.creature) {
-      p.zones[sZone]!.creature = null;
+      moveZoneCreature(p.zones[sZone]!, p.zones[destZ]!, cId);
       const inst = instance(draft, cId);
       inst.zone = destZ;
       inst.movedThisTurn = true;
-      p.zones[destZ]!.creature = cId;
       emit(ctx, { type: 'card_moved', player: source.player, instanceId: cId, fromZone: sZone, toZone: destZ });
       break;
     }
@@ -1350,8 +1347,7 @@ export const swapWithOpponentOnLane: MechanicHandler = (
   if (!oppCId) return;
   const ownCId = source.instanceId;
 
-  oppP.zones[oppZone.zone]!.creature = ownCId;
-  ownP.zones[sZone]!.creature = oppCId;
+  swapZoneCreatures(ownP.zones[sZone]!, ownCId, oppP.zones[oppZone.zone]!, oppCId);
   const ownInst = instance(draft, ownCId);
   const oppInst = instance(draft, oppCId);
   ownInst.zone = oppZone.zone;

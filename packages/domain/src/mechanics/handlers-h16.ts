@@ -3,7 +3,7 @@ import { dealToCreature, dealToPlayer, resetInstanceState } from '../damage';
 import { destroyInstanceWithTriggers, isLethalDamage } from '../deaths';
 import { DomainError } from '../errors';
 import { drawCards } from '../draw';
-import { addBuildingToZone, emit, instance, player, zoneBuildings } from '../util';
+import { addBuildingToZone, addCreatureToZone, emit, instance, moveZoneCreature, player, swapZoneCreatures, zoneBuildings } from '../util';
 import { computeEff } from '../stats';
 import { alivePlayerIds, opponentsOf, opponentZoneFor, teammatesOf } from '../zones';
 import { pickRandom, shuffle } from '../rng';
@@ -25,11 +25,10 @@ function moveCreature(draft: Draft<MatchState>, ctx: Ctx, instanceId: string, de
   const from = inst.zone;
   if (destPlayer === inst.controller && zone === from) return false;
   if (draft.players[destPlayer]!.eliminated || draft.players[destPlayer]!.zones[zone]!.creature) return false;
-  draft.players[inst.controller]!.zones[from]!.creature = null;
+  moveZoneCreature(draft.players[inst.controller]!.zones[from]!, draft.players[destPlayer]!.zones[zone]!, instanceId);
   inst.controller = destPlayer;
   inst.zone = zone;
   inst.movedThisTurn = true;
-  draft.players[destPlayer]!.zones[zone]!.creature = instanceId;
   emit(ctx, { type: 'card_moved', player: destPlayer, instanceId, fromZone: from, toZone: zone });
   bumpCounter(draft, 'line_change', destPlayer);
   enqueueTrigger(draft, ctx, 'on_line_change', { instanceId, player: destPlayer, zone });
@@ -88,7 +87,7 @@ function playCardFree(draft: Draft<MatchState>, ctx: Ctx, source: EffectSource, 
     addBuildingToZone(owner.zones[zone]!, instanceId);
   } else {
     if (owner.zones[zone]!.creature) return false;
-    owner.zones[zone]!.creature = instanceId;
+    addCreatureToZone(owner.zones[zone]!, instanceId);
   }
   inst.controller = source.player;
   inst.location = 'field';
@@ -365,19 +364,42 @@ export const armFreePlay: MechanicHandler = (draft, ctx, source, params, _choice
   });
 };
 
-/** marceline_card_9: противники сбрасывают карту стоимости 0 или показывают руку. */
+/** marceline_card_9: противники сбрасывают карту стоимости 0 (с выбором при >1) или показывают руку. */
 export const discardCost0OrRevealHand: MechanicHandler = (draft, ctx, source) => {
+  const sourceCardId = source.instanceId ? (draft.instances[source.instanceId]?.cardId ?? null) : null;
+  const sourceTitle = sourceCardId ? (ctx.catalog.getCard(sourceCardId)?.name ?? 'Сброс карты') : 'Сброс карты';
   for (const pid of opponentsOf(draft, source.player)) {
     const p = draft.players[pid]!;
     const cheap = p.hand.filter((id) => (ctx.catalog.getCard(instance(draft, id).cardId)?.cost ?? 0) === 0);
-    if (cheap.length > 0) {
-      const victim = pickRandom(draft.rng, cheap)!;
+    if (cheap.length === 1) {
+      const victim = cheap[0]!;
       const inst = instance(draft, victim);
       inst.location = 'discard';
       p.hand = p.hand.filter((x) => x !== victim);
       p.discard.push(victim);
       emit(ctx, { type: 'card_discarded', player: pid, instanceId: victim, cardId: inst.cardId, from: 'hand' });
       noteDiscard(draft, ctx, pid, { instanceId: victim, cardId: inst.cardId, from: 'hand' });
+    } else if (cheap.length > 1) {
+      ctx.frame.queue.push({
+        player: pid,
+        beneficiary: pid,
+        instanceId: source.instanceId,
+        cardId: sourceCardId,
+        abilityIndex: 0,
+        syntheticTitle: sourceTitle,
+        syntheticAbility: {
+          kind: 'passive',
+          targets: [
+            {
+              kind: 'own_hand_card',
+              filter: { exactCost: 0 },
+              label: 'Выбери карту стоимостью 0 для сброса',
+            },
+          ],
+          effect: { op: 'discard_chosen', card: { kind: 'choice', index: 0 } },
+          text: 'Сбрось выбранную карту стоимостью 0 с руки.',
+        },
+      });
     } else if (p.hand.length > 0) {
       emit(ctx, {
         type: 'hand_revealed',
@@ -575,8 +597,7 @@ export const alleyMove: MechanicHandler = (draft, ctx, source, params, _choices,
     const ca = me.zones[a]!.creature;
     const cb = me.zones[b]!.creature;
     if (ca && cb && a !== b) {
-      me.zones[a]!.creature = cb;
-      me.zones[b]!.creature = ca;
+      swapZoneCreatures(me.zones[a]!, ca, me.zones[b]!, cb);
       instance(draft, ca).zone = b;
       instance(draft, cb).zone = a;
       instance(draft, ca).movedThisTurn = true;
@@ -605,11 +626,10 @@ export const borrowCreature: MechanicHandler = (draft, ctx, source, _params, cho
   if (draft.players[source.player]!.zones[destZone]!.creature) return;
   const owner = inst.controller;
   const ownerZone = inst.zone;
-  draft.players[owner]!.zones[ownerZone]!.creature = null;
+  moveZoneCreature(draft.players[owner]!.zones[ownerZone]!, draft.players[source.player]!.zones[destZone]!, pick.instanceId);
   inst.controller = source.player;
   inst.zone = destZone;
   inst.flipped = false;
-  draft.players[source.player]!.zones[destZone]!.creature = pick.instanceId;
   draft.borrowedCreatures.push({ instanceId: pick.instanceId, owner, zone: ownerZone });
   emit(ctx, { type: 'card_moved', player: source.player, instanceId: pick.instanceId, fromZone: ownerZone, toZone: destZone });
 };

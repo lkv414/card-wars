@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, Layers, RotateCcw, Search, Star, Zap } from 'lucide-react';
-import { FIVE_SETS_IDS, LAND_TYPES, OFFICIAL_SETS, type HeroData, type LandType } from '@card-wars/content';
+import { ALL_SET_FILTER_IDS, FIVE_SETS_IDS, LAND_TYPES, OFFICIAL_SETS, OTHER_CARDS_SET_ID, type HeroData, type LandType } from '@card-wars/content';
 import { LAND_META } from '../../../decks/landImages';
 import { CardImage } from '../../shared/media';
 import { Button, Input, Panel, Switch } from '../../shared/ui';
@@ -225,7 +225,7 @@ export function DeckEditorFilters({
           >
             <span className="truncate cw-tabular">
               {selectedSets.length > 0
-                ? `По наборам (${selectedSets.length}/${OFFICIAL_SETS.length})`
+                ? `По наборам (${selectedSets.length}/${ALL_SET_FILTER_IDS.length})`
                 : 'По наборам'}
             </span>
             <Switch checked={setsFilterOpen} onCheckedChange={onSetsFilterOpenChange} />
@@ -236,10 +236,10 @@ export function DeckEditorFilters({
               <div className="flex flex-wrap gap-1">
                 <button
                   type="button"
-                  onClick={() => onSelectSets(OFFICIAL_SETS.map((s) => s.id))}
+                  onClick={() => onSelectSets(ALL_SET_FILTER_IDS)}
                   className="rounded-sm bg-cw-surface-elevated border border-cw-border px-1.5 py-0.5 text-[10px] font-bold text-cw-text-secondary hover:text-cw-text cursor-pointer"
                 >
-                  Все 8
+                  Выбрать все
                 </button>
                 <button
                   type="button"
@@ -287,6 +287,34 @@ export function DeckEditorFilters({
                     </button>
                   );
                 })}
+                {(() => {
+                  const active = selectedSets.includes(OTHER_CARDS_SET_ID);
+                  return (
+                    <button
+                      key={OTHER_CARDS_SET_ID}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onToggleSet(OTHER_CARDS_SET_ID)}
+                      className={`flex items-start gap-1.5 rounded-sm border px-1.5 py-1 text-left text-[11px] leading-tight font-semibold cursor-pointer transition-colors ${
+                        active
+                          ? 'border-cw-primary bg-cw-primary/15 text-cw-text'
+                          : 'border-cw-border/60 bg-cw-surface-input text-cw-text-secondary hover:text-cw-text'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                          active
+                            ? 'border-cw-primary bg-cw-primary text-cw-on-primary'
+                            : 'border-cw-border bg-cw-surface'
+                        }`}
+                      >
+                        {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                      </span>
+                      <span className="min-w-0 flex-1 break-words">Прочие карты (бустеры, промо, дополнения)</span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {selectedSets.length === 0 && (

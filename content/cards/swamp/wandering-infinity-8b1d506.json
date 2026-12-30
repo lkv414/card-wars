@@ -29,13 +29,17 @@
       "text": "Сбрось карту >>> Нанеси 1 урон другому существу в этой зоне. (Используй сколько угодно раз за твой ход.)",
       "targets": [
         {
-          "kind": "lane_opponent_creature"
+          "kind": "lane_creature",
+          "filter": {
+            "excludeSelf": true
+          }
         }
       ],
       "additionalCost": {
         "discardFromHand": 1
       },
-      "maxUsesPerTurn": 99
+      "maxUsesPerTurn": 99,
+      "noFlip": true
     }
   ]
 }

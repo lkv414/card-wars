@@ -34,7 +34,8 @@
         {
           "kind": "lane_creature"
         }
-      ]
+      ],
+      "noFlip": true
     }
   ]
 }

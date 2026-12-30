@@ -31,7 +31,8 @@
       "additionalCost": {
         "discardFromHand": 1
       },
-      "maxUsesPerTurn": 1
+      "maxUsesPerTurn": 1,
+      "noFlip": true
     }
   ]
 }

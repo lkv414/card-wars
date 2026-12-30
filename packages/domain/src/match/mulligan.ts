@@ -1,35 +1,53 @@
 import type { Draft } from 'immer';
+import type { GameConfig } from '../config';
 import { DomainError } from '../errors';
 import { shuffle } from '../rng';
 import type { Ctx } from '../util';
 import { emit, instance, player } from '../util';
 import type { MatchState, PlayerId } from '../types';
-import { teamOf } from '../zones';
+import { isActive, teamOf } from '../zones';
 import { startTurn } from './turn';
 
-/** Mulligan: shuffle the whole hand back and draw a fresh starting hand (docs/RULES.md). */
+/** Single source of truth for whether a player may currently mulligan their hand. */
+export function canPlayerMulligan(
+  state: MatchState,
+  config: GameConfig,
+  playerId: PlayerId,
+): boolean {
+  const p = state.players[playerId];
+  if (!p || p.eliminated || p.mulligansUsed >= config.mulliganCount) return false;
+  if (state.status === 'mulligan') {
+    return state.mulliganDecisions[playerId] === undefined;
+  }
+  if (!state.instantStart || state.status !== 'running') return false;
+  if (p.mulliganLocked || p.hand.length === 0) return false;
+  if (state.round === 1 && !isActive(state, playerId)) return true;
+  if (!isActive(state, playerId) || state.phase !== 'main') return false;
+  if (state.manualFreeDraw && (p.freeDrawsRemaining ?? 0) <= 0) return false;
+  return true;
+}
+
+/** Mulligan: shuffle the whole hand back and draw a fresh hand (docs/RULES.md). */
 export function handleMulligan(draft: Draft<MatchState>, ctx: Ctx, playerId: PlayerId): void {
   const p = player(draft, playerId);
   if (p.eliminated) throw new DomainError('mulligan_unavailable', 'player is eliminated');
   if (p.mulligansUsed >= ctx.config.mulliganCount) {
     throw new DomainError('mulligan_unavailable', 'mulligans used up');
   }
-
-  const isOptionalRound1 =
-    Boolean(draft.instantStart) &&
-    draft.status === 'running' &&
-    draft.round === 1 &&
-    !p.mulliganLocked;
-
-  if (draft.status !== 'mulligan' && !isOptionalRound1) {
-    throw new DomainError('mulligan_unavailable', 'not in mulligan phase');
-  }
-  if (draft.status === 'mulligan' && draft.mulliganDecisions[playerId] !== undefined) {
-    throw new DomainError('mulligan_unavailable', 'decision already made');
+  if (!canPlayerMulligan(draft, ctx.config, playerId)) {
+    throw new DomainError(
+      'mulligan_unavailable',
+      draft.status === 'mulligan' ? 'decision already made' : 'mulligan is unavailable right now',
+    );
   }
 
+  const handCountBefore = p.hand.length;
   const merged = shuffle(draft.rng, [...p.hand, ...p.deck]);
-  const newHand = merged.splice(0, ctx.config.startingHandSize);
+  const drawCount =
+    draft.status === 'mulligan'
+      ? Math.min(ctx.config.startingHandSize, merged.length)
+      : Math.min(handCountBefore, merged.length);
+  const newHand = merged.splice(0, drawCount);
   for (const id of p.hand) instance(draft, id).location = 'deck';
   for (const id of newHand) instance(draft, id).location = 'hand';
   p.deck = merged;

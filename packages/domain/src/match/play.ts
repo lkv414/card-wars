@@ -421,7 +421,7 @@ export function handlePlayCard(
         cardId: card.id,
         abilityIndex: Math.max(0, abilityIndex),
         trigger: 'on_cast',
-        choices: hasPrecollected ? targets : undefined,
+        choices: hasPrecollected ? declared.slice(costCount) : undefined,
         payload: {
           instanceId,
           cardId: card.id,
